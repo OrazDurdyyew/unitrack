@@ -18,6 +18,26 @@ security:
 tags:
   - name: system
     description: Служебные операции — состояние сервера и готовность к работе.
+  - name: auth
+    description: Аутентификация — вход, выход, обновление токена, профиль текущего пользователя.
+  - name: users
+    description: Учётные записи сотрудников института и управление паролями.
+  - name: structure
+    description: Структура института — факультеты, общежития, учебные группы и учебные годы.
+  - name: students
+    description: Студенты и история их переводов между учебными группами.
+  - name: reasons
+    description: Справочник причин отсутствия студентов.
+  - name: calendar
+    description: Учебный календарь — рабочие и нерабочие дни, праздники, сессии, каникулы.
+  - name: reports
+    description: Отчёты о посещаемости, типы отчётов, цепочка утверждения и пакетное утверждение.
+  - name: change-requests
+    description: Запросы на изменение отправленных и утверждённых отчётов.
+  - name: notifications
+    description: Внутренние уведомления о событиях цепочки утверждения и напоминания.
+  - name: analytics
+    description: Оперативные и аналитические сводки, студенты риска и журнал аудита.
 paths:
   /health:
     get:
@@ -57,13 +77,2107 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReadyResponse'
+  /auth/login:
+    post:
+      operationId: login
+      security: []
+      tags:
+        - auth
+      summary: Вход в систему
+      description: Принимает логин и пароль, возвращает access-токен и устанавливает refresh-токен в httpOnly cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешный вход.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Неверный логин или пароль.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: Превышен лимит попыток входа.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      security: []
+      tags:
+        - auth
+      summary: Обновление токена
+      description: Принимает refresh-токен из httpOnly cookie, возвращает новый access-токен и ротирует refresh-токен.
+      responses:
+        '200':
+          description: Токен обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Refresh-токен недействителен или истёк.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /auth/logout:
+    post:
+      operationId: logout
+      tags:
+        - auth
+      summary: Выход из системы
+      description: Отзывает текущий refresh-токен. Access-токен истекает самостоятельно через 15 минут.
+      responses:
+        '204':
+          description: Выход выполнен.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /me:
+    get:
+      operationId: getMe
+      tags:
+        - auth
+      summary: Текущий пользователь
+      description: Возвращает профиль, роль и перечень разрешённых действий. Клиенты строят интерфейс по permissions, не по роли.
+      responses:
+        '200':
+          description: Профиль текущего пользователя.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /users:
+    get:
+      operationId: listUsers
+      tags:
+        - users
+      summary: Список пользователей
+      description: Возвращает список учётных записей с фильтрацией и курсорной пагинацией. Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: role
+          in: query
+          required: false
+          description: Фильтр по роли.
+          schema:
+            $ref: '#/components/schemas/UserRole'
+        - name: faculty_id
+          in: query
+          required: false
+          description: Фильтр по факультету.
+          schema:
+            type: string
+            format: uuid
+        - name: is_active
+          in: query
+          required: false
+          description: Фильтр по активности учётной записи.
+          schema:
+            type: boolean
+        - name: q
+          in: query
+          required: false
+          description: Поиск по ФИО или логину.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница пользователей.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createUser
+      tags:
+        - users
+      summary: Создать пользователя
+      description: Создаёт новую учётную запись. Временный пароль задаётся с флагом обязательной смены при входе.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Пользователь создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Логин уже занят или конфликт Idempotency-Key.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор пользователя.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUser
+      tags:
+        - users
+      summary: Карточка пользователя
+      description: Возвращает данные учётной записи по идентификатору.
+      responses:
+        '200':
+          description: Пользователь найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Пользователь не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      operationId: updateUser
+      tags:
+        - users
+      summary: Изменить пользователя
+      description: Обновляет ФИО, роль, факультет или активность пользователя. Удаления нет — только деактивация.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Пользователь обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Пользователь не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /users/{id}/password:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор пользователя.
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: changeUserPassword
+      tags:
+        - users
+      summary: Сменить пароль пользователя
+      description: |
+        Пользователь меняет собственный пароль (с передачей `current_password`) либо ректорат
+        сбрасывает пароль с установкой флага `must_change_password`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Пароль обновлён.
+        '400':
+          description: Пароль не соответствует требованиям (минимум 10 символов) или неверный текущий пароль.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Пользователь не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /faculties:
+    get:
+      operationId: listFaculties
+      tags:
+        - structure
+      summary: Список факультетов
+      description: Возвращает перечень факультетов института.
+      parameters:
+        - name: is_active
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Список факультетов.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Faculty'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createFaculty
+      tags:
+        - structure
+      summary: Создать факультет
+      description: Добавляет новый факультет. Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFacultyRequest'
+      responses:
+        '201':
+          description: Факультет создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faculty'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Факультет с таким кодом уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /faculties/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateFaculty
+      tags:
+        - structure
+      summary: Изменить факультет
+      description: Обновляет название, код или активность факультета.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFacultyRequest'
+      responses:
+        '200':
+          description: Факультет обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faculty'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Факультет не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /dormitories:
+    get:
+      operationId: listDormitories
+      tags:
+        - structure
+      summary: Список общежитий
+      description: Возвращает перечень общежитий института.
+      responses:
+        '200':
+          description: Список общежитий.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Dormitory'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createDormitory
+      tags:
+        - structure
+      summary: Создать общежитие
+      description: Добавляет общежитие. Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDormitoryRequest'
+      responses:
+        '201':
+          description: Общежитие создано.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dormitory'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /dormitories/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateDormitory
+      tags:
+        - structure
+      summary: Изменить общежитие
+      description: Обновляет название или активность общежития.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDormitoryRequest'
+      responses:
+        '200':
+          description: Общежитие обновлено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dormitory'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Общежитие не найдено.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /study-groups:
+    get:
+      operationId: listStudyGroups
+      tags:
+        - structure
+      summary: Список учебных групп
+      description: Возвращает группы в пределах области видимости пользователя (свой факультет / свои группы / все).
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: shift
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/StudyShift'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/StudyGroupStatus'
+        - name: curator_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница учебных групп.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyGroupListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createStudyGroup
+      tags:
+        - structure
+      summary: Создать учебную группу
+      description: Создаёт группу с годом набора (курс вычисляется автоматически от текущего учебного года).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudyGroupRequest'
+      responses:
+        '201':
+          description: Группа создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyGroup'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /study-groups/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getStudyGroup
+      tags:
+        - structure
+      summary: Карточка учебной группы
+      description: Возвращает сведения о группе, включая вычисленный курс.
+      responses:
+        '200':
+          description: Группа найдена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyGroup'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Группа не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      operationId: updateStudyGroup
+      tags:
+        - structure
+      summary: Изменить учебную группу
+      description: Обновляет название (с записью в `group_name_history`), смену, куратора или статус группы.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStudyGroupRequest'
+      responses:
+        '200':
+          description: Группа обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyGroup'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Группа не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /academic-years:
+    get:
+      operationId: listAcademicYears
+      tags:
+        - structure
+      summary: Список учебных годов
+      description: Возвращает перечень учебных годов с указанием текущего.
+      responses:
+        '200':
+          description: Список учебных годов.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AcademicYear'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createAcademicYear
+      tags:
+        - structure
+      summary: Создать учебный год
+      description: Добавляет новый учебный год (например, «2026/2027»). Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAcademicYearRequest'
+      responses:
+        '201':
+          description: Учебный год создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcademicYear'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /academic-years/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateAcademicYear
+      tags:
+        - structure
+      summary: Изменить учебный год
+      description: Обновляет даты или признак текущего учебного года.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAcademicYearRequest'
+      responses:
+        '200':
+          description: Учебный год обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcademicYear'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Учебный год не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /students:
+    get:
+      operationId: listStudents
+      tags:
+        - students
+      summary: Список студентов
+      description: Возвращает студентов в пределах области видимости пользователя с курсорной пагинацией.
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/StudentStatus'
+        - name: lives_in_dormitory
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: q
+          in: query
+          required: false
+          description: Поиск по ФИО или номеру студенческого билета.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница студентов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createStudent
+      tags:
+        - students
+      summary: Создать студента
+      description: Регистрирует студента в группе своего факультета (или любого для ректората).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudentRequest'
+      responses:
+        '201':
+          description: Студент создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Student'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Студент с таким номером студенческого уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /students/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getStudent
+      tags:
+        - students
+      summary: Карточка студента
+      description: Возвращает полную карточку студента (включая телефон для ролей с доступом). Просмотр фиксируется в аудите.
+      responses:
+        '200':
+          description: Студент найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Student'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Студент не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      operationId: updateStudent
+      tags:
+        - students
+      summary: Изменить данные студента
+      description: Обновляет данные студента, его статус или переводит в другую группу (с записью в историю групп).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStudentRequest'
+      responses:
+        '200':
+          description: Данные студента обновлены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Student'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Студент не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /students/{id}/group-history:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listStudentGroupHistory
+      tags:
+        - students
+      summary: История групп студента
+      description: Возвращает хронологию переводов студента между учебными группами.
+      responses:
+        '200':
+          description: История групп студента.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StudentGroupHistoryEntry'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Студент не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /absence-reasons:
+    get:
+      operationId: listAbsenceReasons
+      tags:
+        - reasons
+      summary: Список причин отсутствия
+      description: Возвращает справочник причин отсутствия, отсортированный по `sort_order`.
+      parameters:
+        - name: include_inactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Список причин отсутствия.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AbsenceReason'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createAbsenceReason
+      tags:
+        - reasons
+      summary: Создать причину отсутствия
+      description: Добавляет причину отсутствия в справочник. Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAbsenceReasonRequest'
+      responses:
+        '201':
+          description: Причина создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AbsenceReason'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Причина с таким кодом уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /absence-reasons/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateAbsenceReason
+      tags:
+        - reasons
+      summary: Изменить причину отсутствия
+      description: Обновляет параметры причины или деактивирует её (мягкое удаление).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAbsenceReasonRequest'
+      responses:
+        '200':
+          description: Причина обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AbsenceReason'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Причина не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /academic-calendar:
+    get:
+      operationId: getAcademicCalendar
+      tags:
+        - calendar
+      summary: Получить учебный календарь
+      description: Возвращает исключения и статусы дней (рабочий / выходной / праздник / каникулы / сессия) за указанный период.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Начало периода (включительно).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Конец периода (включительно).
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Записи учебного календаря за период.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AcademicCalendarDay'
+        '400':
+          description: Некорректный интервал дат.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /academic-calendar/days:
+    post:
+      operationId: upsertAcademicCalendarDay
+      tags:
+        - calendar
+      summary: Задать статус дня в календаре
+      description: Добавляет или обновляет запись о дне (праздник, перенос, каникулы, сессия). Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertAcademicCalendarDayRequest'
+      responses:
+        '200':
+          description: Запись календаря сохранена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcademicCalendarDay'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /academic-calendar/days/{date}:
+    parameters:
+      - name: date
+        in: path
+        required: true
+        description: Дата в формате YYYY-MM-DD.
+        schema:
+          type: string
+          format: date
+    delete:
+      operationId: deleteAcademicCalendarDay
+      tags:
+        - calendar
+      summary: Сбросить переопределение дня
+      description: Удаляет ручное переопределение дня в календаре (день возвращается к расписанию по умолчанию).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '204':
+          description: Переопределение сброшено.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Переопределение для даты не найдено.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /report-types:
+    get:
+      operationId: listReportTypes
+      tags:
+        - reports
+      summary: Список типов отчётов
+      description: Возвращает справочник типов отчётов (утреннее построение, вечерняя проверка, мероприятие и др.).
+      responses:
+        '200':
+          description: Список типов отчётов.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReportType'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createReportType
+      tags:
+        - reports
+      summary: Создать тип отчёта
+      description: Добавляет новый тип отчёта. Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReportTypeRequest'
+      responses:
+        '201':
+          description: Тип отчёта создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportType'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports:
+    get:
+      operationId: listReports
+      tags:
+        - reports
+      summary: Список отчётов о посещаемости
+      description: Возвращает отчёты в пределах области видимости пользователя с фильтрами и курсорной пагинацией.
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: report_type_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReportStatus'
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Страница отчётов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createReport
+      tags:
+        - reports
+      summary: Создать отчёт о посещаемости
+      description: |
+        Создаёт черновик отчёта со снимком состава активных студентов группы (или проживающих в общежитии).
+        Принимает клиентский UUID (`id`) для офлайн-синхронизации Android.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReportRequest'
+      responses:
+        '201':
+          description: Отчёт создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetail'
+        '400':
+          description: Ошибка валидации (будущая дата, дата старше 7 дней, неверная группа).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Отчёт для этой группы, типа и даты уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports/batch-approve:
+    post:
+      operationId: batchApproveReports
+      tags:
+        - reports
+      summary: Пакетное утверждение отчётов
+      description: Утверждает выбранные отчёты на текущей стадии (пропуская те, где есть `unmarked`).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchApproveRequest'
+      responses:
+        '200':
+          description: Результат пакетного утверждения.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchApproveResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getReport
+      tags:
+        - reports
+      summary: Карточка отчёта
+      description: Возвращает отчёт со всеми строками (снимком состава) и историей изменений.
+      responses:
+        '200':
+          description: Карточка отчёта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetail'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Отчёт не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports/{id}/items:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateReportItems
+      tags:
+        - reports
+      summary: Обновить отметки в отчёте
+      description: |
+        Обновляет состояния студентов (`present`/`absent`) в отчёте. Черновик и возвращённый отчёт правит только автор;
+        декан и ректорат могут править на своей стадии. Каждая правка пишется в историю.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReportItemsRequest'
+      responses:
+        '200':
+          description: Отчёт обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetail'
+        '400':
+          description: Ошибка валидации (отсутствует причина или комментарий для «Другое»).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав (чужой черновик или неподходящая стадия).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Отчёт уже утверждён (правки только через запрос на изменение).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports/{id}/submit:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: submitReport
+      tags:
+        - reports
+      summary: Отправить отчёт на утверждение
+      description: |
+        Переводит отчёт из `draft`/`returned` на следующую стадию:
+        от замдекана → `at_dean`, от декана → `at_rectorate`, от ректората → `approved`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Отчёт отправлен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetail'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: В отчёте есть строки `unmarked` или неверная стадия.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports/{id}/approve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: approveReport
+      tags:
+        - reports
+      summary: Утвердить отчёт
+      description: Утверждает отчёт на текущей стадии (`at_dean` → `at_rectorate`, `at_rectorate` → `approved`).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Отчёт утверждён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetail'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: В отчёте есть строки `unmarked` или неверная стадия.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /reports/{id}/return:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: returnReport
+      tags:
+        - reports
+      summary: Вернуть отчёт автору
+      description: Возвращает отчёт автору в статус `returned` с обязательным комментарием.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnReportRequest'
+      responses:
+        '200':
+          description: Отчёт возвращён автору.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetail'
+        '400':
+          description: Комментарий обязателен.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /change-requests:
+    get:
+      operationId: listChangeRequests
+      tags:
+        - change-requests
+      summary: Список запросов на изменение
+      description: Возвращает запросы на изменение (автор — свои, декан — свой факультет, ректорат — все).
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ChangeRequestStatus'
+        - name: report_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Страница запросов на изменение.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequestListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createChangeRequest
+      tags:
+        - change-requests
+      summary: Подать запрос на изменение отчёта
+      description: Создаёт запрос с набором правок строк одного отчёта (не в `draft`/`returned`).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChangeRequestInput'
+      responses:
+        '201':
+          description: Запрос создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequest'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Отчёт в черновике/возвращён — правьте напрямую.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /change-requests/{id}/approve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: approveChangeRequest
+      tags:
+        - change-requests
+      summary: Утвердить запрос на изменение
+      description: Атомарно применяет все правки запроса к отчёту и фиксирует решение в истории и аудите.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Запрос утверждён и применён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequest'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав для стадии отчёта.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /change-requests/{id}/reject:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: rejectChangeRequest
+      tags:
+        - change-requests
+      summary: Отклонить запрос на изменение
+      description: Отклоняет запрос с обязательным комментарием; отчёт остаётся без изменений.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectChangeRequestInput'
+      responses:
+        '200':
+          description: Запрос отклонён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequest'
+        '400':
+          description: Комментарий обязателен.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags:
+        - notifications
+      summary: Список уведомлений текущего пользователя
+      description: Возвращает последние уведомления и количество непрочитанных.
+      parameters:
+        - name: unread_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Уведомления пользователя.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: markNotificationRead
+      tags:
+        - notifications
+      summary: Отметить уведомление прочитанным
+      description: Помечает одно уведомление прочитанным.
+      responses:
+        '204':
+          description: Отмечено прочитанным.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      tags:
+        - notifications
+      summary: Отметить все уведомления прочитанными
+      description: Помечает все непрочитанные уведомления пользователя прочитанными.
+      responses:
+        '204':
+          description: Все уведомления прочитаны.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/today:
+    get:
+      operationId: getTodayAnalytics
+      tags:
+        - analytics
+      summary: Оперативная сводка за день
+      description: |
+        Показывает посещаемость за дату по всем отправленным отчётам (`at_dean`, `at_rectorate`, `approved`)
+        с пометкой предварительных данных, числом несданных и застрявших отчётов.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Дата в формате YYYY-MM-DD (по умолчанию сегодня по Asia/Ashgabat).
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Оперативная сводка.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodayAnalyticsResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/risk-students:
+    get:
+      operationId: listRiskStudents
+      tags:
+        - analytics
+      summary: Студенты группы риска
+      description: Студенты с числом пропусков не ниже порога N за период (только по `approved` отчётам).
+      parameters:
+        - name: date_from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: min_absences
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 5
+      responses:
+        '200':
+          description: Список студентов риска.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RiskStudentItem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /audit:
+    get:
+      operationId: listAuditLog
+      tags:
+        - analytics
+      summary: Журнал аудита
+      description: Хронология изменений данных и просмотров карточек студентов. Доступно декану (свой факультет) и ректорату.
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: entity_type
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница записей аудита.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogListResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access-токен (JWT, 15 минут). Выдаётся при входе; появляется на этапе 1.
+      description: Access-токен (JWT, 15 минут). Выдаётся при входе.
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+        Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+      schema:
+        type: string
+        format: uuid
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+      schema:
+        type: string
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Количество элементов на странице (по умолчанию 50, максимум 100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
   schemas:
     HealthResponse:
       type: object
@@ -141,3 +2255,1360 @@ components:
           description: Машинный код ошибки в snake_case, стабильный между версиями.
           examples:
             - not_found
+    PageInfo:
+      type: object
+      required:
+        - has_more
+      description: Метаданные курсорной пагинации.
+      properties:
+        next_cursor:
+          type:
+            - string
+            - 'null'
+          description: Курсор для следующей страницы; `null`, если это последняя страница.
+        has_more:
+          type: boolean
+          description: Есть ли следующая страница.
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          description: Логин пользователя.
+          examples:
+            - ivanov
+        password:
+          type: string
+          description: Пароль.
+          minLength: 1
+    LoginResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: JWT access-токен (15 минут).
+        token_type:
+          type: string
+          enum:
+            - Bearer
+        expires_in:
+          type: integer
+          description: Время жизни access-токена в секундах.
+          examples:
+            - 900
+    MeResponse:
+      type: object
+      required:
+        - id
+        - username
+        - full_name
+        - role
+        - permissions
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        full_name:
+          type: string
+          description: ФИО пользователя.
+        role:
+          $ref: '#/components/schemas/UserRole'
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Факультет пользователя. Пусто для ректората.
+        must_change_password:
+          type: boolean
+          description: Если true — клиент обязан предложить смену пароля до продолжения.
+          default: false
+        permissions:
+          type: array
+          description: Список разрешённых действий. Клиенты строят интерфейс по этому списку.
+          items:
+            type: string
+          examples:
+            - - reports:create
+              - reports:submit
+              - students:read
+    UserRole:
+      type: string
+      enum:
+        - super_admin
+        - admin
+        - rector
+        - prorector
+        - rectorate_staff
+        - dean
+        - vice_dean
+        - teacher
+      description: |
+        Роль пользователя в системе:
+        - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+        - `admin` — системный администратор (подчиняется `super_admin`)
+        - `rector` — ректор
+        - `prorector` — проректор
+        - `rectorate_staff` — сотрудник ректората
+        - `dean` — декан
+        - `vice_dean` — заместитель декана
+        - `teacher` — преподаватель-куратор (только чтение)
+    User:
+      type: object
+      required:
+        - id
+        - username
+        - full_name
+        - role
+        - is_active
+        - must_change_password
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        full_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        is_active:
+          type: boolean
+        must_change_password:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    UserListResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    CreateUserRequest:
+      type: object
+      required:
+        - username
+        - full_name
+        - role
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        role:
+          $ref: '#/components/schemas/UserRole'
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        password:
+          type: string
+          minLength: 10
+        must_change_password:
+          type: boolean
+          default: true
+    UpdateUserRequest:
+      type: object
+      properties:
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        role:
+          $ref: '#/components/schemas/UserRole'
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        is_active:
+          type: boolean
+    ChangePasswordRequest:
+      type: object
+      required:
+        - new_password
+      properties:
+        current_password:
+          type: string
+          description: Обязателен при самостоятельной смене пароля.
+        new_password:
+          type: string
+          minLength: 10
+        must_change_password:
+          type: boolean
+          description: Доступно только при сбросе пароля ректоратом.
+    Faculty:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        is_active:
+          type: boolean
+    CreateFacultyRequest:
+      type: object
+      required:
+        - code
+        - name
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+        name:
+          type: string
+          minLength: 2
+          maxLength: 200
+    UpdateFacultyRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+        name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        is_active:
+          type: boolean
+    Dormitory:
+      type: object
+      required:
+        - id
+        - name
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        is_active:
+          type: boolean
+    CreateDormitoryRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+    UpdateDormitoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        is_active:
+          type: boolean
+    StudyShift:
+      type: string
+      enum:
+        - morning
+        - afternoon
+      description: Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+    StudyGroupStatus:
+      type: string
+      enum:
+        - active
+        - graduated
+        - archived
+      description: Статус группы.
+    StudyGroup:
+      type: object
+      required:
+        - id
+        - faculty_id
+        - name
+        - admission_year
+        - course
+        - shift
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        faculty_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        admission_year:
+          type: integer
+        course:
+          type: integer
+          description: Вычисляемый курс группы от текущего учебного года.
+        shift:
+          $ref: '#/components/schemas/StudyShift'
+        curator_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        status:
+          $ref: '#/components/schemas/StudyGroupStatus'
+    StudyGroupListResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StudyGroup'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    CreateStudyGroupRequest:
+      type: object
+      required:
+        - faculty_id
+        - name
+        - admission_year
+        - shift
+      properties:
+        faculty_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        admission_year:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        shift:
+          $ref: '#/components/schemas/StudyShift'
+        curator_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+    UpdateStudyGroupRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        shift:
+          $ref: '#/components/schemas/StudyShift'
+        curator_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        status:
+          $ref: '#/components/schemas/StudyGroupStatus'
+    AcademicYear:
+      type: object
+      required:
+        - id
+        - name
+        - start_year
+        - starts_at
+        - ends_at
+        - is_current
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples:
+            - 2026/2027
+        start_year:
+          type: integer
+          examples:
+            - 2026
+        starts_at:
+          type: string
+          format: date
+        ends_at:
+          type: string
+          format: date
+        is_current:
+          type: boolean
+    CreateAcademicYearRequest:
+      type: object
+      required:
+        - name
+        - start_year
+        - starts_at
+        - ends_at
+      properties:
+        name:
+          type: string
+          minLength: 4
+          maxLength: 32
+        start_year:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        starts_at:
+          type: string
+          format: date
+        ends_at:
+          type: string
+          format: date
+        is_current:
+          type: boolean
+          default: false
+    UpdateAcademicYearRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 4
+          maxLength: 32
+        starts_at:
+          type: string
+          format: date
+        ends_at:
+          type: string
+          format: date
+        is_current:
+          type: boolean
+    StudentStatus:
+      type: string
+      enum:
+        - studying
+        - academic_leave
+        - expelled
+        - graduated
+      description: Статус обучения студента.
+    Student:
+      type: object
+      required:
+        - id
+        - full_name
+        - student_card_number
+        - group_id
+        - is_group_leader
+        - status
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        student_card_number:
+          type: string
+        group_id:
+          type: string
+          format: uuid
+        is_group_leader:
+          type: boolean
+        dormitory_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        dormitory_room:
+          type:
+            - string
+            - 'null'
+        phone:
+          type:
+            - string
+            - 'null'
+          description: Персональные данные; возвращается только ролям с доступом.
+        status:
+          $ref: '#/components/schemas/StudentStatus'
+        is_active:
+          type: boolean
+    StudentListResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Student'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    CreateStudentRequest:
+      type: object
+      required:
+        - full_name
+        - student_card_number
+        - group_id
+      properties:
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        student_card_number:
+          type: string
+          minLength: 1
+          maxLength: 64
+        group_id:
+          type: string
+          format: uuid
+        is_group_leader:
+          type: boolean
+          default: false
+        dormitory_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        dormitory_room:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        phone:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+    UpdateStudentRequest:
+      type: object
+      properties:
+        full_name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        student_card_number:
+          type: string
+          minLength: 1
+          maxLength: 64
+        group_id:
+          type: string
+          format: uuid
+        is_group_leader:
+          type: boolean
+        dormitory_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        dormitory_room:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        phone:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+        status:
+          $ref: '#/components/schemas/StudentStatus'
+        is_active:
+          type: boolean
+    StudentGroupHistoryEntry:
+      type: object
+      required:
+        - id
+        - student_id
+        - group_id
+        - group_name
+        - from_date
+      properties:
+        id:
+          type: string
+          format: uuid
+        student_id:
+          type: string
+          format: uuid
+        group_id:
+          type: string
+          format: uuid
+        group_name:
+          type: string
+        from_date:
+          type: string
+          format: date
+        to_date:
+          type:
+            - string
+            - 'null'
+          format: date
+    AbsenceReason:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - requires_document
+        - requires_comment
+        - counts_as_absence
+        - is_active
+        - sort_order
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        requires_document:
+          type: boolean
+        requires_comment:
+          type: boolean
+        counts_as_absence:
+          type: boolean
+        is_active:
+          type: boolean
+        sort_order:
+          type: integer
+    CreateAbsenceReasonRequest:
+      type: object
+      required:
+        - code
+        - name
+        - requires_document
+        - requires_comment
+        - counts_as_absence
+      properties:
+        code:
+          type: string
+          minLength: 2
+          maxLength: 64
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        requires_document:
+          type: boolean
+        requires_comment:
+          type: boolean
+        counts_as_absence:
+          type: boolean
+        sort_order:
+          type: integer
+          default: 100
+    UpdateAbsenceReasonRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        requires_document:
+          type: boolean
+        requires_comment:
+          type: boolean
+        counts_as_absence:
+          type: boolean
+        is_active:
+          type: boolean
+        sort_order:
+          type: integer
+    CalendarDayType:
+      type: string
+      enum:
+        - working
+        - holiday
+        - vacation
+        - session
+      description: Тип дня в учебном календаре.
+    AcademicCalendarDay:
+      type: object
+      required:
+        - date
+        - day_type
+        - is_working_day
+      properties:
+        date:
+          type: string
+          format: date
+        day_type:
+          $ref: '#/components/schemas/CalendarDayType'
+        is_working_day:
+          type: boolean
+        title:
+          type:
+            - string
+            - 'null'
+          description: Название праздника или периода.
+    UpsertAcademicCalendarDayRequest:
+      type: object
+      required:
+        - date
+        - day_type
+        - is_working_day
+      properties:
+        date:
+          type: string
+          format: date
+        day_type:
+          $ref: '#/components/schemas/CalendarDayType'
+        is_working_day:
+          type: boolean
+        title:
+          type:
+            - string
+            - 'null'
+          maxLength: 160
+    ReportStatus:
+      type: string
+      enum:
+        - draft
+        - at_dean
+        - at_rectorate
+        - approved
+        - returned
+      description: Статус жизненного цикла отчёта.
+    AttendanceState:
+      type: string
+      enum:
+        - present
+        - absent
+        - unmarked
+      description: Состояние студента в строке отчёта.
+    ReportType:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - by_shift
+        - dormitory_only
+        - requires_title
+        - expected_daily
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        by_shift:
+          type: boolean
+        dormitory_only:
+          type: boolean
+        requires_title:
+          type: boolean
+        expected_daily:
+          type: boolean
+        due_time:
+          type:
+            - string
+            - 'null'
+          description: Рекомендуемый срок сдачи в формате HH:MM.
+        is_active:
+          type: boolean
+    CreateReportTypeRequest:
+      type: object
+      required:
+        - code
+        - name
+        - by_shift
+        - dormitory_only
+        - requires_title
+        - expected_daily
+      properties:
+        code:
+          type: string
+          minLength: 2
+          maxLength: 64
+        name:
+          type: string
+          minLength: 2
+          maxLength: 160
+        by_shift:
+          type: boolean
+        dormitory_only:
+          type: boolean
+        requires_title:
+          type: boolean
+        expected_daily:
+          type: boolean
+        due_time:
+          type:
+            - string
+            - 'null'
+    ReportSummary:
+      type: object
+      required:
+        - id
+        - report_type_id
+        - report_type_name
+        - group_id
+        - group_name
+        - faculty_id
+        - report_date
+        - shift
+        - author_id
+        - author_name
+        - status
+        - total_count
+        - present_count
+        - absent_count
+        - unmarked_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_type_id:
+          type: string
+          format: uuid
+        report_type_name:
+          type: string
+        group_id:
+          type: string
+          format: uuid
+        group_name:
+          type: string
+        faculty_id:
+          type: string
+          format: uuid
+        report_date:
+          type: string
+          format: date
+        shift:
+          $ref: '#/components/schemas/StudyShift'
+        title:
+          type:
+            - string
+            - 'null'
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        return_comment:
+          type:
+            - string
+            - 'null'
+        total_count:
+          type: integer
+        present_count:
+          type: integer
+        absent_count:
+          type: integer
+        unmarked_count:
+          type: integer
+        submitted_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        approved_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ReportItem:
+      type: object
+      required:
+        - id
+        - student_id
+        - student_name
+        - is_group_leader
+        - state
+        - document_provided
+      properties:
+        id:
+          type: string
+          format: uuid
+        student_id:
+          type: string
+          format: uuid
+        student_name:
+          type: string
+        is_group_leader:
+          type: boolean
+        state:
+          $ref: '#/components/schemas/AttendanceState'
+        reason_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        reason_name:
+          type:
+            - string
+            - 'null'
+        comment:
+          type:
+            - string
+            - 'null'
+        document_provided:
+          type: boolean
+    ReportHistoryEntry:
+      type: object
+      required:
+        - id
+        - actor_id
+        - actor_name
+        - action
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        actor_name:
+          type: string
+        action:
+          type: string
+        comment:
+          type:
+            - string
+            - 'null'
+        created_at:
+          type: string
+          format: date-time
+    ReportDetail:
+      type: object
+      required:
+        - report
+        - items
+        - history
+      properties:
+        report:
+          $ref: '#/components/schemas/ReportSummary'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportItem'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportHistoryEntry'
+    ReportListResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSummary'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    CreateReportRequest:
+      type: object
+      required:
+        - report_type_id
+        - group_id
+        - report_date
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Необязательный клиентский UUID (для офлайн-создания на Android).
+        report_type_id:
+          type: string
+          format: uuid
+        group_id:
+          type: string
+          format: uuid
+        report_date:
+          type: string
+          format: date
+        title:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+    UpdateReportItemPatch:
+      type: object
+      required:
+        - student_id
+        - state
+      properties:
+        student_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+            - present
+            - absent
+        reason_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        comment:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+        document_provided:
+          type: boolean
+    UpdateReportItemsRequest:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/UpdateReportItemPatch'
+    ReturnReportRequest:
+      type: object
+      required:
+        - comment
+      properties:
+        comment:
+          type: string
+          minLength: 3
+          maxLength: 1000
+    BatchApproveRequest:
+      type: object
+      required:
+        - report_ids
+      properties:
+        report_ids:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: string
+            format: uuid
+    BatchApproveResponse:
+      type: object
+      required:
+        - approved_ids
+        - skipped_ids
+      properties:
+        approved_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        skipped_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    ChangeRequestStatus:
+      type: string
+      enum:
+        - pending
+        - approved
+        - rejected
+      description: Статус запроса на изменение.
+    ChangeRequest:
+      type: object
+      required:
+        - id
+        - report_id
+        - author_id
+        - author_name
+        - target_stage
+        - status
+        - reason
+        - changes_count
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        report_id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+        target_stage:
+          type: string
+          enum:
+            - dean
+            - rectorate
+        status:
+          $ref: '#/components/schemas/ChangeRequestStatus'
+        reason:
+          type: string
+        decision_comment:
+          type:
+            - string
+            - 'null'
+        resolved_by_name:
+          type:
+            - string
+            - 'null'
+        resolved_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        changes_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    ChangeRequestListResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChangeRequest'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+    CreateChangeRequestInput:
+      type: object
+      required:
+        - report_id
+        - reason
+        - items
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/UpdateReportItemPatch'
+    RejectChangeRequestInput:
+      type: object
+      required:
+        - comment
+      properties:
+        comment:
+          type: string
+          minLength: 3
+          maxLength: 1000
+    Notification:
+      type: object
+      required:
+        - id
+        - event_type
+        - title
+        - body
+        - is_read
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        entity_type:
+          type:
+            - string
+            - 'null'
+        entity_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        is_read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    NotificationListResponse:
+      type: object
+      required:
+        - items
+        - unread_count
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        unread_count:
+          type: integer
+    FacultyAttendanceRow:
+      type: object
+      required:
+        - faculty_id
+        - faculty_name
+        - total_students
+        - present_count
+        - absent_count
+        - attendance_percent
+        - reports_expected
+        - reports_submitted
+        - reports_approved
+      properties:
+        faculty_id:
+          type: string
+          format: uuid
+        faculty_name:
+          type: string
+        total_students:
+          type: integer
+        present_count:
+          type: integer
+        absent_count:
+          type: integer
+        attendance_percent:
+          type: number
+        reports_expected:
+          type: integer
+        reports_submitted:
+          type: integer
+        reports_approved:
+          type: integer
+    TodayAnalyticsResponse:
+      type: object
+      required:
+        - date
+        - is_preliminary
+        - attendance_percent
+        - total_students
+        - absent_count
+        - pending_approval_count
+        - missing_reports_count
+        - by_faculty
+      properties:
+        date:
+          type: string
+          format: date
+        is_preliminary:
+          type: boolean
+          description: '`true`, если часть отчётов ещё не утверждена финально.'
+        attendance_percent:
+          type: number
+        total_students:
+          type: integer
+        absent_count:
+          type: integer
+        pending_approval_count:
+          type: integer
+        missing_reports_count:
+          type: integer
+        by_faculty:
+          type: array
+          items:
+            $ref: '#/components/schemas/FacultyAttendanceRow'
+    RiskStudentItem:
+      type: object
+      required:
+        - student_id
+        - full_name
+        - group_name
+        - absences_total
+        - absences_undocumented
+      properties:
+        student_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        group_name:
+          type: string
+        absences_total:
+          type: integer
+        absences_undocumented:
+          type: integer
+    AuditLogEntry:
+      type: object
+      required:
+        - id
+        - actor_id
+        - actor_name
+        - action
+        - entity_type
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        actor_name:
+          type: string
+        action:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    AuditLogListResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogEntry'
+        page:
+          $ref: '#/components/schemas/PageInfo'

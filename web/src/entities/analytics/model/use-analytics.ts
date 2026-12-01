@@ -1,0 +1,40 @@
+import { useQuery } from '@tanstack/vue-query';
+import { toValue, type MaybeRefOrGetter } from 'vue';
+
+import { getTodayAnalytics, listAuditLog, listRiskStudents } from '../api/analytics';
+
+export function useTodayAnalyticsQuery(date?: MaybeRefOrGetter<string | undefined>) {
+  return useQuery({
+    queryKey: ['analytics', 'today', () => toValue(date) ?? ''],
+    queryFn: () => getTodayAnalytics(toValue(date)),
+  });
+}
+
+export function useRiskStudentsQuery(
+  dateFrom: MaybeRefOrGetter<string>,
+  dateTo: MaybeRefOrGetter<string>,
+  minAbsences: MaybeRefOrGetter<number> = 5,
+) {
+  return useQuery({
+    queryKey: [
+      'analytics',
+      'risk-students',
+      () => toValue(dateFrom),
+      () => toValue(dateTo),
+      () => toValue(minAbsences),
+    ],
+    queryFn: () =>
+      listRiskStudents({
+        date_from: toValue(dateFrom),
+        date_to: toValue(dateTo),
+        min_absences: toValue(minAbsences),
+      }),
+  });
+}
+
+export function useAuditLogQuery() {
+  return useQuery({
+    queryKey: ['audit', 'log'],
+    queryFn: listAuditLog,
+  });
+}

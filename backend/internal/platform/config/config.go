@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 )
 
 // Config — настройки процесса API. Единственное «глобальное» состояние сервера.
@@ -20,6 +21,10 @@ type Config struct {
 	LogLevel slog.Level
 	// Env — окружение. UNITRACK_ENV: development|production, по умолчанию production.
 	Env string
+	// JWTSecret — секрет для подписи access-токенов (HS256). UNITRACK_JWT_SECRET, обязателен в production.
+	JWTSecret string
+	// CookieSecure — флаг Secure для refresh-cookie. По умолчанию true в production, false в development.
+	CookieSecure bool
 }
 
 const (
@@ -31,10 +36,24 @@ const (
 func Load(getenv func(string) string) (Config, error) {
 	var problems []error
 	cfg := Config{
-		HTTPAddr:    withDefault(getenv("UNITRACK_HTTP_ADDR"), ":8080"),
-		DatabaseURL: getenv("UNITRACK_DATABASE_URL"),
-		LogLevel:    slog.LevelInfo,
-		Env:         withDefault(getenv("UNITRACK_ENV"), EnvProduction),
+		HTTPAddr:     withDefault(getenv("UNITRACK_HTTP_ADDR"), ":8080"),
+		DatabaseURL:  getenv("UNITRACK_DATABASE_URL"),
+		LogLevel:     slog.LevelInfo,
+		Env:          withDefault(getenv("UNITRACK_ENV"), EnvProduction),
+		JWTSecret:    withDefault(getenv("UNITRACK_JWT_SECRET"), "dev-insecure-jwt-secret-change-in-production"),
+		CookieSecure: true,
+	}
+
+	if cfg.Env == EnvDevelopment {
+		cfg.CookieSecure = false
+	}
+	if raw := getenv("UNITRACK_COOKIE_SECURE"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("UNITRACK_COOKIE_SECURE: допустимы true|false, получено %q", raw))
+		} else {
+			cfg.CookieSecure = v
+		}
 	}
 
 	if cfg.DatabaseURL == "" {

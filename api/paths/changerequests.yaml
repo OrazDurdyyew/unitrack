@@ -1,0 +1,247 @@
+# Операции и схемы запросов на изменение утверждённых/отправленных отчётов (проектный документ §4.5).
+
+changeRequests:
+  get:
+    operationId: listChangeRequests
+    tags: [change-requests]
+    summary: Список запросов на изменение
+    description: Возвращает запросы на изменение (автор — свои, декан — свой факультет, ректорат — все).
+    parameters:
+      - $ref: ../components/common.yaml#/CursorParam
+      - $ref: ../components/common.yaml#/LimitParam
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: "#/ChangeRequestStatus"
+      - name: report_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Страница запросов на изменение.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ChangeRequestListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createChangeRequest
+    tags: [change-requests]
+    summary: Подать запрос на изменение отчёта
+    description: Создаёт запрос с набором правок строк одного отчёта (не в `draft`/`returned`).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateChangeRequestInput"
+    responses:
+      "201":
+        description: Запрос создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ChangeRequest"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Отчёт в черновике/возвращён — правьте напрямую.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+changeRequestApprove:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: approveChangeRequest
+    tags: [change-requests]
+    summary: Утвердить запрос на изменение
+    description: Атомарно применяет все правки запроса к отчёту и фиксирует решение в истории и аудите.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    responses:
+      "200":
+        description: Запрос утверждён и применён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ChangeRequest"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав для стадии отчёта.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+changeRequestReject:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: rejectChangeRequest
+    tags: [change-requests]
+    summary: Отклонить запрос на изменение
+    description: Отклоняет запрос с обязательным комментарием; отчёт остаётся без изменений.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/RejectChangeRequestInput"
+    responses:
+      "200":
+        description: Запрос отклонён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ChangeRequest"
+      "400":
+        description: Комментарий обязателен.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+ChangeRequestStatus:
+  type: string
+  enum: [pending, approved, rejected]
+  description: Статус запроса на изменение.
+
+ChangeRequest:
+  type: object
+  required:
+    - id
+    - report_id
+    - author_id
+    - author_name
+    - target_stage
+    - status
+    - reason
+    - changes_count
+    - created_at
+  properties:
+    id:
+      type: string
+      format: uuid
+    report_id:
+      type: string
+      format: uuid
+    author_id:
+      type: string
+      format: uuid
+    author_name:
+      type: string
+    target_stage:
+      type: string
+      enum: [dean, rectorate]
+    status:
+      $ref: "#/ChangeRequestStatus"
+    reason:
+      type: string
+    decision_comment:
+      type:
+        - string
+        - "null"
+    resolved_by_name:
+      type:
+        - string
+        - "null"
+    resolved_at:
+      type:
+        - string
+        - "null"
+      format: date-time
+    changes_count:
+      type: integer
+    created_at:
+      type: string
+      format: date-time
+
+ChangeRequestListResponse:
+  type: object
+  required: [items, page]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/ChangeRequest"
+    page:
+      $ref: ../components/common.yaml#/PageInfo
+
+CreateChangeRequestInput:
+  type: object
+  required: [report_id, reason, items]
+  properties:
+    report_id:
+      type: string
+      format: uuid
+    reason:
+      type: string
+      minLength: 3
+      maxLength: 1000
+    items:
+      type: array
+      minItems: 1
+      items:
+        $ref: ./reports.yaml#/UpdateReportItemPatch
+
+RejectChangeRequestInput:
+  type: object
+  required: [comment]
+  properties:
+    comment:
+      type: string
+      minLength: 3
+      maxLength: 1000

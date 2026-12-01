@@ -1,0 +1,235 @@
+# Операции и схемы сводок, аналитики и журнала аудита (проектный документ §4.7, §4.9).
+
+analyticsToday:
+  get:
+    operationId: getTodayAnalytics
+    tags: [analytics]
+    summary: Оперативная сводка за день
+    description: |
+      Показывает посещаемость за дату по всем отправленным отчётам (`at_dean`, `at_rectorate`, `approved`)
+      с пометкой предварительных данных, числом несданных и застрявших отчётов.
+    parameters:
+      - name: date
+        in: query
+        required: false
+        description: Дата в формате YYYY-MM-DD (по умолчанию сегодня по Asia/Ashgabat).
+        schema:
+          type: string
+          format: date
+      - name: faculty_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Оперативная сводка.
+        content:
+          application/json:
+            schema:
+              $ref: "#/TodayAnalyticsResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+analyticsRiskStudents:
+  get:
+    operationId: listRiskStudents
+    tags: [analytics]
+    summary: Студенты группы риска
+    description: Студенты с числом пропусков не ниже порога N за период (только по `approved` отчётам).
+    parameters:
+      - name: date_from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: date_to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: min_absences
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 5
+    responses:
+      "200":
+        description: Список студентов риска.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/RiskStudentItem"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+auditLog:
+  get:
+    operationId: listAuditLog
+    tags: [analytics]
+    summary: Журнал аудита
+    description: Хронология изменений данных и просмотров карточек студентов. Доступно декану (свой факультет) и ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/CursorParam
+      - $ref: ../components/common.yaml#/LimitParam
+      - name: entity_type
+        in: query
+        required: false
+        schema:
+          type: string
+    responses:
+      "200":
+        description: Страница записей аудита.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AuditLogListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+FacultyAttendanceRow:
+  type: object
+  required:
+    - faculty_id
+    - faculty_name
+    - total_students
+    - present_count
+    - absent_count
+    - attendance_percent
+    - reports_expected
+    - reports_submitted
+    - reports_approved
+  properties:
+    faculty_id:
+      type: string
+      format: uuid
+    faculty_name:
+      type: string
+    total_students:
+      type: integer
+    present_count:
+      type: integer
+    absent_count:
+      type: integer
+    attendance_percent:
+      type: number
+    reports_expected:
+      type: integer
+    reports_submitted:
+      type: integer
+    reports_approved:
+      type: integer
+
+TodayAnalyticsResponse:
+  type: object
+  required:
+    - date
+    - is_preliminary
+    - attendance_percent
+    - total_students
+    - absent_count
+    - pending_approval_count
+    - missing_reports_count
+    - by_faculty
+  properties:
+    date:
+      type: string
+      format: date
+    is_preliminary:
+      type: boolean
+      description: "`true`, если часть отчётов ещё не утверждена финально."
+    attendance_percent:
+      type: number
+    total_students:
+      type: integer
+    absent_count:
+      type: integer
+    pending_approval_count:
+      type: integer
+    missing_reports_count:
+      type: integer
+    by_faculty:
+      type: array
+      items:
+        $ref: "#/FacultyAttendanceRow"
+
+RiskStudentItem:
+  type: object
+  required: [student_id, full_name, group_name, absences_total, absences_undocumented]
+  properties:
+    student_id:
+      type: string
+      format: uuid
+    full_name:
+      type: string
+    group_name:
+      type: string
+    absences_total:
+      type: integer
+    absences_undocumented:
+      type: integer
+
+AuditLogEntry:
+  type: object
+  required: [id, actor_id, actor_name, action, entity_type, created_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    actor_id:
+      type: string
+      format: uuid
+    actor_name:
+      type: string
+    action:
+      type: string
+    entity_type:
+      type: string
+    entity_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    created_at:
+      type: string
+      format: date-time
+
+AuditLogListResponse:
+  type: object
+  required: [items, page]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/AuditLogEntry"
+    page:
+      $ref: ../components/common.yaml#/PageInfo

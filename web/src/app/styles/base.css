@@ -20,3 +20,15 @@ a:hover {
   outline: 2px solid var(--color-green-600);
   outline-offset: 2px;
 }
+
+/* Выпадающие списки Reka UI внутри модальных окон всегда выше overlay (z-index: 41). */
+[data-reka-popper-content-wrapper] {
+  z-index: 100 !important;
+}
+
+/* На узких экранах таблицы прокручиваются по горизонтали без обрезки. */
+@media (width <= 860px) {
+  [class$='__panel'] {
+    overflow-x: auto;
+  }
+}

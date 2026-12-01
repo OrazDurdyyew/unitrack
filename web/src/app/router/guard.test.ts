@@ -1,0 +1,74 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { RouteLocationNormalized } from 'vue-router';
+
+import { useSessionStore } from '@/entities/session';
+
+import { authGuard } from './index';
+
+function makeRoute(overrides: Partial<RouteLocationNormalized>): RouteLocationNormalized {
+  return {
+    name: 'home',
+    path: '/',
+    fullPath: '/',
+    hash: '',
+    query: {},
+    params: {},
+    matched: [],
+    meta: {},
+    redirectedFrom: undefined,
+    ...overrides,
+  };
+}
+
+describe('authGuard', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('перенаправляет неавторизованного пользователя на /login', async () => {
+    const store = useSessionStore();
+    store.initialized = true;
+
+    const result = await authGuard(makeRoute({ path: '/reports', fullPath: '/reports' }));
+    expect(result).toEqual({ name: 'login', query: { redirect: '/reports' } });
+  });
+
+  it('перенаправляет авторизованного пользователя со страницы /login на главную', async () => {
+    const store = useSessionStore();
+    store.initialized = true;
+    store.accessToken = 'token';
+    store.user = {
+      id: '00000000-0000-0000-0000-000000000001',
+      username: 'dean',
+      full_name: 'Амангельдыев М. А.',
+      role: 'dean',
+      faculty_id: null,
+      must_change_password: false,
+      permissions: ['reports:read'],
+    };
+
+    const result = await authGuard(
+      makeRoute({ name: 'login', path: '/login', fullPath: '/login', meta: { public: true } }),
+    );
+    expect(result).toEqual({ name: 'home' });
+  });
+
+  it('пропускает авторизованного пользователя на защищённый маршрут', async () => {
+    const store = useSessionStore();
+    store.initialized = true;
+    store.accessToken = 'token';
+    store.user = {
+      id: '00000000-0000-0000-0000-000000000001',
+      username: 'dean',
+      full_name: 'Амангельдыев М. А.',
+      role: 'dean',
+      faculty_id: null,
+      must_change_password: false,
+      permissions: ['reports:read'],
+    };
+
+    const result = await authGuard(makeRoute({ path: '/', fullPath: '/' }));
+    expect(result).toBe(true);
+  });
+});

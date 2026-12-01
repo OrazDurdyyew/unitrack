@@ -1,6 +1,6 @@
 # Состояние работ
 
-Обновляется в конце каждой сессии. Дата последнего обновления: 2026-11-06.
+Обновляется в конце каждой сессии. Дата последнего обновления: 2026-11-29.
 
 ## Сделано
 
@@ -17,7 +17,12 @@
 
 ## В работе
 
-- Ничего. Этап 0 закрыт, ветка `main` опубликована, все три workflow CI (`backend`, `web`, `contract`) зелёные на коммите с правками после финальной ревизии.
+- **Этапы 1–6 (первая очередь — веб-система, бэкенд, инфраструктура) — собрано и проверено:**
+  - **Контракт OpenAPI (`api/`):** описаны все модули первой очереди — `auth`, `users`, `structure`, `students`, `reasons`, `calendar`, `reports`, `change-requests`, `notifications`, `analytics`, `audit`, `Idempotency-Key` и курсорная пагинация. `redocly lint` чистый; `api/openapi.bundle.yaml`, `backend/internal/api/gen/api.gen.go` и `web/src/shared/api/schema.d.ts` сгенерированы.
+  - **Миграции PostgreSQL (`backend/internal/platform/db/migrations/`):** `00001_init.sql` — `00010_admin_roles.sql` (добавлены роли `super_admin` и `admin`, ADR 0013).
+  - **Backend Go (`backend/`):** платформенные пакеты `auth` (argon2id, HS256 JWT, матрица прав, middleware), `idempotency`, `ratelimit`, расширяемый модуль `imports` с HTTP-эндпоинтами двухэтапного импорта студентов (`/api/v1/imports/students/{preview,apply}`), доменные сервисы (`auth`, `users`, `structure`, `students`, `reasons`, `calendar`, `audit`, `reports`, `changerequests`, `notifications`, `analytics`), автоматическая рассылка уведомлений и запись в `audit_log` на переходы отчётов и запросов, фоновый планировщик напоминаний 3/7 дней и очистки `idempotency_keys` (`cmd/api/main.go`), HTTP-обработчики поверх `gen.ServerInterface` (`internal/api/`), авто-инициализация начального администратора (`cmd/api/bootstrap.go`), сборка `backend/bin/api-linux` и все юнит-тесты Go зелёные.
+  - **Веб-панель Vue 3 (`web/`):** `shared/lib/{access,date,export,localizer}`, сущности (`session`, `structure`, `student`, `user`, `report`, `change-request`, `notification`, `analytics`, `reason`), фичи (`create-report`, `create-user`, `create-faculty`, `create-group`, `edit-group`, `create-student`, `edit-student`, `import-students`, `create-reason`, `mark-absence`, `create-change-request`), страницы (`login`, `home`, `reports` с пакетным утверждением, `report-detail` с причинами/справкой/комментариями/запросами на изменение, `change-requests` с фильтрами/утверждением/отклонением, `analytics` с вкладками Сегодня/Студенты риска/Аудит и CSV-экспортом, `groups`, `students`, `users`, `reasons`, `settings` для учебных годов и общежитий), `widgets/app-shell` (навигация по правам, колокольчик уведомлений, полная локализация RU/TK), роут-guard. `vue-tsc`, `eslint`, `stylelint`, `prettier`, `vitest` (27/27) и `vite build` зелёные.
+  - **Инфраструктура (`infra/`):** обновлены `docker-compose.yml` и `.env.example`, добавлены `infra/backup/backup.sh`, `infra/backup/verify-restore.sh`, `infra/scripts/deploy.sh`.
 
 ## Следующее
 

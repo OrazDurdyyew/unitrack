@@ -1,0 +1,165 @@
+# Операции и схемы учебного календаря (academic-calendar).
+
+academicCalendar:
+  get:
+    operationId: getAcademicCalendar
+    tags: [calendar]
+    summary: Получить учебный календарь
+    description: Возвращает исключения и статусы дней (рабочий / выходной / праздник / каникулы / сессия) за указанный период.
+    parameters:
+      - name: from
+        in: query
+        required: true
+        description: Начало периода (включительно).
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        description: Конец периода (включительно).
+        schema:
+          type: string
+          format: date
+    responses:
+      "200":
+        description: Записи учебного календаря за период.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/AcademicCalendarDay"
+      "400":
+        description: Некорректный интервал дат.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+academicCalendarDays:
+  post:
+    operationId: upsertAcademicCalendarDay
+    tags: [calendar]
+    summary: Задать статус дня в календаре
+    description: Добавляет или обновляет запись о дне (праздник, перенос, каникулы, сессия). Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpsertAcademicCalendarDayRequest"
+    responses:
+      "200":
+        description: Запись календаря сохранена.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AcademicCalendarDay"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+academicCalendarDayByDate:
+  parameters:
+    - name: date
+      in: path
+      required: true
+      description: Дата в формате YYYY-MM-DD.
+      schema:
+        type: string
+        format: date
+  delete:
+    operationId: deleteAcademicCalendarDay
+    tags: [calendar]
+    summary: Сбросить переопределение дня
+    description: Удаляет ручное переопределение дня в календаре (день возвращается к расписанию по умолчанию).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    responses:
+      "204":
+        description: Переопределение сброшено.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Переопределение для даты не найдено.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+CalendarDayType:
+  type: string
+  enum: [working, holiday, vacation, session]
+  description: Тип дня в учебном календаре.
+
+AcademicCalendarDay:
+  type: object
+  required: [date, day_type, is_working_day]
+  properties:
+    date:
+      type: string
+      format: date
+    day_type:
+      $ref: "#/CalendarDayType"
+    is_working_day:
+      type: boolean
+    title:
+      type:
+        - string
+        - "null"
+      description: Название праздника или периода.
+
+UpsertAcademicCalendarDayRequest:
+  type: object
+  required: [date, day_type, is_working_day]
+  properties:
+    date:
+      type: string
+      format: date
+    day_type:
+      $ref: "#/CalendarDayType"
+    is_working_day:
+      type: boolean
+    title:
+      type:
+        - string
+        - "null"
+      maxLength: 160

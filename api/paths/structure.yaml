@@ -1,0 +1,731 @@
+# Операции и схемы модуля структуры института (faculties, dormitories, study-groups, academic-years).
+
+faculties:
+  get:
+    operationId: listFaculties
+    tags: [structure]
+    summary: Список факультетов
+    description: Возвращает перечень факультетов института.
+    parameters:
+      - name: is_active
+        in: query
+        required: false
+        schema:
+          type: boolean
+    responses:
+      "200":
+        description: Список факультетов.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/Faculty"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createFaculty
+    tags: [structure]
+    summary: Создать факультет
+    description: Добавляет новый факультет. Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateFacultyRequest"
+    responses:
+      "201":
+        description: Факультет создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Faculty"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Факультет с таким кодом уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+facultyById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateFaculty
+    tags: [structure]
+    summary: Изменить факультет
+    description: Обновляет название, код или активность факультета.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateFacultyRequest"
+    responses:
+      "200":
+        description: Факультет обновлён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Faculty"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Факультет не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+dormitories:
+  get:
+    operationId: listDormitories
+    tags: [structure]
+    summary: Список общежитий
+    description: Возвращает перечень общежитий института.
+    responses:
+      "200":
+        description: Список общежитий.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/Dormitory"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createDormitory
+    tags: [structure]
+    summary: Создать общежитие
+    description: Добавляет общежитие. Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateDormitoryRequest"
+    responses:
+      "201":
+        description: Общежитие создано.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Dormitory"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+dormitoryById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateDormitory
+    tags: [structure]
+    summary: Изменить общежитие
+    description: Обновляет название или активность общежития.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateDormitoryRequest"
+    responses:
+      "200":
+        description: Общежитие обновлено.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Dormitory"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Общежитие не найдено.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+studyGroups:
+  get:
+    operationId: listStudyGroups
+    tags: [structure]
+    summary: Список учебных групп
+    description: Возвращает группы в пределах области видимости пользователя (свой факультет / свои группы / все).
+    parameters:
+      - $ref: ../components/common.yaml#/CursorParam
+      - $ref: ../components/common.yaml#/LimitParam
+      - name: faculty_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: shift
+        in: query
+        required: false
+        schema:
+          $ref: "#/StudyShift"
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: "#/StudyGroupStatus"
+      - name: curator_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+    responses:
+      "200":
+        description: Страница учебных групп.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudyGroupListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createStudyGroup
+    tags: [structure]
+    summary: Создать учебную группу
+    description: Создаёт группу с годом набора (курс вычисляется автоматически от текущего учебного года).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateStudyGroupRequest"
+    responses:
+      "201":
+        description: Группа создана.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudyGroup"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+studyGroupById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: getStudyGroup
+    tags: [structure]
+    summary: Карточка учебной группы
+    description: Возвращает сведения о группе, включая вычисленный курс.
+    responses:
+      "200":
+        description: Группа найдена.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudyGroup"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Группа не найдена.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  patch:
+    operationId: updateStudyGroup
+    tags: [structure]
+    summary: Изменить учебную группу
+    description: Обновляет название (с записью в `group_name_history`), смену, куратора или статус группы.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateStudyGroupRequest"
+    responses:
+      "200":
+        description: Группа обновлена.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudyGroup"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Группа не найдена.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+academicYears:
+  get:
+    operationId: listAcademicYears
+    tags: [structure]
+    summary: Список учебных годов
+    description: Возвращает перечень учебных годов с указанием текущего.
+    responses:
+      "200":
+        description: Список учебных годов.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/AcademicYear"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createAcademicYear
+    tags: [structure]
+    summary: Создать учебный год
+    description: Добавляет новый учебный год (например, «2026/2027»). Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateAcademicYearRequest"
+    responses:
+      "201":
+        description: Учебный год создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AcademicYear"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+academicYearById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateAcademicYear
+    tags: [structure]
+    summary: Изменить учебный год
+    description: Обновляет даты или признак текущего учебного года.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateAcademicYearRequest"
+    responses:
+      "200":
+        description: Учебный год обновлён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AcademicYear"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Учебный год не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+Faculty:
+  type: object
+  required: [id, code, name, is_active]
+  properties:
+    id:
+      type: string
+      format: uuid
+    code:
+      type: string
+    name:
+      type: string
+    is_active:
+      type: boolean
+
+CreateFacultyRequest:
+  type: object
+  required: [code, name]
+  properties:
+    code:
+      type: string
+      minLength: 1
+      maxLength: 32
+    name:
+      type: string
+      minLength: 2
+      maxLength: 200
+
+UpdateFacultyRequest:
+  type: object
+  properties:
+    code:
+      type: string
+      minLength: 1
+      maxLength: 32
+    name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    is_active:
+      type: boolean
+
+Dormitory:
+  type: object
+  required: [id, name, is_active]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    is_active:
+      type: boolean
+
+CreateDormitoryRequest:
+  type: object
+  required: [name]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 120
+
+UpdateDormitoryRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 120
+    is_active:
+      type: boolean
+
+StudyShift:
+  type: string
+  enum: [morning, afternoon]
+  description: Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+
+StudyGroupStatus:
+  type: string
+  enum: [active, graduated, archived]
+  description: Статус группы.
+
+StudyGroup:
+  type: object
+  required: [id, faculty_id, name, admission_year, course, shift, status]
+  properties:
+    id:
+      type: string
+      format: uuid
+    faculty_id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    admission_year:
+      type: integer
+    course:
+      type: integer
+      description: Вычисляемый курс группы от текущего учебного года.
+    shift:
+      $ref: "#/StudyShift"
+    curator_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    status:
+      $ref: "#/StudyGroupStatus"
+
+StudyGroupListResponse:
+  type: object
+  required: [items, page]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/StudyGroup"
+    page:
+      $ref: ../components/common.yaml#/PageInfo
+
+CreateStudyGroupRequest:
+  type: object
+  required: [faculty_id, name, admission_year, shift]
+  properties:
+    faculty_id:
+      type: string
+      format: uuid
+    name:
+      type: string
+      minLength: 1
+      maxLength: 64
+    admission_year:
+      type: integer
+      minimum: 2000
+      maximum: 2100
+    shift:
+      $ref: "#/StudyShift"
+    curator_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+
+UpdateStudyGroupRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 64
+    shift:
+      $ref: "#/StudyShift"
+    curator_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    status:
+      $ref: "#/StudyGroupStatus"
+
+AcademicYear:
+  type: object
+  required: [id, name, start_year, starts_at, ends_at, is_current]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+      examples: ["2026/2027"]
+    start_year:
+      type: integer
+      examples: [2026]
+    starts_at:
+      type: string
+      format: date
+    ends_at:
+      type: string
+      format: date
+    is_current:
+      type: boolean
+
+CreateAcademicYearRequest:
+  type: object
+  required: [name, start_year, starts_at, ends_at]
+  properties:
+    name:
+      type: string
+      minLength: 4
+      maxLength: 32
+    start_year:
+      type: integer
+      minimum: 2000
+      maximum: 2100
+    starts_at:
+      type: string
+      format: date
+    ends_at:
+      type: string
+      format: date
+    is_current:
+      type: boolean
+      default: false
+
+UpdateAcademicYearRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      minLength: 4
+      maxLength: 32
+    starts_at:
+      type: string
+      format: date
+    ends_at:
+      type: string
+      format: date
+    is_current:
+      type: boolean

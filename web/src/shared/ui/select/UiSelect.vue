@@ -113,9 +113,11 @@ const stringModel = computed({
   stroke: var(--color-ink-400);
   stroke-width: 1.8;
 }
+</style>
 
+<style>
 .ui-select__content {
-  z-index: 50;
+  z-index: 100;
   min-width: var(--reka-select-trigger-width);
   background: var(--color-surface-default);
   border-width: 1px;
@@ -137,6 +139,7 @@ const stringModel = computed({
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-md);
   color: var(--color-ink-900);
+  cursor: pointer;
   border-radius: var(--radius-sm);
   outline: none;
 }

@@ -1,0 +1,249 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+import {
+  useAcademicYearsQuery,
+  useCreateAcademicYearMutation,
+  useCreateDormitoryMutation,
+  useDormitoriesQuery,
+} from '@/entities/structure';
+import {
+  UiButton,
+  UiCheckbox,
+  UiDialog,
+  UiEmptyState,
+  UiPageHeader,
+  UiSpinner,
+  UiStatus,
+  UiTextField,
+} from '@/shared/ui';
+
+const { t } = useI18n();
+const activeTab = ref<'years' | 'dormitories'>('years');
+const years = useAcademicYearsQuery();
+const dormitories = useDormitoriesQuery();
+const createYearMut = useCreateAcademicYearMutation();
+const createDormMut = useCreateDormitoryMutation();
+
+const yearDialogOpen = ref(false);
+const yearName = ref('');
+const startsOn = ref('2026-09-01');
+const endsOn = ref('2027-06-30');
+const isCurrent = ref(true);
+
+const dormDialogOpen = ref(false);
+const dormName = ref('');
+
+function onCreateYear(): void {
+  if (yearName.value.trim().length < 4 || !startsOn.value || !endsOn.value) return;
+  const startYear = Number(startsOn.value.slice(0, 4)) || new Date().getFullYear();
+  createYearMut.mutate(
+    {
+      name: yearName.value.trim(),
+      start_year: startYear,
+      starts_at: startsOn.value,
+      ends_at: endsOn.value,
+      is_current: isCurrent.value,
+    },
+    {
+      onSuccess: () => {
+        yearName.value = '';
+        yearDialogOpen.value = false;
+      },
+    },
+  );
+}
+
+function onCreateDorm(): void {
+  if (dormName.value.trim().length < 2) return;
+  createDormMut.mutate(
+    { name: dormName.value.trim() },
+    {
+      onSuccess: () => {
+        dormName.value = '';
+        dormDialogOpen.value = false;
+      },
+    },
+  );
+}
+</script>
+
+<template>
+  <main class="settings-page">
+    <UiPageHeader :title="t('pages.settings.title')" :subtitle="t('pages.settings.subtitle')">
+      <template #actions>
+        <UiButton v-if="activeTab === 'years'" @click="yearDialogOpen = true">
+          {{ t('pages.settings.addYear') }}
+        </UiButton>
+        <UiButton v-else @click="dormDialogOpen = true">
+          {{ t('pages.settings.addDormitory') }}
+        </UiButton>
+      </template>
+    </UiPageHeader>
+
+    <div class="settings-page__tabs">
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'years' }"
+        @click="activeTab = 'years'"
+      >
+        {{ t('pages.settings.tabYears') }}
+      </button>
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'dormitories' }"
+        @click="activeTab = 'dormitories'"
+      >
+        {{ t('pages.settings.tabDormitories') }}
+      </button>
+    </div>
+
+    <UiDialog v-model:open="yearDialogOpen" :title="t('pages.settings.addYear')">
+      <form class="settings-page__form" @submit.prevent="onCreateYear">
+        <UiTextField v-model="yearName" :label="t('pages.settings.yearName')" />
+        <UiTextField v-model="startsOn" :label="t('pages.settings.startsOn')" />
+        <UiTextField v-model="endsOn" :label="t('pages.settings.endsOn')" />
+        <UiCheckbox v-model="isCurrent" :label="t('pages.settings.isCurrent')" />
+      </form>
+      <template #footer>
+        <UiButton variant="ghost" @click="yearDialogOpen = false">{{
+          t('common.cancel')
+        }}</UiButton>
+        <UiButton
+          :loading="createYearMut.isPending.value"
+          :disabled="yearName.trim().length < 4"
+          @click="onCreateYear"
+        >
+          {{ t('common.create') }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog v-model:open="dormDialogOpen" :title="t('pages.settings.addDormitory')">
+      <form class="settings-page__form" @submit.prevent="onCreateDorm">
+        <UiTextField v-model="dormName" :label="t('pages.settings.dormitoryName')" />
+      </form>
+      <template #footer>
+        <UiButton variant="ghost" @click="dormDialogOpen = false">{{
+          t('common.cancel')
+        }}</UiButton>
+        <UiButton
+          :loading="createDormMut.isPending.value"
+          :disabled="dormName.trim().length < 2"
+          @click="onCreateDorm"
+        >
+          {{ t('common.create') }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <section v-if="activeTab === 'years'" class="settings-page__panel">
+      <div v-if="years.isPending.value" class="settings-page__state"><UiSpinner /></div>
+      <UiEmptyState
+        v-else-if="!years.data.value || years.data.value.length === 0"
+        :title="t('common.empty')"
+      />
+      <div v-else class="settings-page__list">
+        <div v-for="y in years.data.value" :key="y.id" class="settings-page__row">
+          <strong>{{ y.name }}</strong>
+          <span class="settings-page__dates">{{ y.starts_at }} — {{ y.ends_at }}</span>
+          <UiStatus v-if="y.is_current" tone="ok" :label="t('pages.settings.currentBadge')" />
+        </div>
+      </div>
+    </section>
+
+    <section v-else class="settings-page__panel">
+      <div v-if="dormitories.isPending.value" class="settings-page__state"><UiSpinner /></div>
+      <UiEmptyState
+        v-else-if="!dormitories.data.value || dormitories.data.value.length === 0"
+        :title="t('common.empty')"
+      />
+      <div v-else class="settings-page__list">
+        <div v-for="d in dormitories.data.value" :key="d.id" class="settings-page__row">
+          <strong>{{ d.name }}</strong>
+          <UiStatus
+            :tone="d.is_active ? 'ok' : 'neutral'"
+            :label="d.is_active ? t('common.active') : t('common.inactive')"
+          />
+        </div>
+      </div>
+    </section>
+  </main>
+</template>
+
+<style scoped>
+.settings-page {
+  max-width: 960px;
+}
+
+.settings-page__tabs {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.settings-page__tab {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-ink-500);
+  cursor: pointer;
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-full);
+}
+
+.settings-page__tab--active {
+  color: var(--color-green-700);
+  background: var(--color-green-50);
+  border-color: var(--color-green-600);
+}
+
+.settings-page__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-page__panel {
+  overflow: hidden;
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-page__state {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-7);
+}
+
+.settings-page__row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-md);
+  color: var(--color-ink-900);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.settings-page__row:last-child {
+  border-bottom: 0;
+}
+
+.settings-page__dates {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-500);
+  font-variant-numeric: tabular-nums;
+}
+</style>

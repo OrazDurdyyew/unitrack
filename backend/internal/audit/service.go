@@ -1,0 +1,88 @@
+// Package audit ведёт неизменяемый журнал действий пользователей (проектный документ §4.9).
+package audit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Entry struct {
+	ID         uuid.UUID
+	ActorID    uuid.UUID
+	ActorName  string
+	DeviceInfo *string
+	Action     string
+	EntityType string
+	EntityID   *uuid.UUID
+	OldValue   any
+	NewValue   any
+	CreatedAt  time.Time
+}
+
+type Service struct {
+	pool *pgxpool.Pool
+}
+
+func NewService(pool *pgxpool.Pool) *Service {
+	return &Service{pool: pool}
+}
+
+// Record добавляет неизменяемую запись в audit_log.
+func (s *Service) Record(ctx context.Context, actorID uuid.UUID, action, entityType string, entityID *uuid.UUID, oldVal, newVal any) error {
+	var oldJSON, newJSON []byte
+	var err error
+	if oldVal != nil {
+		if oldJSON, err = json.Marshal(oldVal); err != nil {
+			return fmt.Errorf("сериализация old_value аудита: %w", err)
+		}
+	}
+	if newVal != nil {
+		if newJSON, err = json.Marshal(newVal); err != nil {
+			return fmt.Errorf("сериализация new_value аудита: %w", err)
+		}
+	}
+
+	const q = `
+		INSERT INTO audit_log (actor_id, action, entity_type, entity_id, old_value, new_value)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`
+	if _, err := s.pool.Exec(ctx, q, actorID, action, entityType, entityID, oldJSON, newJSON); err != nil {
+		return fmt.Errorf("запись в журнал аудита: %w", err)
+	}
+	return nil
+}
+
+// List возвращает последние записи журнала аудита.
+func (s *Service) List(ctx context.Context, entityType *string, limit int) ([]Entry, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	const q = `
+		SELECT a.id, a.actor_id, u.full_name, a.device_info, a.action, a.entity_type, a.entity_id, a.created_at
+		FROM audit_log a
+		JOIN users u ON u.id = a.actor_id
+		WHERE ($1::text IS NULL OR a.entity_type = $1)
+		ORDER BY a.created_at DESC, a.id DESC
+		LIMIT $2
+	`
+	rows, err := s.pool.Query(ctx, q, entityType, limit)
+	if err != nil {
+		return nil, fmt.Errorf("чтение журнала аудита: %w", err)
+	}
+	defer rows.Close()
+
+	var items []Entry
+	for rows.Next() {
+		var e Entry
+		if err := rows.Scan(&e.ID, &e.ActorID, &e.ActorName, &e.DeviceInfo, &e.Action, &e.EntityType, &e.EntityID, &e.CreatedAt); err != nil {
+			return nil, fmt.Errorf("чтение строки аудита: %w", err)
+		}
+		items = append(items, e)
+	}
+	return items, rows.Err()
+}

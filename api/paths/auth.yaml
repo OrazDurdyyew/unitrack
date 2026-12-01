@@ -1,0 +1,171 @@
+login:
+  post:
+    operationId: login
+    security: []
+    tags: [auth]
+    summary: Вход в систему
+    description: Принимает логин и пароль, возвращает access-токен и устанавливает refresh-токен в httpOnly cookie.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/LoginRequest"
+    responses:
+      "200":
+        description: Успешный вход.
+        content:
+          application/json:
+            schema:
+              $ref: "#/LoginResponse"
+      "401":
+        description: Неверный логин или пароль.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "429":
+        description: Превышен лимит попыток входа.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+refresh:
+  post:
+    operationId: refreshToken
+    security: []
+    tags: [auth]
+    summary: Обновление токена
+    description: Принимает refresh-токен из httpOnly cookie, возвращает новый access-токен и ротирует refresh-токен.
+    responses:
+      "200":
+        description: Токен обновлён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/LoginResponse"
+      "401":
+        description: Refresh-токен недействителен или истёк.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+logout:
+  post:
+    operationId: logout
+    tags: [auth]
+    summary: Выход из системы
+    description: Отзывает текущий refresh-токен. Access-токен истекает самостоятельно через 15 минут.
+    responses:
+      "204":
+        description: Выход выполнен.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+me:
+  get:
+    operationId: getMe
+    tags: [auth]
+    summary: Текущий пользователь
+    description: Возвращает профиль, роль и перечень разрешённых действий. Клиенты строят интерфейс по permissions, не по роли.
+    responses:
+      "200":
+        description: Профиль текущего пользователя.
+        content:
+          application/json:
+            schema:
+              $ref: "#/MeResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+LoginRequest:
+  type: object
+  required: [username, password]
+  properties:
+    username:
+      type: string
+      description: Логин пользователя.
+      examples: ["ivanov"]
+    password:
+      type: string
+      description: Пароль.
+      minLength: 1
+
+LoginResponse:
+  type: object
+  required: [access_token, token_type, expires_in]
+  properties:
+    access_token:
+      type: string
+      description: JWT access-токен (15 минут).
+    token_type:
+      type: string
+      enum: [Bearer]
+    expires_in:
+      type: integer
+      description: Время жизни access-токена в секундах.
+      examples: [900]
+
+MeResponse:
+  type: object
+  required: [id, username, full_name, role, permissions]
+  properties:
+    id:
+      type: string
+      format: uuid
+    username:
+      type: string
+    full_name:
+      type: string
+      description: ФИО пользователя.
+    role:
+      $ref: "#/UserRole"
+    faculty_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+      description: Факультет пользователя. Пусто для ректората.
+    must_change_password:
+      type: boolean
+      description: Если true — клиент обязан предложить смену пароля до продолжения.
+      default: false
+    permissions:
+      type: array
+      description: Список разрешённых действий. Клиенты строят интерфейс по этому списку.
+      items:
+        type: string
+      examples:
+        - ["reports:create", "reports:submit", "students:read"]
+
+UserRole:
+  type: string
+  enum:
+    - super_admin
+    - admin
+    - rector
+    - prorector
+    - rectorate_staff
+    - dean
+    - vice_dean
+    - teacher
+  description: |
+    Роль пользователя в системе:
+    - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+    - `admin` — системный администратор (подчиняется `super_admin`)
+    - `rector` — ректор
+    - `prorector` — проректор
+    - `rectorate_staff` — сотрудник ректората
+    - `dean` — декан
+    - `vice_dean` — заместитель декана
+    - `teacher` — преподаватель-куратор (только чтение)

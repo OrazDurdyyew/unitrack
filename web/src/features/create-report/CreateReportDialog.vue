@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
+
+import { useCreateReportMutation, useReportTypesQuery } from '@/entities/report';
+import { useStudyGroupsQuery } from '@/entities/structure';
+import { todayAshgabatISO } from '@/shared/lib/date';
+import { useLocalizer } from '@/shared/lib/localizer';
+import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui';
+
+const open = defineModel<boolean>('open', { required: true });
+
+const { t } = useI18n();
+const { localizeReportType } = useLocalizer();
+const router = useRouter();
+const reportTypes = useReportTypesQuery();
+const groups = useStudyGroupsQuery();
+const createMut = useCreateReportMutation();
+
+const reportTypeId = ref('');
+const groupId = ref('');
+const reportDate = ref(todayAshgabatISO());
+
+const typeOptions = computed(() =>
+  (reportTypes.data.value ?? []).map((rt) => ({
+    value: rt.id,
+    label: localizeReportType(rt.code || rt.name),
+  })),
+);
+const groupOptions = computed(() =>
+  (groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
+);
+
+watch(
+  () => [open.value, reportTypes.data.value, groups.data.value] as const,
+  ([isOpen, types, grpList]) => {
+    if (!isOpen) return;
+    if (!reportTypeId.value && types?.[0]) reportTypeId.value = types[0].id;
+    if (!groupId.value && grpList?.[0]) groupId.value = grpList[0].id;
+  },
+  { immediate: true },
+);
+
+function onSubmit(): void {
+  if (!reportTypeId.value || !groupId.value || !reportDate.value) return;
+  createMut.mutate(
+    {
+      report_type_id: reportTypeId.value,
+      group_id: groupId.value,
+      report_date: reportDate.value,
+    },
+    {
+      onSuccess: (created) => {
+        open.value = false;
+        void router.push(`/reports/${created.report.id}`);
+      },
+    },
+  );
+}
+</script>
+
+<template>
+  <UiDialog v-model:open="open" :title="t('pages.reports.createTitle')">
+    <form class="create-report-form" @submit.prevent="onSubmit">
+      <UiSelect
+        v-model="reportTypeId"
+        :label="t('pages.reports.typeLabel')"
+        :options="typeOptions"
+      />
+      <UiSelect v-model="groupId" :label="t('pages.reports.groupLabel')" :options="groupOptions" />
+      <UiTextField v-model="reportDate" :label="t('pages.reports.dateLabel')" />
+      <UiStatus v-if="createMut.isError.value" tone="danger" :label="t('common.loadError')" />
+    </form>
+    <template #footer>
+      <UiButton variant="ghost" @click="open = false">{{ t('common.cancel') }}</UiButton>
+      <UiButton
+        :loading="createMut.isPending.value"
+        :disabled="!reportTypeId || !groupId"
+        @click="onSubmit"
+      >
+        {{ t('common.create') }}
+      </UiButton>
+    </template>
+  </UiDialog>
+</template>
+
+<style scoped>
+.create-report-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+</style>

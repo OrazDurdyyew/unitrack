@@ -1,0 +1,565 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/OrazDurdyyew/unitrack/backend/internal/api/gen"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/calendar"
+	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
+)
+
+// --- Users ---
+
+func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request, params gen.ListUsersParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersRead); !ok {
+		return
+	}
+	limit := 50
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	items, err := s.users.List(r.Context(), limit)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователей", "")
+		return
+	}
+	out := make([]gen.User, 0, len(items))
+	for _, u := range items {
+		out = append(out, mapUser(u))
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.UserListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+}
+
+func (s *Server) CreateUser(w http.ResponseWriter, r *http.Request, _ gen.CreateUserParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersWrite)
+	if !ok {
+		return
+	}
+	var body gen.CreateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	if !platformauth.CanManageRole(claims.Role, platformauth.Role(body.Role)) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Назначать администраторов может только главный администратор", "")
+		return
+	}
+	mustChange := true
+	if body.MustChangePassword != nil {
+		mustChange = *body.MustChangePassword
+	}
+	u, err := s.users.Create(r.Context(), users.CreateInput{
+		Username:           body.Username,
+		FullName:           body.FullName,
+		Role:               platformauth.Role(body.Role),
+		FacultyID:          body.FacultyId,
+		Password:           body.Password,
+		MustChangePassword: mustChange,
+	})
+	if errors.Is(err, users.ErrUsernameTaken) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "username_taken", "Логин уже занят", "")
+		return
+	}
+	if errors.Is(err, users.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания пользователя", "")
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusCreated, mapUser(u))
+}
+
+func (s *Server) GetUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersRead); !ok {
+		return
+	}
+	u, err := s.users.Get(r.Context(), id)
+	if errors.Is(err, users.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователя", "")
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, mapUser(u))
+}
+
+func (s *Server) UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateUserParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersWrite)
+	if !ok {
+		return
+	}
+	var body gen.UpdateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	target, err := s.users.Get(r.Context(), id)
+	if errors.Is(err, users.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователя", "")
+		return
+	}
+	if !platformauth.CanManageRole(claims.Role, target.Role) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Изменять администраторов может только главный администратор", "")
+		return
+	}
+	if claims.Subject == id.String() && body.IsActive != nil && !*body.IsActive {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "cannot_deactivate_self", "Нельзя деактивировать собственную учётную запись", "")
+		return
+	}
+	var rolePtr *platformauth.Role
+	if body.Role != nil {
+		rr := platformauth.Role(*body.Role)
+		if !platformauth.CanManageRole(claims.Role, rr) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Назначать роль администратора может только главный администратор", "")
+			return
+		}
+		rolePtr = &rr
+	}
+	u, err := s.users.Update(r.Context(), id, users.UpdateInput{
+		FullName: body.FullName,
+		Role:     rolePtr,
+		IsActive: body.IsActive,
+	})
+	if errors.Is(err, users.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if errors.Is(err, users.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления пользователя", "")
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, mapUser(u))
+}
+
+func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.ChangeUserPasswordParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersWrite)
+	if !ok {
+		return
+	}
+	target, err := s.users.Get(r.Context(), id)
+	if errors.Is(err, users.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователя", "")
+		return
+	}
+	if !platformauth.CanManageRole(claims.Role, target.Role) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Сбрасывать пароль администратора может только главный администратор", "")
+		return
+	}
+	var body gen.ChangePasswordRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	mustChange := false
+	if body.MustChangePassword != nil {
+		mustChange = *body.MustChangePassword
+	}
+	err = s.users.ChangePassword(r.Context(), id, body.NewPassword, mustChange)
+	if errors.Is(err, users.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if errors.Is(err, users.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка смены пароля", "")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func mapUser(u users.User) gen.User {
+	return gen.User{
+		Id:                 u.ID,
+		Username:           u.Username,
+		FullName:           u.FullName,
+		Role:               gen.UserRole(u.Role),
+		FacultyId:          u.FacultyID,
+		IsActive:           u.IsActive,
+		MustChangePassword: u.MustChangePassword,
+		CreatedAt:          u.CreatedAt,
+		UpdatedAt:          u.UpdatedAt,
+	}
+}
+
+// --- Structure ---
+
+func (s *Server) ListFaculties(w http.ResponseWriter, r *http.Request, _ gen.ListFacultiesParams) {
+	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
+		return
+	}
+	items, err := s.structure.ListFaculties(r.Context())
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения факультетов", "")
+		return
+	}
+	out := make([]gen.Faculty, 0, len(items))
+	for _, f := range items {
+		out = append(out, gen.Faculty{Id: f.ID, Code: f.Code, Name: f.Name, IsActive: f.IsActive})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) CreateFaculty(w http.ResponseWriter, r *http.Request, _ gen.CreateFacultyParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite); !ok {
+		return
+	}
+	var body gen.CreateFacultyRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	f, err := s.structure.CreateFaculty(r.Context(), body.Code, body.Name)
+	if errors.Is(err, structure.ErrConflict) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Факультет уже существует", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания факультета", "")
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusCreated, gen.Faculty{Id: f.ID, Code: f.Code, Name: f.Name, IsActive: f.IsActive})
+}
+
+func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params gen.ListStudyGroupsParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsRead); !ok {
+		return
+	}
+	limit := 50
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	items, err := s.structure.ListStudyGroups(r.Context(), params.FacultyId, limit)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
+		return
+	}
+	out := make([]gen.StudyGroup, 0, len(items))
+	for _, g := range items {
+		out = append(out, gen.StudyGroup{
+			Id:            g.ID,
+			FacultyId:     g.FacultyID,
+			Name:          g.Name,
+			AdmissionYear: g.AdmissionYear,
+			Course:        g.Course,
+			Shift:         gen.StudyShift(g.Shift),
+			CuratorId:     g.CuratorID,
+			Status:        gen.StudyGroupStatus(g.Status),
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.StudyGroupListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+}
+
+// --- Students ---
+
+func (s *Server) ListStudents(w http.ResponseWriter, r *http.Request, params gen.ListStudentsParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsRead); !ok {
+		return
+	}
+	limit := 50
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	items, err := s.students.List(r.Context(), params.GroupId, limit)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студентов", "")
+		return
+	}
+	out := make([]gen.Student, 0, len(items))
+	for _, st := range items {
+		out = append(out, mapStudent(st))
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.StudentListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+}
+
+func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.CreateStudentParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite); !ok {
+		return
+	}
+	var body gen.CreateStudentRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	isLeader := false
+	if body.IsGroupLeader != nil {
+		isLeader = *body.IsGroupLeader
+	}
+	st, err := s.students.Create(r.Context(), students.CreateInput{
+		FullName:          body.FullName,
+		StudentCardNumber: body.StudentCardNumber,
+		GroupID:           body.GroupId,
+		IsGroupLeader:     isLeader,
+		DormitoryID:       body.DormitoryId,
+		DormitoryRoom:     body.DormitoryRoom,
+		Phone:             body.Phone,
+	})
+	if errors.Is(err, students.ErrConflict) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Номер студенческого уже занят", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания студента", "")
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusCreated, mapStudent(st))
+}
+
+func (s *Server) GetStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsRead)
+	if !ok {
+		return
+	}
+	st, err := s.students.Get(r.Context(), id)
+	if errors.Is(err, students.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Студент не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студента", "")
+		return
+	}
+	// Просмотр карточки студента фиксируется в аудите (§4.1, §4.9).
+	if actorID, err := uuid.Parse(claims.Subject); err == nil {
+		entID := st.ID
+		_ = s.audit.Record(r.Context(), actorID, "student_viewed", "student", &entID, nil, nil) // сбой аудита не ломает чтение
+	}
+	httpserver.WriteJSON(w, http.StatusOK, mapStudent(st))
+}
+
+func mapStudent(st students.Student) gen.Student {
+	return gen.Student{
+		Id:                st.ID,
+		FullName:          st.FullName,
+		StudentCardNumber: st.StudentCardNumber,
+		GroupId:           st.GroupID,
+		IsGroupLeader:     st.IsGroupLeader,
+		DormitoryId:       st.DormitoryID,
+		DormitoryRoom:     st.DormitoryRoom,
+		Phone:             st.Phone,
+		Status:            gen.StudentStatus(st.Status),
+		IsActive:          st.IsActive,
+	}
+}
+
+// --- Reasons & Calendar & Analytics ---
+
+func (s *Server) ListAbsenceReasons(w http.ResponseWriter, r *http.Request, params gen.ListAbsenceReasonsParams) {
+	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
+		return
+	}
+	includeInactive := params.IncludeInactive != nil && *params.IncludeInactive
+	items, err := s.reasons.List(r.Context(), includeInactive)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения причин отсутствия", "")
+		return
+	}
+	out := make([]gen.AbsenceReason, 0, len(items))
+	for _, item := range items {
+		out = append(out, gen.AbsenceReason{
+			Id:               item.ID,
+			Code:             item.Code,
+			Name:             item.Name,
+			RequiresDocument: item.RequiresDocument,
+			RequiresComment:  item.RequiresComment,
+			CountsAsAbsence:  item.CountsAsAbsence,
+			IsActive:         item.IsActive,
+			SortOrder:        item.SortOrder,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) CreateAbsenceReason(w http.ResponseWriter, r *http.Request, _ gen.CreateAbsenceReasonParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermReasonsWrite); !ok {
+		return
+	}
+	var body gen.CreateAbsenceReasonRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	sortOrder := 100
+	if body.SortOrder != nil {
+		sortOrder = *body.SortOrder
+	}
+	item, err := s.reasons.Create(r.Context(), reasons.AbsenceReason{
+		Code:             body.Code,
+		Name:             body.Name,
+		RequiresDocument: body.RequiresDocument,
+		RequiresComment:  body.RequiresComment,
+		CountsAsAbsence:  body.CountsAsAbsence,
+		SortOrder:        sortOrder,
+	})
+	if errors.Is(err, reasons.ErrConflict) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Причина с таким кодом уже существует", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания причины", "")
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusCreated, gen.AbsenceReason{
+		Id:               item.ID,
+		Code:             item.Code,
+		Name:             item.Name,
+		RequiresDocument: item.RequiresDocument,
+		RequiresComment:  item.RequiresComment,
+		CountsAsAbsence:  item.CountsAsAbsence,
+		IsActive:         item.IsActive,
+		SortOrder:        item.SortOrder,
+	})
+}
+
+func (s *Server) GetAcademicCalendar(w http.ResponseWriter, r *http.Request, params gen.GetAcademicCalendarParams) {
+	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
+		return
+	}
+	items, err := s.calendar.ListRange(r.Context(), params.From.Time, params.To.Time)
+	if errors.Is(err, calendar.ErrInvalidRange) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_range", "Некорректный интервал дат", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения календаря", "")
+		return
+	}
+	out := make([]gen.AcademicCalendarDay, 0, len(items))
+	for _, d := range items {
+		out = append(out, gen.AcademicCalendarDay{
+			Date:         toOpenAPIDate(d.Date),
+			DayType:      gen.CalendarDayType(d.DayType),
+			IsWorkingDay: d.IsWorkingDay,
+			Title:        d.Title,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params gen.GetTodayAnalyticsParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead); !ok {
+		return
+	}
+	date := time.Now().UTC().Truncate(24 * time.Hour)
+	if params.Date != nil {
+		date = params.Date.Time
+	}
+	summary, err := s.analytics.Today(r.Context(), date, params.FacultyId)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка построения сводки", "")
+		return
+	}
+	byFaculty := make([]gen.FacultyAttendanceRow, 0, len(summary.ByFaculty))
+	for _, row := range summary.ByFaculty {
+		byFaculty = append(byFaculty, gen.FacultyAttendanceRow{
+			FacultyId:         row.FacultyID,
+			FacultyName:       row.FacultyName,
+			TotalStudents:     row.TotalStudents,
+			PresentCount:      row.PresentCount,
+			AbsentCount:       row.AbsentCount,
+			AttendancePercent: float32(row.AttendancePercent),
+			ReportsExpected:   row.ReportsExpected,
+			ReportsSubmitted:  row.ReportsSubmitted,
+			ReportsApproved:   row.ReportsApproved,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{
+		Date:                 toOpenAPIDate(summary.Date),
+		IsPreliminary:        summary.IsPreliminary,
+		AttendancePercent:    float32(summary.AttendancePercent),
+		TotalStudents:        summary.TotalStudents,
+		AbsentCount:          summary.AbsentCount,
+		PendingApprovalCount: summary.PendingApprovalCount,
+		MissingReportsCount:  summary.MissingReportsCount,
+		ByFaculty:            byFaculty,
+	})
+}
+
+func (s *Server) ListNotifications(w http.ResponseWriter, r *http.Request, params gen.ListNotificationsParams) {
+	claims, ok := platformauth.RequirePermission(w, r, "")
+	if !ok {
+		return
+	}
+	uid, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusUnauthorized, "unauthorized", "Некорректный субъект токена", "")
+		return
+	}
+	unreadOnly := params.UnreadOnly != nil && *params.UnreadOnly
+	items, unread, err := s.notifications.ListForUser(r.Context(), uid, unreadOnly, 50)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения уведомлений", "")
+		return
+	}
+	out := make([]gen.Notification, 0, len(items))
+	for _, n := range items {
+		out = append(out, gen.Notification{
+			Id:         n.ID,
+			EventType:  n.EventType,
+			Title:      n.Title,
+			Body:       n.Body,
+			EntityType: n.EntityType,
+			EntityId:   n.EntityID,
+			IsRead:     n.IsRead,
+			CreatedAt:  n.CreatedAt,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.NotificationListResponse{Items: out, UnreadCount: unread})
+}
+
+func (s *Server) ListAuditLog(w http.ResponseWriter, r *http.Request, params gen.ListAuditLogParams) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermAuditRead); !ok {
+		return
+	}
+	limit := 50
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	items, err := s.audit.List(r.Context(), params.EntityType, limit)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения аудита", "")
+		return
+	}
+	out := make([]gen.AuditLogEntry, 0, len(items))
+	for _, e := range items {
+		out = append(out, gen.AuditLogEntry{
+			Id:         e.ID,
+			ActorId:    e.ActorID,
+			ActorName:  e.ActorName,
+			Action:     e.Action,
+			EntityType: e.EntityType,
+			EntityId:   e.EntityID,
+			CreatedAt:  e.CreatedAt,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.AuditLogListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+}

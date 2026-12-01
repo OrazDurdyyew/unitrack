@@ -19,10 +19,25 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OrazDurdyyew/unitrack/backend/internal/analytics"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/api"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/audit"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/auth"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/calendar"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/changerequests"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/health"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/notifications"
+	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/config"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/db"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/idempotency"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/ratelimit"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
 )
 
 // version подставляется при сборке: -ldflags "-X main.version=..."
@@ -74,9 +89,57 @@ func run(ctx context.Context, getenv func(string) string) int {
 		log.Info("миграции применены")
 	}
 
+	if err := ensureBootstrapAdmin(ctx, log, pool, cfg.Env, getenv); err != nil {
+		log.Error("инициализация администратора", "err", err)
+		return exitRuntime
+	}
+
+	notifSvc := notifications.NewService(pool)
+	tokenManager := platformauth.NewTokenManager(cfg.JWTSecret)
+	apiServer := api.NewServer(api.Dependencies{
+		CookieSecure:   cfg.CookieSecure,
+		Health:         health.New(version, pool),
+		Auth:           auth.NewService(auth.NewRepo(pool), tokenManager),
+		Users:          users.NewService(users.NewRepo(pool)),
+		Structure:      structure.NewService(pool),
+		Students:       students.NewService(pool),
+		Reasons:        reasons.NewService(pool),
+		Calendar:       calendar.NewService(pool),
+		Reports:        reports.NewService(pool),
+		ChangeRequests: changerequests.NewService(pool),
+		Notifications:  notifSvc,
+		Analytics:      analytics.NewService(pool),
+		Audit:          audit.NewService(pool),
+	})
+
+	go func() {
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		_ = notifSvc.RunScheduledMaintenance(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := notifSvc.RunScheduledMaintenance(ctx); err != nil {
+					log.Error("фоновая задача напоминаний", "err", err)
+				}
+			}
+		}
+	}()
+
+	apiLimiter := ratelimit.New(60, time.Second)
+	handler := httpserver.NewRouter(
+		log,
+		apiServer,
+		ratelimit.Middleware(apiLimiter, ratelimit.ClientIP),
+		platformauth.OptionalAuth(tokenManager),
+		idempotency.Middleware(idempotency.NewPGStore(pool)),
+	)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpserver.NewRouter(log, health.New(version, pool)),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

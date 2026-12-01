@@ -1,0 +1,727 @@
+# Операции и схемы модуля отчётов о посещаемости (reports, report-types).
+# Проектный документ §4.3, ADR 0010 (снимок состава и unmarked), ADR 0011 (черновик правит только автор).
+
+reportTypes:
+  get:
+    operationId: listReportTypes
+    tags: [reports]
+    summary: Список типов отчётов
+    description: Возвращает справочник типов отчётов (утреннее построение, вечерняя проверка, мероприятие и др.).
+    responses:
+      "200":
+        description: Список типов отчётов.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/ReportType"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createReportType
+    tags: [reports]
+    summary: Создать тип отчёта
+    description: Добавляет новый тип отчёта. Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateReportTypeRequest"
+    responses:
+      "201":
+        description: Тип отчёта создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportType"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reports:
+  get:
+    operationId: listReports
+    tags: [reports]
+    summary: Список отчётов о посещаемости
+    description: Возвращает отчёты в пределах области видимости пользователя с фильтрами и курсорной пагинацией.
+    parameters:
+      - $ref: ../components/common.yaml#/CursorParam
+      - $ref: ../components/common.yaml#/LimitParam
+      - name: faculty_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: group_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: report_type_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: "#/ReportStatus"
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+    responses:
+      "200":
+        description: Страница отчётов.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createReport
+    tags: [reports]
+    summary: Создать отчёт о посещаемости
+    description: |
+      Создаёт черновик отчёта со снимком состава активных студентов группы (или проживающих в общежитии).
+      Принимает клиентский UUID (`id`) для офлайн-синхронизации Android.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateReportRequest"
+    responses:
+      "201":
+        description: Отчёт создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportDetail"
+      "400":
+        description: Ошибка валидации (будущая дата, дата старше 7 дней, неверная группа).
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Отчёт для этой группы, типа и даты уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reportById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: getReport
+    tags: [reports]
+    summary: Карточка отчёта
+    description: Возвращает отчёт со всеми строками (снимком состава) и историей изменений.
+    responses:
+      "200":
+        description: Карточка отчёта.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportDetail"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Отчёт не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reportItems:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateReportItems
+    tags: [reports]
+    summary: Обновить отметки в отчёте
+    description: |
+      Обновляет состояния студентов (`present`/`absent`) в отчёте. Черновик и возвращённый отчёт правит только автор;
+      декан и ректорат могут править на своей стадии. Каждая правка пишется в историю.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateReportItemsRequest"
+    responses:
+      "200":
+        description: Отчёт обновлён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportDetail"
+      "400":
+        description: Ошибка валидации (отсутствует причина или комментарий для «Другое»).
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав (чужой черновик или неподходящая стадия).
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Отчёт уже утверждён (правки только через запрос на изменение).
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reportSubmit:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: submitReport
+    tags: [reports]
+    summary: Отправить отчёт на утверждение
+    description: |
+      Переводит отчёт из `draft`/`returned` на следующую стадию:
+      от замдекана → `at_dean`, от декана → `at_rectorate`, от ректората → `approved`.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    responses:
+      "200":
+        description: Отчёт отправлен.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportDetail"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: В отчёте есть строки `unmarked` или неверная стадия.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reportApprove:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: approveReport
+    tags: [reports]
+    summary: Утвердить отчёт
+    description: Утверждает отчёт на текущей стадии (`at_dean` → `at_rectorate`, `at_rectorate` → `approved`).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    responses:
+      "200":
+        description: Отчёт утверждён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportDetail"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: В отчёте есть строки `unmarked` или неверная стадия.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reportReturn:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: returnReport
+    tags: [reports]
+    summary: Вернуть отчёт автору
+    description: Возвращает отчёт автору в статус `returned` с обязательным комментарием.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/ReturnReportRequest"
+    responses:
+      "200":
+        description: Отчёт возвращён автору.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ReportDetail"
+      "400":
+        description: Комментарий обязателен.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+reportsBatchApprove:
+  post:
+    operationId: batchApproveReports
+    tags: [reports]
+    summary: Пакетное утверждение отчётов
+    description: Утверждает выбранные отчёты на текущей стадии (пропуская те, где есть `unmarked`).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/BatchApproveRequest"
+    responses:
+      "200":
+        description: Результат пакетного утверждения.
+        content:
+          application/json:
+            schema:
+              $ref: "#/BatchApproveResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+ReportStatus:
+  type: string
+  enum: [draft, at_dean, at_rectorate, approved, returned]
+  description: Статус жизненного цикла отчёта.
+
+AttendanceState:
+  type: string
+  enum: [present, absent, unmarked]
+  description: Состояние студента в строке отчёта.
+
+ReportType:
+  type: object
+  required: [id, code, name, by_shift, dormitory_only, requires_title, expected_daily, is_active]
+  properties:
+    id:
+      type: string
+      format: uuid
+    code:
+      type: string
+    name:
+      type: string
+    by_shift:
+      type: boolean
+    dormitory_only:
+      type: boolean
+    requires_title:
+      type: boolean
+    expected_daily:
+      type: boolean
+    due_time:
+      type:
+        - string
+        - "null"
+      description: Рекомендуемый срок сдачи в формате HH:MM.
+    is_active:
+      type: boolean
+
+CreateReportTypeRequest:
+  type: object
+  required: [code, name, by_shift, dormitory_only, requires_title, expected_daily]
+  properties:
+    code:
+      type: string
+      minLength: 2
+      maxLength: 64
+    name:
+      type: string
+      minLength: 2
+      maxLength: 160
+    by_shift:
+      type: boolean
+    dormitory_only:
+      type: boolean
+    requires_title:
+      type: boolean
+    expected_daily:
+      type: boolean
+    due_time:
+      type:
+        - string
+        - "null"
+
+ReportSummary:
+  type: object
+  required:
+    - id
+    - report_type_id
+    - report_type_name
+    - group_id
+    - group_name
+    - faculty_id
+    - report_date
+    - shift
+    - author_id
+    - author_name
+    - status
+    - total_count
+    - present_count
+    - absent_count
+    - unmarked_count
+    - created_at
+    - updated_at
+  properties:
+    id:
+      type: string
+      format: uuid
+    report_type_id:
+      type: string
+      format: uuid
+    report_type_name:
+      type: string
+    group_id:
+      type: string
+      format: uuid
+    group_name:
+      type: string
+    faculty_id:
+      type: string
+      format: uuid
+    report_date:
+      type: string
+      format: date
+    shift:
+      $ref: ./structure.yaml#/StudyShift
+    title:
+      type:
+        - string
+        - "null"
+    author_id:
+      type: string
+      format: uuid
+    author_name:
+      type: string
+    status:
+      $ref: "#/ReportStatus"
+    return_comment:
+      type:
+        - string
+        - "null"
+    total_count:
+      type: integer
+    present_count:
+      type: integer
+    absent_count:
+      type: integer
+    unmarked_count:
+      type: integer
+    submitted_at:
+      type:
+        - string
+        - "null"
+      format: date-time
+    approved_at:
+      type:
+        - string
+        - "null"
+      format: date-time
+    created_at:
+      type: string
+      format: date-time
+    updated_at:
+      type: string
+      format: date-time
+
+ReportItem:
+  type: object
+  required: [id, student_id, student_name, is_group_leader, state, document_provided]
+  properties:
+    id:
+      type: string
+      format: uuid
+    student_id:
+      type: string
+      format: uuid
+    student_name:
+      type: string
+    is_group_leader:
+      type: boolean
+    state:
+      $ref: "#/AttendanceState"
+    reason_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    reason_name:
+      type:
+        - string
+        - "null"
+    comment:
+      type:
+        - string
+        - "null"
+    document_provided:
+      type: boolean
+
+ReportHistoryEntry:
+  type: object
+  required: [id, actor_id, actor_name, action, created_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    actor_id:
+      type: string
+      format: uuid
+    actor_name:
+      type: string
+    action:
+      type: string
+    comment:
+      type:
+        - string
+        - "null"
+    created_at:
+      type: string
+      format: date-time
+
+ReportDetail:
+  type: object
+  required: [report, items, history]
+  properties:
+    report:
+      $ref: "#/ReportSummary"
+    items:
+      type: array
+      items:
+        $ref: "#/ReportItem"
+    history:
+      type: array
+      items:
+        $ref: "#/ReportHistoryEntry"
+
+ReportListResponse:
+  type: object
+  required: [items, page]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/ReportSummary"
+    page:
+      $ref: ../components/common.yaml#/PageInfo
+
+CreateReportRequest:
+  type: object
+  required: [report_type_id, group_id, report_date]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Необязательный клиентский UUID (для офлайн-создания на Android).
+    report_type_id:
+      type: string
+      format: uuid
+    group_id:
+      type: string
+      format: uuid
+    report_date:
+      type: string
+      format: date
+    title:
+      type:
+        - string
+        - "null"
+      maxLength: 200
+
+UpdateReportItemPatch:
+  type: object
+  required: [student_id, state]
+  properties:
+    student_id:
+      type: string
+      format: uuid
+    state:
+      type: string
+      enum: [present, absent]
+    reason_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    comment:
+      type:
+        - string
+        - "null"
+      maxLength: 500
+    document_provided:
+      type: boolean
+
+UpdateReportItemsRequest:
+  type: object
+  required: [items]
+  properties:
+    items:
+      type: array
+      minItems: 1
+      items:
+        $ref: "#/UpdateReportItemPatch"
+
+ReturnReportRequest:
+  type: object
+  required: [comment]
+  properties:
+    comment:
+      type: string
+      minLength: 3
+      maxLength: 1000
+
+BatchApproveRequest:
+  type: object
+  required: [report_ids]
+  properties:
+    report_ids:
+      type: array
+      minItems: 1
+      maxItems: 200
+      items:
+        type: string
+        format: uuid
+
+BatchApproveResponse:
+  type: object
+  required: [approved_ids, skipped_ids]
+  properties:
+    approved_ids:
+      type: array
+      items:
+        type: string
+        format: uuid
+    skipped_ids:
+      type: array
+      items:
+        type: string
+        format: uuid

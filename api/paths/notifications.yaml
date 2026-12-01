@@ -1,0 +1,106 @@
+# Операции и схемы внутренних уведомлений (проектный документ §4.8).
+
+notifications:
+  get:
+    operationId: listNotifications
+    tags: [notifications]
+    summary: Список уведомлений текущего пользователя
+    description: Возвращает последние уведомления и количество непрочитанных.
+    parameters:
+      - name: unread_only
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+    responses:
+      "200":
+        description: Уведомления пользователя.
+        content:
+          application/json:
+            schema:
+              $ref: "#/NotificationListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+notificationRead:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: markNotificationRead
+    tags: [notifications]
+    summary: Отметить уведомление прочитанным
+    description: Помечает одно уведомление прочитанным.
+    responses:
+      "204":
+        description: Отмечено прочитанным.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+notificationsReadAll:
+  post:
+    operationId: markAllNotificationsRead
+    tags: [notifications]
+    summary: Отметить все уведомления прочитанными
+    description: Помечает все непрочитанные уведомления пользователя прочитанными.
+    responses:
+      "204":
+        description: Все уведомления прочитаны.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+Notification:
+  type: object
+  required: [id, event_type, title, body, is_read, created_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    event_type:
+      type: string
+    title:
+      type: string
+    body:
+      type: string
+    entity_type:
+      type:
+        - string
+        - "null"
+    entity_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    is_read:
+      type: boolean
+    created_at:
+      type: string
+      format: date-time
+
+NotificationListResponse:
+  type: object
+  required: [items, unread_count]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/Notification"
+    unread_count:
+      type: integer

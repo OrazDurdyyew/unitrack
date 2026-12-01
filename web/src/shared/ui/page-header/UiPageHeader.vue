@@ -15,6 +15,7 @@ defineProps<{ title: string; subtitle?: string }>();
 <style scoped>
 .ui-page-header {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-4);
   align-items: flex-end;
   justify-content: space-between;
@@ -36,6 +37,7 @@ defineProps<{ title: string; subtitle?: string }>();
 
 .ui-page-header__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 </style>

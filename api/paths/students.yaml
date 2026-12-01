@@ -1,0 +1,363 @@
+# Операции и схемы модуля студентов (students).
+
+students:
+  get:
+    operationId: listStudents
+    tags: [students]
+    summary: Список студентов
+    description: Возвращает студентов в пределах области видимости пользователя с курсорной пагинацией.
+    parameters:
+      - $ref: ../components/common.yaml#/CursorParam
+      - $ref: ../components/common.yaml#/LimitParam
+      - name: faculty_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: group_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: "#/StudentStatus"
+      - name: lives_in_dormitory
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: q
+        in: query
+        required: false
+        description: Поиск по ФИО или номеру студенческого билета.
+        schema:
+          type: string
+    responses:
+      "200":
+        description: Страница студентов.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudentListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createStudent
+    tags: [students]
+    summary: Создать студента
+    description: Регистрирует студента в группе своего факультета (или любого для ректората).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateStudentRequest"
+    responses:
+      "201":
+        description: Студент создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Student"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Студент с таким номером студенческого уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+studentById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: getStudent
+    tags: [students]
+    summary: Карточка студента
+    description: Возвращает полную карточку студента (включая телефон для ролей с доступом). Просмотр фиксируется в аудите.
+    responses:
+      "200":
+        description: Студент найден.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Student"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Студент не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  patch:
+    operationId: updateStudent
+    tags: [students]
+    summary: Изменить данные студента
+    description: Обновляет данные студента, его статус или переводит в другую группу (с записью в историю групп).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateStudentRequest"
+    responses:
+      "200":
+        description: Данные студента обновлены.
+        content:
+          application/json:
+            schema:
+              $ref: "#/Student"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Студент не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+studentGroupHistory:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: listStudentGroupHistory
+    tags: [students]
+    summary: История групп студента
+    description: Возвращает хронологию переводов студента между учебными группами.
+    responses:
+      "200":
+        description: История групп студента.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/StudentGroupHistoryEntry"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Студент не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+StudentStatus:
+  type: string
+  enum: [studying, academic_leave, expelled, graduated]
+  description: Статус обучения студента.
+
+Student:
+  type: object
+  required: [id, full_name, student_card_number, group_id, is_group_leader, status, is_active]
+  properties:
+    id:
+      type: string
+      format: uuid
+    full_name:
+      type: string
+    student_card_number:
+      type: string
+    group_id:
+      type: string
+      format: uuid
+    is_group_leader:
+      type: boolean
+    dormitory_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    dormitory_room:
+      type:
+        - string
+        - "null"
+    phone:
+      type:
+        - string
+        - "null"
+      description: Персональные данные; возвращается только ролям с доступом.
+    status:
+      $ref: "#/StudentStatus"
+    is_active:
+      type: boolean
+
+StudentListResponse:
+  type: object
+  required: [items, page]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/Student"
+    page:
+      $ref: ../components/common.yaml#/PageInfo
+
+CreateStudentRequest:
+  type: object
+  required: [full_name, student_card_number, group_id]
+  properties:
+    full_name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    student_card_number:
+      type: string
+      minLength: 1
+      maxLength: 64
+    group_id:
+      type: string
+      format: uuid
+    is_group_leader:
+      type: boolean
+      default: false
+    dormitory_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    dormitory_room:
+      type:
+        - string
+        - "null"
+      maxLength: 32
+    phone:
+      type:
+        - string
+        - "null"
+      maxLength: 32
+
+UpdateStudentRequest:
+  type: object
+  properties:
+    full_name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    student_card_number:
+      type: string
+      minLength: 1
+      maxLength: 64
+    group_id:
+      type: string
+      format: uuid
+    is_group_leader:
+      type: boolean
+    dormitory_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    dormitory_room:
+      type:
+        - string
+        - "null"
+      maxLength: 32
+    phone:
+      type:
+        - string
+        - "null"
+      maxLength: 32
+    status:
+      $ref: "#/StudentStatus"
+    is_active:
+      type: boolean
+
+StudentGroupHistoryEntry:
+  type: object
+  required: [id, student_id, group_id, group_name, from_date]
+  properties:
+    id:
+      type: string
+      format: uuid
+    student_id:
+      type: string
+      format: uuid
+    group_id:
+      type: string
+      format: uuid
+    group_name:
+      type: string
+    from_date:
+      type: string
+      format: date
+    to_date:
+      type:
+        - string
+        - "null"
+      format: date

@@ -17,6 +17,7 @@ type Pinger interface {
 
 // Handler реализует операции health и ready из контракта.
 type Handler struct {
+	gen.Unimplemented
 	version string
 	db      Pinger
 }

@@ -1,0 +1,195 @@
+# Операции и схемы справочника причин отсутствия (absence-reasons).
+
+absenceReasons:
+  get:
+    operationId: listAbsenceReasons
+    tags: [reasons]
+    summary: Список причин отсутствия
+    description: Возвращает справочник причин отсутствия, отсортированный по `sort_order`.
+    parameters:
+      - name: include_inactive
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+    responses:
+      "200":
+        description: Список причин отсутствия.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/AbsenceReason"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createAbsenceReason
+    tags: [reasons]
+    summary: Создать причину отсутствия
+    description: Добавляет причину отсутствия в справочник. Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateAbsenceReasonRequest"
+    responses:
+      "201":
+        description: Причина создана.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AbsenceReason"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Причина с таким кодом уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+absenceReasonById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateAbsenceReason
+    tags: [reasons]
+    summary: Изменить причину отсутствия
+    description: Обновляет параметры причины или деактивирует её (мягкое удаление).
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateAbsenceReasonRequest"
+    responses:
+      "200":
+        description: Причина обновлена.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AbsenceReason"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Причина не найдена.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+AbsenceReason:
+  type: object
+  required:
+    - id
+    - code
+    - name
+    - requires_document
+    - requires_comment
+    - counts_as_absence
+    - is_active
+    - sort_order
+  properties:
+    id:
+      type: string
+      format: uuid
+    code:
+      type: string
+    name:
+      type: string
+    requires_document:
+      type: boolean
+    requires_comment:
+      type: boolean
+    counts_as_absence:
+      type: boolean
+    is_active:
+      type: boolean
+    sort_order:
+      type: integer
+
+CreateAbsenceReasonRequest:
+  type: object
+  required: [code, name, requires_document, requires_comment, counts_as_absence]
+  properties:
+    code:
+      type: string
+      minLength: 2
+      maxLength: 64
+    name:
+      type: string
+      minLength: 2
+      maxLength: 120
+    requires_document:
+      type: boolean
+    requires_comment:
+      type: boolean
+    counts_as_absence:
+      type: boolean
+    sort_order:
+      type: integer
+      default: 100
+
+UpdateAbsenceReasonRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 120
+    requires_document:
+      type: boolean
+    requires_comment:
+      type: boolean
+    counts_as_absence:
+      type: boolean
+    is_active:
+      type: boolean
+    sort_order:
+      type: integer

@@ -18,12 +18,112 @@ security:
 tags:
   - name: system
     description: Служебные операции — состояние сервера и готовность к работе.
+  - name: auth
+    description: Аутентификация — вход, выход, обновление токена, профиль текущего пользователя.
+  - name: users
+    description: Учётные записи сотрудников института и управление паролями.
+  - name: structure
+    description: Структура института — факультеты, общежития, учебные группы и учебные годы.
+  - name: students
+    description: Студенты и история их переводов между учебными группами.
+  - name: reasons
+    description: Справочник причин отсутствия студентов.
+  - name: calendar
+    description: Учебный календарь — рабочие и нерабочие дни, праздники, сессии, каникулы.
+  - name: reports
+    description: Отчёты о посещаемости, типы отчётов, цепочка утверждения и пакетное утверждение.
+  - name: change-requests
+    description: Запросы на изменение отправленных и утверждённых отчётов.
+  - name: notifications
+    description: Внутренние уведомления о событиях цепочки утверждения и напоминания.
+  - name: analytics
+    description: Оперативные и аналитические сводки, студенты риска и журнал аудита.
 
 paths:
   /health:
     $ref: ./paths/health.yaml#/health
   /ready:
     $ref: ./paths/health.yaml#/ready
+  /auth/login:
+    $ref: ./paths/auth.yaml#/login
+  /auth/refresh:
+    $ref: ./paths/auth.yaml#/refresh
+  /auth/logout:
+    $ref: ./paths/auth.yaml#/logout
+  /me:
+    $ref: ./paths/auth.yaml#/me
+  /users:
+    $ref: ./paths/users.yaml#/users
+  /users/{id}:
+    $ref: ./paths/users.yaml#/userById
+  /users/{id}/password:
+    $ref: ./paths/users.yaml#/userPassword
+  /faculties:
+    $ref: ./paths/structure.yaml#/faculties
+  /faculties/{id}:
+    $ref: ./paths/structure.yaml#/facultyById
+  /dormitories:
+    $ref: ./paths/structure.yaml#/dormitories
+  /dormitories/{id}:
+    $ref: ./paths/structure.yaml#/dormitoryById
+  /study-groups:
+    $ref: ./paths/structure.yaml#/studyGroups
+  /study-groups/{id}:
+    $ref: ./paths/structure.yaml#/studyGroupById
+  /academic-years:
+    $ref: ./paths/structure.yaml#/academicYears
+  /academic-years/{id}:
+    $ref: ./paths/structure.yaml#/academicYearById
+  /students:
+    $ref: ./paths/students.yaml#/students
+  /students/{id}:
+    $ref: ./paths/students.yaml#/studentById
+  /students/{id}/group-history:
+    $ref: ./paths/students.yaml#/studentGroupHistory
+  /absence-reasons:
+    $ref: ./paths/reasons.yaml#/absenceReasons
+  /absence-reasons/{id}:
+    $ref: ./paths/reasons.yaml#/absenceReasonById
+  /academic-calendar:
+    $ref: ./paths/calendar.yaml#/academicCalendar
+  /academic-calendar/days:
+    $ref: ./paths/calendar.yaml#/academicCalendarDays
+  /academic-calendar/days/{date}:
+    $ref: ./paths/calendar.yaml#/academicCalendarDayByDate
+  /report-types:
+    $ref: ./paths/reports.yaml#/reportTypes
+  /reports:
+    $ref: ./paths/reports.yaml#/reports
+  /reports/batch-approve:
+    $ref: ./paths/reports.yaml#/reportsBatchApprove
+  /reports/{id}:
+    $ref: ./paths/reports.yaml#/reportById
+  /reports/{id}/items:
+    $ref: ./paths/reports.yaml#/reportItems
+  /reports/{id}/submit:
+    $ref: ./paths/reports.yaml#/reportSubmit
+  /reports/{id}/approve:
+    $ref: ./paths/reports.yaml#/reportApprove
+  /reports/{id}/return:
+    $ref: ./paths/reports.yaml#/reportReturn
+  /change-requests:
+    $ref: ./paths/changerequests.yaml#/changeRequests
+  /change-requests/{id}/approve:
+    $ref: ./paths/changerequests.yaml#/changeRequestApprove
+  /change-requests/{id}/reject:
+    $ref: ./paths/changerequests.yaml#/changeRequestReject
+  /notifications:
+    $ref: ./paths/notifications.yaml#/notifications
+  /notifications/{id}/read:
+    $ref: ./paths/notifications.yaml#/notificationRead
+  /notifications/read-all:
+    $ref: ./paths/notifications.yaml#/notificationsReadAll
+  /analytics/today:
+    $ref: ./paths/analytics.yaml#/analyticsToday
+  /analytics/risk-students:
+    $ref: ./paths/analytics.yaml#/analyticsRiskStudents
+  /audit:
+    $ref: ./paths/analytics.yaml#/auditLog
 
 components:
   securitySchemes:
@@ -31,7 +131,14 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access-токен (JWT, 15 минут). Выдаётся при входе; появляется на этапе 1.
+      description: Access-токен (JWT, 15 минут). Выдаётся при входе.
+  parameters:
+    IdempotencyKeyHeader:
+      $ref: ./components/common.yaml#/IdempotencyKeyHeader
+    CursorParam:
+      $ref: ./components/common.yaml#/CursorParam
+    LimitParam:
+      $ref: ./components/common.yaml#/LimitParam
   schemas:
     HealthResponse:
       type: object
@@ -61,3 +168,131 @@ components:
           description: Состояние подключения к PostgreSQL.
     Problem:
       $ref: ./components/problem.yaml#/Problem
+    PageInfo:
+      $ref: ./components/common.yaml#/PageInfo
+    LoginRequest:
+      $ref: ./paths/auth.yaml#/LoginRequest
+    LoginResponse:
+      $ref: ./paths/auth.yaml#/LoginResponse
+    MeResponse:
+      $ref: ./paths/auth.yaml#/MeResponse
+    UserRole:
+      $ref: ./paths/auth.yaml#/UserRole
+    User:
+      $ref: ./paths/users.yaml#/User
+    UserListResponse:
+      $ref: ./paths/users.yaml#/UserListResponse
+    CreateUserRequest:
+      $ref: ./paths/users.yaml#/CreateUserRequest
+    UpdateUserRequest:
+      $ref: ./paths/users.yaml#/UpdateUserRequest
+    ChangePasswordRequest:
+      $ref: ./paths/users.yaml#/ChangePasswordRequest
+    Faculty:
+      $ref: ./paths/structure.yaml#/Faculty
+    CreateFacultyRequest:
+      $ref: ./paths/structure.yaml#/CreateFacultyRequest
+    UpdateFacultyRequest:
+      $ref: ./paths/structure.yaml#/UpdateFacultyRequest
+    Dormitory:
+      $ref: ./paths/structure.yaml#/Dormitory
+    CreateDormitoryRequest:
+      $ref: ./paths/structure.yaml#/CreateDormitoryRequest
+    UpdateDormitoryRequest:
+      $ref: ./paths/structure.yaml#/UpdateDormitoryRequest
+    StudyShift:
+      $ref: ./paths/structure.yaml#/StudyShift
+    StudyGroupStatus:
+      $ref: ./paths/structure.yaml#/StudyGroupStatus
+    StudyGroup:
+      $ref: ./paths/structure.yaml#/StudyGroup
+    StudyGroupListResponse:
+      $ref: ./paths/structure.yaml#/StudyGroupListResponse
+    CreateStudyGroupRequest:
+      $ref: ./paths/structure.yaml#/CreateStudyGroupRequest
+    UpdateStudyGroupRequest:
+      $ref: ./paths/structure.yaml#/UpdateStudyGroupRequest
+    AcademicYear:
+      $ref: ./paths/structure.yaml#/AcademicYear
+    CreateAcademicYearRequest:
+      $ref: ./paths/structure.yaml#/CreateAcademicYearRequest
+    UpdateAcademicYearRequest:
+      $ref: ./paths/structure.yaml#/UpdateAcademicYearRequest
+    StudentStatus:
+      $ref: ./paths/students.yaml#/StudentStatus
+    Student:
+      $ref: ./paths/students.yaml#/Student
+    StudentListResponse:
+      $ref: ./paths/students.yaml#/StudentListResponse
+    CreateStudentRequest:
+      $ref: ./paths/students.yaml#/CreateStudentRequest
+    UpdateStudentRequest:
+      $ref: ./paths/students.yaml#/UpdateStudentRequest
+    StudentGroupHistoryEntry:
+      $ref: ./paths/students.yaml#/StudentGroupHistoryEntry
+    AbsenceReason:
+      $ref: ./paths/reasons.yaml#/AbsenceReason
+    CreateAbsenceReasonRequest:
+      $ref: ./paths/reasons.yaml#/CreateAbsenceReasonRequest
+    UpdateAbsenceReasonRequest:
+      $ref: ./paths/reasons.yaml#/UpdateAbsenceReasonRequest
+    CalendarDayType:
+      $ref: ./paths/calendar.yaml#/CalendarDayType
+    AcademicCalendarDay:
+      $ref: ./paths/calendar.yaml#/AcademicCalendarDay
+    UpsertAcademicCalendarDayRequest:
+      $ref: ./paths/calendar.yaml#/UpsertAcademicCalendarDayRequest
+    ReportStatus:
+      $ref: ./paths/reports.yaml#/ReportStatus
+    AttendanceState:
+      $ref: ./paths/reports.yaml#/AttendanceState
+    ReportType:
+      $ref: ./paths/reports.yaml#/ReportType
+    CreateReportTypeRequest:
+      $ref: ./paths/reports.yaml#/CreateReportTypeRequest
+    ReportSummary:
+      $ref: ./paths/reports.yaml#/ReportSummary
+    ReportItem:
+      $ref: ./paths/reports.yaml#/ReportItem
+    ReportHistoryEntry:
+      $ref: ./paths/reports.yaml#/ReportHistoryEntry
+    ReportDetail:
+      $ref: ./paths/reports.yaml#/ReportDetail
+    ReportListResponse:
+      $ref: ./paths/reports.yaml#/ReportListResponse
+    CreateReportRequest:
+      $ref: ./paths/reports.yaml#/CreateReportRequest
+    UpdateReportItemPatch:
+      $ref: ./paths/reports.yaml#/UpdateReportItemPatch
+    UpdateReportItemsRequest:
+      $ref: ./paths/reports.yaml#/UpdateReportItemsRequest
+    ReturnReportRequest:
+      $ref: ./paths/reports.yaml#/ReturnReportRequest
+    BatchApproveRequest:
+      $ref: ./paths/reports.yaml#/BatchApproveRequest
+    BatchApproveResponse:
+      $ref: ./paths/reports.yaml#/BatchApproveResponse
+    ChangeRequestStatus:
+      $ref: ./paths/changerequests.yaml#/ChangeRequestStatus
+    ChangeRequest:
+      $ref: ./paths/changerequests.yaml#/ChangeRequest
+    ChangeRequestListResponse:
+      $ref: ./paths/changerequests.yaml#/ChangeRequestListResponse
+    CreateChangeRequestInput:
+      $ref: ./paths/changerequests.yaml#/CreateChangeRequestInput
+    RejectChangeRequestInput:
+      $ref: ./paths/changerequests.yaml#/RejectChangeRequestInput
+    Notification:
+      $ref: ./paths/notifications.yaml#/Notification
+    NotificationListResponse:
+      $ref: ./paths/notifications.yaml#/NotificationListResponse
+    FacultyAttendanceRow:
+      $ref: ./paths/analytics.yaml#/FacultyAttendanceRow
+    TodayAnalyticsResponse:
+      $ref: ./paths/analytics.yaml#/TodayAnalyticsResponse
+    RiskStudentItem:
+      $ref: ./paths/analytics.yaml#/RiskStudentItem
+    AuditLogEntry:
+      $ref: ./paths/analytics.yaml#/AuditLogEntry
+    AuditLogListResponse:
+      $ref: ./paths/analytics.yaml#/AuditLogListResponse

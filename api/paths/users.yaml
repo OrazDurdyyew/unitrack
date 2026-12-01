@@ -1,0 +1,332 @@
+# Операции и схемы модуля пользователей (users).
+
+users:
+  get:
+    operationId: listUsers
+    tags: [users]
+    summary: Список пользователей
+    description: Возвращает список учётных записей с фильтрацией и курсорной пагинацией. Доступно ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/CursorParam
+      - $ref: ../components/common.yaml#/LimitParam
+      - name: role
+        in: query
+        required: false
+        description: Фильтр по роли.
+        schema:
+          $ref: ./auth.yaml#/UserRole
+      - name: faculty_id
+        in: query
+        required: false
+        description: Фильтр по факультету.
+        schema:
+          type: string
+          format: uuid
+      - name: is_active
+        in: query
+        required: false
+        description: Фильтр по активности учётной записи.
+        schema:
+          type: boolean
+      - name: q
+        in: query
+        required: false
+        description: Поиск по ФИО или логину.
+        schema:
+          type: string
+    responses:
+      "200":
+        description: Страница пользователей.
+        content:
+          application/json:
+            schema:
+              $ref: "#/UserListResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createUser
+    tags: [users]
+    summary: Создать пользователя
+    description: Создаёт новую учётную запись. Временный пароль задаётся с флагом обязательной смены при входе.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateUserRequest"
+    responses:
+      "201":
+        description: Пользователь создан.
+        content:
+          application/json:
+            schema:
+              $ref: "#/User"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Логин уже занят или конфликт Idempotency-Key.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+userById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      description: Идентификатор пользователя.
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: getUser
+    tags: [users]
+    summary: Карточка пользователя
+    description: Возвращает данные учётной записи по идентификатору.
+    responses:
+      "200":
+        description: Пользователь найден.
+        content:
+          application/json:
+            schema:
+              $ref: "#/User"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Пользователь не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  patch:
+    operationId: updateUser
+    tags: [users]
+    summary: Изменить пользователя
+    description: Обновляет ФИО, роль, факультет или активность пользователя. Удаления нет — только деактивация.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateUserRequest"
+    responses:
+      "200":
+        description: Пользователь обновлён.
+        content:
+          application/json:
+            schema:
+              $ref: "#/User"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Пользователь не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+userPassword:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      description: Идентификатор пользователя.
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: changeUserPassword
+    tags: [users]
+    summary: Сменить пароль пользователя
+    description: |
+      Пользователь меняет собственный пароль (с передачей `current_password`) либо ректорат
+      сбрасывает пароль с установкой флага `must_change_password`.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/ChangePasswordRequest"
+    responses:
+      "204":
+        description: Пароль обновлён.
+      "400":
+        description: Пароль не соответствует требованиям (минимум 10 символов) или неверный текущий пароль.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Пользователь не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+User:
+  type: object
+  required: [id, username, full_name, role, is_active, must_change_password, created_at, updated_at]
+  properties:
+    id:
+      type: string
+      format: uuid
+    username:
+      type: string
+    full_name:
+      type: string
+    role:
+      $ref: ./auth.yaml#/UserRole
+    faculty_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    is_active:
+      type: boolean
+    must_change_password:
+      type: boolean
+    created_at:
+      type: string
+      format: date-time
+    updated_at:
+      type: string
+      format: date-time
+
+UserListResponse:
+  type: object
+  required: [items, page]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/User"
+    page:
+      $ref: ../components/common.yaml#/PageInfo
+
+CreateUserRequest:
+  type: object
+  required: [username, full_name, role, password]
+  properties:
+    username:
+      type: string
+      minLength: 3
+      maxLength: 64
+    full_name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    role:
+      $ref: ./auth.yaml#/UserRole
+    faculty_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    password:
+      type: string
+      minLength: 10
+    must_change_password:
+      type: boolean
+      default: true
+
+UpdateUserRequest:
+  type: object
+  properties:
+    full_name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    role:
+      $ref: ./auth.yaml#/UserRole
+    faculty_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    is_active:
+      type: boolean
+
+ChangePasswordRequest:
+  type: object
+  required: [new_password]
+  properties:
+    current_password:
+      type: string
+      description: Обязателен при самостоятельной смене пароля.
+    new_password:
+      type: string
+      minLength: 10
+    must_change_password:
+      type: boolean
+      description: Доступно только при сбросе пароля ректоратом.

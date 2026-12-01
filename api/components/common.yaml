@@ -1,0 +1,46 @@
+# Общие параметры и схемы для всех модулей контракта API.
+# Описания на русском, идентификаторы на английском (ADR 0012).
+
+IdempotencyKeyHeader:
+  name: Idempotency-Key
+  in: header
+  required: false
+  description: |
+    UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+    Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+  schema:
+    type: string
+    format: uuid
+
+CursorParam:
+  name: cursor
+  in: query
+  required: false
+  description: Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+  schema:
+    type: string
+
+LimitParam:
+  name: limit
+  in: query
+  required: false
+  description: Количество элементов на странице (по умолчанию 50, максимум 100).
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 50
+
+PageInfo:
+  type: object
+  required: [has_more]
+  description: Метаданные курсорной пагинации.
+  properties:
+    next_cursor:
+      type:
+        - string
+        - "null"
+      description: Курсор для следующей страницы; `null`, если это последняя страница.
+    has_more:
+      type: boolean
+      description: Есть ли следующая страница.

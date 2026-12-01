@@ -7,15 +7,103 @@ import (
 	"bytes"
 	"compress/flate"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AttendanceState.
+const (
+	AttendanceStateAbsent   AttendanceState = "absent"
+	AttendanceStatePresent  AttendanceState = "present"
+	AttendanceStateUnmarked AttendanceState = "unmarked"
+)
+
+// Valid indicates whether the value is a known member of the AttendanceState enum.
+func (e AttendanceState) Valid() bool {
+	switch e {
+	case AttendanceStateAbsent:
+		return true
+	case AttendanceStatePresent:
+		return true
+	case AttendanceStateUnmarked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CalendarDayType.
+const (
+	Holiday  CalendarDayType = "holiday"
+	Session  CalendarDayType = "session"
+	Vacation CalendarDayType = "vacation"
+	Working  CalendarDayType = "working"
+)
+
+// Valid indicates whether the value is a known member of the CalendarDayType enum.
+func (e CalendarDayType) Valid() bool {
+	switch e {
+	case Holiday:
+		return true
+	case Session:
+		return true
+	case Vacation:
+		return true
+	case Working:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChangeRequestTargetStage.
+const (
+	ChangeRequestTargetStageDean      ChangeRequestTargetStage = "dean"
+	ChangeRequestTargetStageRectorate ChangeRequestTargetStage = "rectorate"
+)
+
+// Valid indicates whether the value is a known member of the ChangeRequestTargetStage enum.
+func (e ChangeRequestTargetStage) Valid() bool {
+	switch e {
+	case ChangeRequestTargetStageDean:
+		return true
+	case ChangeRequestTargetStageRectorate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChangeRequestStatus.
+const (
+	ChangeRequestStatusApproved ChangeRequestStatus = "approved"
+	ChangeRequestStatusPending  ChangeRequestStatus = "pending"
+	ChangeRequestStatusRejected ChangeRequestStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the ChangeRequestStatus enum.
+func (e ChangeRequestStatus) Valid() bool {
+	switch e {
+	case ChangeRequestStatusApproved:
+		return true
+	case ChangeRequestStatusPending:
+		return true
+	case ChangeRequestStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for HealthResponseStatus.
 const (
@@ -26,6 +114,21 @@ const (
 func (e HealthResponseStatus) Valid() bool {
 	switch e {
 	case HealthResponseStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LoginResponseTokenType.
+const (
+	Bearer LoginResponseTokenType = "Bearer"
+)
+
+// Valid indicates whether the value is a known member of the LoginResponseTokenType enum.
+func (e LoginResponseTokenType) Valid() bool {
+	switch e {
+	case Bearer:
 		return true
 	default:
 		return false
@@ -68,6 +171,395 @@ func (e ReadyResponseStatus) Valid() bool {
 	}
 }
 
+// Defines values for ReportStatus.
+const (
+	ReportStatusApproved    ReportStatus = "approved"
+	ReportStatusAtDean      ReportStatus = "at_dean"
+	ReportStatusAtRectorate ReportStatus = "at_rectorate"
+	ReportStatusDraft       ReportStatus = "draft"
+	ReportStatusReturned    ReportStatus = "returned"
+)
+
+// Valid indicates whether the value is a known member of the ReportStatus enum.
+func (e ReportStatus) Valid() bool {
+	switch e {
+	case ReportStatusApproved:
+		return true
+	case ReportStatusAtDean:
+		return true
+	case ReportStatusAtRectorate:
+		return true
+	case ReportStatusDraft:
+		return true
+	case ReportStatusReturned:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StudentStatus.
+const (
+	StudentStatusAcademicLeave StudentStatus = "academic_leave"
+	StudentStatusExpelled      StudentStatus = "expelled"
+	StudentStatusGraduated     StudentStatus = "graduated"
+	StudentStatusStudying      StudentStatus = "studying"
+)
+
+// Valid indicates whether the value is a known member of the StudentStatus enum.
+func (e StudentStatus) Valid() bool {
+	switch e {
+	case StudentStatusAcademicLeave:
+		return true
+	case StudentStatusExpelled:
+		return true
+	case StudentStatusGraduated:
+		return true
+	case StudentStatusStudying:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StudyGroupStatus.
+const (
+	StudyGroupStatusActive    StudyGroupStatus = "active"
+	StudyGroupStatusArchived  StudyGroupStatus = "archived"
+	StudyGroupStatusGraduated StudyGroupStatus = "graduated"
+)
+
+// Valid indicates whether the value is a known member of the StudyGroupStatus enum.
+func (e StudyGroupStatus) Valid() bool {
+	switch e {
+	case StudyGroupStatusActive:
+		return true
+	case StudyGroupStatusArchived:
+		return true
+	case StudyGroupStatusGraduated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StudyShift.
+const (
+	Afternoon StudyShift = "afternoon"
+	Morning   StudyShift = "morning"
+)
+
+// Valid indicates whether the value is a known member of the StudyShift enum.
+func (e StudyShift) Valid() bool {
+	switch e {
+	case Afternoon:
+		return true
+	case Morning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateReportItemPatchState.
+const (
+	UpdateReportItemPatchStateAbsent  UpdateReportItemPatchState = "absent"
+	UpdateReportItemPatchStatePresent UpdateReportItemPatchState = "present"
+)
+
+// Valid indicates whether the value is a known member of the UpdateReportItemPatchState enum.
+func (e UpdateReportItemPatchState) Valid() bool {
+	switch e {
+	case UpdateReportItemPatchStateAbsent:
+		return true
+	case UpdateReportItemPatchStatePresent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserRole.
+const (
+	UserRoleAdmin          UserRole = "admin"
+	UserRoleDean           UserRole = "dean"
+	UserRoleProrector      UserRole = "prorector"
+	UserRoleRector         UserRole = "rector"
+	UserRoleRectorateStaff UserRole = "rectorate_staff"
+	UserRoleSuperAdmin     UserRole = "super_admin"
+	UserRoleTeacher        UserRole = "teacher"
+	UserRoleViceDean       UserRole = "vice_dean"
+)
+
+// Valid indicates whether the value is a known member of the UserRole enum.
+func (e UserRole) Valid() bool {
+	switch e {
+	case UserRoleAdmin:
+		return true
+	case UserRoleDean:
+		return true
+	case UserRoleProrector:
+		return true
+	case UserRoleRector:
+		return true
+	case UserRoleRectorateStaff:
+		return true
+	case UserRoleSuperAdmin:
+		return true
+	case UserRoleTeacher:
+		return true
+	case UserRoleViceDean:
+		return true
+	default:
+		return false
+	}
+}
+
+// AbsenceReason defines model for AbsenceReason.
+type AbsenceReason struct {
+	Code             string             `json:"code"`
+	CountsAsAbsence  bool               `json:"counts_as_absence"`
+	Id               openapi_types.UUID `json:"id"`
+	IsActive         bool               `json:"is_active"`
+	Name             string             `json:"name"`
+	RequiresComment  bool               `json:"requires_comment"`
+	RequiresDocument bool               `json:"requires_document"`
+	SortOrder        int                `json:"sort_order"`
+}
+
+// AcademicCalendarDay defines model for AcademicCalendarDay.
+type AcademicCalendarDay struct {
+	Date openapi_types.Date `json:"date"`
+
+	// DayType Тип дня в учебном календаре.
+	DayType      CalendarDayType `json:"day_type"`
+	IsWorkingDay bool            `json:"is_working_day"`
+
+	// Title Название праздника или периода.
+	Title *string `json:"title,omitempty"`
+}
+
+// AcademicYear defines model for AcademicYear.
+type AcademicYear struct {
+	EndsAt    openapi_types.Date `json:"ends_at"`
+	Id        openapi_types.UUID `json:"id"`
+	IsCurrent bool               `json:"is_current"`
+
+	// Name Examples: 2026/2027
+	Name string `json:"name"`
+
+	// StartYear Examples: 2026
+	StartYear int                `json:"start_year"`
+	StartsAt  openapi_types.Date `json:"starts_at"`
+}
+
+// AttendanceState Состояние студента в строке отчёта.
+type AttendanceState string
+
+// AuditLogEntry defines model for AuditLogEntry.
+type AuditLogEntry struct {
+	Action     string              `json:"action"`
+	ActorId    openapi_types.UUID  `json:"actor_id"`
+	ActorName  string              `json:"actor_name"`
+	CreatedAt  time.Time           `json:"created_at"`
+	EntityId   *openapi_types.UUID `json:"entity_id,omitempty"`
+	EntityType string              `json:"entity_type"`
+	Id         openapi_types.UUID  `json:"id"`
+}
+
+// AuditLogListResponse defines model for AuditLogListResponse.
+type AuditLogListResponse struct {
+	Items []AuditLogEntry `json:"items"`
+
+	// Page Метаданные курсорной пагинации.
+	Page PageInfo `json:"page"`
+}
+
+// BatchApproveRequest defines model for BatchApproveRequest.
+type BatchApproveRequest struct {
+	ReportIds []openapi_types.UUID `json:"report_ids"`
+}
+
+// BatchApproveResponse defines model for BatchApproveResponse.
+type BatchApproveResponse struct {
+	ApprovedIds []openapi_types.UUID `json:"approved_ids"`
+	SkippedIds  []openapi_types.UUID `json:"skipped_ids"`
+}
+
+// CalendarDayType Тип дня в учебном календаре.
+type CalendarDayType string
+
+// ChangePasswordRequest defines model for ChangePasswordRequest.
+type ChangePasswordRequest struct {
+	// CurrentPassword Обязателен при самостоятельной смене пароля.
+	CurrentPassword *string `json:"current_password,omitempty"`
+
+	// MustChangePassword Доступно только при сбросе пароля ректоратом.
+	MustChangePassword *bool  `json:"must_change_password,omitempty"`
+	NewPassword        string `json:"new_password"`
+}
+
+// ChangeRequest defines model for ChangeRequest.
+type ChangeRequest struct {
+	AuthorId        openapi_types.UUID `json:"author_id"`
+	AuthorName      string             `json:"author_name"`
+	ChangesCount    int                `json:"changes_count"`
+	CreatedAt       time.Time          `json:"created_at"`
+	DecisionComment *string            `json:"decision_comment,omitempty"`
+	Id              openapi_types.UUID `json:"id"`
+	Reason          string             `json:"reason"`
+	ReportId        openapi_types.UUID `json:"report_id"`
+	ResolvedAt      *time.Time         `json:"resolved_at,omitempty"`
+	ResolvedByName  *string            `json:"resolved_by_name,omitempty"`
+
+	// Status Статус запроса на изменение.
+	Status      ChangeRequestStatus      `json:"status"`
+	TargetStage ChangeRequestTargetStage `json:"target_stage"`
+}
+
+// ChangeRequestTargetStage defines model for ChangeRequest.TargetStage.
+type ChangeRequestTargetStage string
+
+// ChangeRequestListResponse defines model for ChangeRequestListResponse.
+type ChangeRequestListResponse struct {
+	Items []ChangeRequest `json:"items"`
+
+	// Page Метаданные курсорной пагинации.
+	Page PageInfo `json:"page"`
+}
+
+// ChangeRequestStatus Статус запроса на изменение.
+type ChangeRequestStatus string
+
+// CreateAbsenceReasonRequest defines model for CreateAbsenceReasonRequest.
+type CreateAbsenceReasonRequest struct {
+	Code             string `json:"code"`
+	CountsAsAbsence  bool   `json:"counts_as_absence"`
+	Name             string `json:"name"`
+	RequiresComment  bool   `json:"requires_comment"`
+	RequiresDocument bool   `json:"requires_document"`
+	SortOrder        *int   `json:"sort_order,omitempty"`
+}
+
+// CreateAcademicYearRequest defines model for CreateAcademicYearRequest.
+type CreateAcademicYearRequest struct {
+	EndsAt    openapi_types.Date `json:"ends_at"`
+	IsCurrent *bool              `json:"is_current,omitempty"`
+	Name      string             `json:"name"`
+	StartYear int                `json:"start_year"`
+	StartsAt  openapi_types.Date `json:"starts_at"`
+}
+
+// CreateChangeRequestInput defines model for CreateChangeRequestInput.
+type CreateChangeRequestInput struct {
+	Items    []UpdateReportItemPatch `json:"items"`
+	Reason   string                  `json:"reason"`
+	ReportId openapi_types.UUID      `json:"report_id"`
+}
+
+// CreateDormitoryRequest defines model for CreateDormitoryRequest.
+type CreateDormitoryRequest struct {
+	Name string `json:"name"`
+}
+
+// CreateFacultyRequest defines model for CreateFacultyRequest.
+type CreateFacultyRequest struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// CreateReportRequest defines model for CreateReportRequest.
+type CreateReportRequest struct {
+	GroupId openapi_types.UUID `json:"group_id"`
+
+	// Id Необязательный клиентский UUID (для офлайн-создания на Android).
+	Id           *openapi_types.UUID `json:"id,omitempty"`
+	ReportDate   openapi_types.Date  `json:"report_date"`
+	ReportTypeId openapi_types.UUID  `json:"report_type_id"`
+	Title        *string             `json:"title,omitempty"`
+}
+
+// CreateReportTypeRequest defines model for CreateReportTypeRequest.
+type CreateReportTypeRequest struct {
+	ByShift       bool    `json:"by_shift"`
+	Code          string  `json:"code"`
+	DormitoryOnly bool    `json:"dormitory_only"`
+	DueTime       *string `json:"due_time,omitempty"`
+	ExpectedDaily bool    `json:"expected_daily"`
+	Name          string  `json:"name"`
+	RequiresTitle bool    `json:"requires_title"`
+}
+
+// CreateStudentRequest defines model for CreateStudentRequest.
+type CreateStudentRequest struct {
+	DormitoryId       *openapi_types.UUID `json:"dormitory_id,omitempty"`
+	DormitoryRoom     *string             `json:"dormitory_room,omitempty"`
+	FullName          string              `json:"full_name"`
+	GroupId           openapi_types.UUID  `json:"group_id"`
+	IsGroupLeader     *bool               `json:"is_group_leader,omitempty"`
+	Phone             *string             `json:"phone,omitempty"`
+	StudentCardNumber string              `json:"student_card_number"`
+}
+
+// CreateStudyGroupRequest defines model for CreateStudyGroupRequest.
+type CreateStudyGroupRequest struct {
+	AdmissionYear int                 `json:"admission_year"`
+	CuratorId     *openapi_types.UUID `json:"curator_id,omitempty"`
+	FacultyId     openapi_types.UUID  `json:"faculty_id"`
+	Name          string              `json:"name"`
+
+	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+	Shift StudyShift `json:"shift"`
+}
+
+// CreateUserRequest defines model for CreateUserRequest.
+type CreateUserRequest struct {
+	FacultyId          *openapi_types.UUID `json:"faculty_id,omitempty"`
+	FullName           string              `json:"full_name"`
+	MustChangePassword *bool               `json:"must_change_password,omitempty"`
+	Password           string              `json:"password"`
+
+	// Role Роль пользователя в системе:
+	// - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+	// - `admin` — системный администратор (подчиняется `super_admin`)
+	// - `rector` — ректор
+	// - `prorector` — проректор
+	// - `rectorate_staff` — сотрудник ректората
+	// - `dean` — декан
+	// - `vice_dean` — заместитель декана
+	// - `teacher` — преподаватель-куратор (только чтение)
+	Role     UserRole `json:"role"`
+	Username string   `json:"username"`
+}
+
+// Dormitory defines model for Dormitory.
+type Dormitory struct {
+	Id       openapi_types.UUID `json:"id"`
+	IsActive bool               `json:"is_active"`
+	Name     string             `json:"name"`
+}
+
+// Faculty defines model for Faculty.
+type Faculty struct {
+	Code     string             `json:"code"`
+	Id       openapi_types.UUID `json:"id"`
+	IsActive bool               `json:"is_active"`
+	Name     string             `json:"name"`
+}
+
+// FacultyAttendanceRow defines model for FacultyAttendanceRow.
+type FacultyAttendanceRow struct {
+	AbsentCount       int                `json:"absent_count"`
+	AttendancePercent float32            `json:"attendance_percent"`
+	FacultyId         openapi_types.UUID `json:"faculty_id"`
+	FacultyName       string             `json:"faculty_name"`
+	PresentCount      int                `json:"present_count"`
+	ReportsApproved   int                `json:"reports_approved"`
+	ReportsExpected   int                `json:"reports_expected"`
+	ReportsSubmitted  int                `json:"reports_submitted"`
+	TotalStudents     int                `json:"total_students"`
+}
+
 // HealthResponse Сервер запущен и отвечает. Не проверяет базу данных.
 type HealthResponse struct {
 	// Status Всегда `ok`, если сервер ответил.
@@ -81,6 +573,89 @@ type HealthResponse struct {
 
 // HealthResponseStatus Всегда `ok`, если сервер ответил.
 type HealthResponseStatus string
+
+// LoginRequest defines model for LoginRequest.
+type LoginRequest struct {
+	// Password Пароль.
+	Password string `json:"password"`
+
+	// Username Логин пользователя.
+	//
+	// Examples: ivanov
+	Username string `json:"username"`
+}
+
+// LoginResponse defines model for LoginResponse.
+type LoginResponse struct {
+	// AccessToken JWT access-токен (15 минут).
+	AccessToken string `json:"access_token"`
+
+	// ExpiresIn Время жизни access-токена в секундах.
+	//
+	// Examples: 900
+	ExpiresIn int                    `json:"expires_in"`
+	TokenType LoginResponseTokenType `json:"token_type"`
+}
+
+// LoginResponseTokenType defines model for LoginResponse.TokenType.
+type LoginResponseTokenType string
+
+// MeResponse defines model for MeResponse.
+type MeResponse struct {
+	// FacultyId Факультет пользователя. Пусто для ректората.
+	FacultyId *openapi_types.UUID `json:"faculty_id,omitempty"`
+
+	// FullName ФИО пользователя.
+	FullName string             `json:"full_name"`
+	Id       openapi_types.UUID `json:"id"`
+
+	// MustChangePassword Если true — клиент обязан предложить смену пароля до продолжения.
+	MustChangePassword *bool `json:"must_change_password,omitempty"`
+
+	// Permissions Список разрешённых действий. Клиенты строят интерфейс по этому списку.
+	//
+	// Examples: ["reports:create","reports:submit","students:read"]
+	Permissions []string `json:"permissions"`
+
+	// Role Роль пользователя в системе:
+	// - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+	// - `admin` — системный администратор (подчиняется `super_admin`)
+	// - `rector` — ректор
+	// - `prorector` — проректор
+	// - `rectorate_staff` — сотрудник ректората
+	// - `dean` — декан
+	// - `vice_dean` — заместитель декана
+	// - `teacher` — преподаватель-куратор (только чтение)
+	Role     UserRole `json:"role"`
+	Username string   `json:"username"`
+}
+
+// Notification defines model for Notification.
+type Notification struct {
+	Body       string              `json:"body"`
+	CreatedAt  time.Time           `json:"created_at"`
+	EntityId   *openapi_types.UUID `json:"entity_id,omitempty"`
+	EntityType *string             `json:"entity_type,omitempty"`
+	EventType  string              `json:"event_type"`
+	Id         openapi_types.UUID  `json:"id"`
+	IsRead     bool                `json:"is_read"`
+	Title      string              `json:"title"`
+}
+
+// NotificationListResponse defines model for NotificationListResponse.
+type NotificationListResponse struct {
+	Items       []Notification `json:"items"`
+	UnreadCount int            `json:"unread_count"`
+}
+
+// PageInfo Метаданные курсорной пагинации.
+type PageInfo struct {
+	// HasMore Есть ли следующая страница.
+	HasMore bool `json:"has_more"`
+
+	// NextCursor Курсор для следующей страницы; `null`, если это последняя страница.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
 
 // Problem Описание ошибки по RFC 9457 (Problem Details). Отдаётся с `Content-Type: application/problem+json`.
 // Поле `code` — машинный код для перевода сообщения на клиенте.
@@ -129,19 +704,1059 @@ type ReadyResponseDatabase string
 // ReadyResponseStatus `ok` — всё доступно; `degraded` — хотя бы одна зависимость недоступна.
 type ReadyResponseStatus string
 
+// RejectChangeRequestInput defines model for RejectChangeRequestInput.
+type RejectChangeRequestInput struct {
+	Comment string `json:"comment"`
+}
+
+// ReportDetail defines model for ReportDetail.
+type ReportDetail struct {
+	History []ReportHistoryEntry `json:"history"`
+	Items   []ReportItem         `json:"items"`
+	Report  ReportSummary        `json:"report"`
+}
+
+// ReportHistoryEntry defines model for ReportHistoryEntry.
+type ReportHistoryEntry struct {
+	Action    string             `json:"action"`
+	ActorId   openapi_types.UUID `json:"actor_id"`
+	ActorName string             `json:"actor_name"`
+	Comment   *string            `json:"comment,omitempty"`
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+}
+
+// ReportItem defines model for ReportItem.
+type ReportItem struct {
+	Comment          *string             `json:"comment,omitempty"`
+	DocumentProvided bool                `json:"document_provided"`
+	Id               openapi_types.UUID  `json:"id"`
+	IsGroupLeader    bool                `json:"is_group_leader"`
+	ReasonId         *openapi_types.UUID `json:"reason_id,omitempty"`
+	ReasonName       *string             `json:"reason_name,omitempty"`
+
+	// State Состояние студента в строке отчёта.
+	State       AttendanceState    `json:"state"`
+	StudentId   openapi_types.UUID `json:"student_id"`
+	StudentName string             `json:"student_name"`
+}
+
+// ReportListResponse defines model for ReportListResponse.
+type ReportListResponse struct {
+	Items []ReportSummary `json:"items"`
+
+	// Page Метаданные курсорной пагинации.
+	Page PageInfo `json:"page"`
+}
+
+// ReportStatus Статус жизненного цикла отчёта.
+type ReportStatus string
+
+// ReportSummary defines model for ReportSummary.
+type ReportSummary struct {
+	AbsentCount    int                `json:"absent_count"`
+	ApprovedAt     *time.Time         `json:"approved_at,omitempty"`
+	AuthorId       openapi_types.UUID `json:"author_id"`
+	AuthorName     string             `json:"author_name"`
+	CreatedAt      time.Time          `json:"created_at"`
+	FacultyId      openapi_types.UUID `json:"faculty_id"`
+	GroupId        openapi_types.UUID `json:"group_id"`
+	GroupName      string             `json:"group_name"`
+	Id             openapi_types.UUID `json:"id"`
+	PresentCount   int                `json:"present_count"`
+	ReportDate     openapi_types.Date `json:"report_date"`
+	ReportTypeId   openapi_types.UUID `json:"report_type_id"`
+	ReportTypeName string             `json:"report_type_name"`
+	ReturnComment  *string            `json:"return_comment,omitempty"`
+
+	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+	Shift StudyShift `json:"shift"`
+
+	// Status Статус жизненного цикла отчёта.
+	Status        ReportStatus `json:"status"`
+	SubmittedAt   *time.Time   `json:"submitted_at,omitempty"`
+	Title         *string      `json:"title,omitempty"`
+	TotalCount    int          `json:"total_count"`
+	UnmarkedCount int          `json:"unmarked_count"`
+	UpdatedAt     time.Time    `json:"updated_at"`
+}
+
+// ReportType defines model for ReportType.
+type ReportType struct {
+	ByShift       bool   `json:"by_shift"`
+	Code          string `json:"code"`
+	DormitoryOnly bool   `json:"dormitory_only"`
+
+	// DueTime Рекомендуемый срок сдачи в формате HH:MM.
+	DueTime       *string            `json:"due_time,omitempty"`
+	ExpectedDaily bool               `json:"expected_daily"`
+	Id            openapi_types.UUID `json:"id"`
+	IsActive      bool               `json:"is_active"`
+	Name          string             `json:"name"`
+	RequiresTitle bool               `json:"requires_title"`
+}
+
+// ReturnReportRequest defines model for ReturnReportRequest.
+type ReturnReportRequest struct {
+	Comment string `json:"comment"`
+}
+
+// RiskStudentItem defines model for RiskStudentItem.
+type RiskStudentItem struct {
+	AbsencesTotal        int                `json:"absences_total"`
+	AbsencesUndocumented int                `json:"absences_undocumented"`
+	FullName             string             `json:"full_name"`
+	GroupName            string             `json:"group_name"`
+	StudentId            openapi_types.UUID `json:"student_id"`
+}
+
+// Student defines model for Student.
+type Student struct {
+	DormitoryId   *openapi_types.UUID `json:"dormitory_id,omitempty"`
+	DormitoryRoom *string             `json:"dormitory_room,omitempty"`
+	FullName      string              `json:"full_name"`
+	GroupId       openapi_types.UUID  `json:"group_id"`
+	Id            openapi_types.UUID  `json:"id"`
+	IsActive      bool                `json:"is_active"`
+	IsGroupLeader bool                `json:"is_group_leader"`
+
+	// Phone Персональные данные; возвращается только ролям с доступом.
+	Phone *string `json:"phone,omitempty"`
+
+	// Status Статус обучения студента.
+	Status            StudentStatus `json:"status"`
+	StudentCardNumber string        `json:"student_card_number"`
+}
+
+// StudentGroupHistoryEntry defines model for StudentGroupHistoryEntry.
+type StudentGroupHistoryEntry struct {
+	FromDate  openapi_types.Date  `json:"from_date"`
+	GroupId   openapi_types.UUID  `json:"group_id"`
+	GroupName string              `json:"group_name"`
+	Id        openapi_types.UUID  `json:"id"`
+	StudentId openapi_types.UUID  `json:"student_id"`
+	ToDate    *openapi_types.Date `json:"to_date,omitempty"`
+}
+
+// StudentListResponse defines model for StudentListResponse.
+type StudentListResponse struct {
+	Items []Student `json:"items"`
+
+	// Page Метаданные курсорной пагинации.
+	Page PageInfo `json:"page"`
+}
+
+// StudentStatus Статус обучения студента.
+type StudentStatus string
+
+// StudyGroup defines model for StudyGroup.
+type StudyGroup struct {
+	AdmissionYear int `json:"admission_year"`
+
+	// Course Вычисляемый курс группы от текущего учебного года.
+	Course    int                 `json:"course"`
+	CuratorId *openapi_types.UUID `json:"curator_id,omitempty"`
+	FacultyId openapi_types.UUID  `json:"faculty_id"`
+	Id        openapi_types.UUID  `json:"id"`
+	Name      string              `json:"name"`
+
+	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+	Shift StudyShift `json:"shift"`
+
+	// Status Статус группы.
+	Status StudyGroupStatus `json:"status"`
+}
+
+// StudyGroupListResponse defines model for StudyGroupListResponse.
+type StudyGroupListResponse struct {
+	Items []StudyGroup `json:"items"`
+
+	// Page Метаданные курсорной пагинации.
+	Page PageInfo `json:"page"`
+}
+
+// StudyGroupStatus Статус группы.
+type StudyGroupStatus string
+
+// StudyShift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+type StudyShift string
+
+// TodayAnalyticsResponse defines model for TodayAnalyticsResponse.
+type TodayAnalyticsResponse struct {
+	AbsentCount       int                    `json:"absent_count"`
+	AttendancePercent float32                `json:"attendance_percent"`
+	ByFaculty         []FacultyAttendanceRow `json:"by_faculty"`
+	Date              openapi_types.Date     `json:"date"`
+
+	// IsPreliminary `true`, если часть отчётов ещё не утверждена финально.
+	IsPreliminary        bool `json:"is_preliminary"`
+	MissingReportsCount  int  `json:"missing_reports_count"`
+	PendingApprovalCount int  `json:"pending_approval_count"`
+	TotalStudents        int  `json:"total_students"`
+}
+
+// UpdateAbsenceReasonRequest defines model for UpdateAbsenceReasonRequest.
+type UpdateAbsenceReasonRequest struct {
+	CountsAsAbsence  *bool   `json:"counts_as_absence,omitempty"`
+	IsActive         *bool   `json:"is_active,omitempty"`
+	Name             *string `json:"name,omitempty"`
+	RequiresComment  *bool   `json:"requires_comment,omitempty"`
+	RequiresDocument *bool   `json:"requires_document,omitempty"`
+	SortOrder        *int    `json:"sort_order,omitempty"`
+}
+
+// UpdateAcademicYearRequest defines model for UpdateAcademicYearRequest.
+type UpdateAcademicYearRequest struct {
+	EndsAt    *openapi_types.Date `json:"ends_at,omitempty"`
+	IsCurrent *bool               `json:"is_current,omitempty"`
+	Name      *string             `json:"name,omitempty"`
+	StartsAt  *openapi_types.Date `json:"starts_at,omitempty"`
+}
+
+// UpdateDormitoryRequest defines model for UpdateDormitoryRequest.
+type UpdateDormitoryRequest struct {
+	IsActive *bool   `json:"is_active,omitempty"`
+	Name     *string `json:"name,omitempty"`
+}
+
+// UpdateFacultyRequest defines model for UpdateFacultyRequest.
+type UpdateFacultyRequest struct {
+	Code     *string `json:"code,omitempty"`
+	IsActive *bool   `json:"is_active,omitempty"`
+	Name     *string `json:"name,omitempty"`
+}
+
+// UpdateReportItemPatch defines model for UpdateReportItemPatch.
+type UpdateReportItemPatch struct {
+	Comment          *string                    `json:"comment,omitempty"`
+	DocumentProvided *bool                      `json:"document_provided,omitempty"`
+	ReasonId         *openapi_types.UUID        `json:"reason_id,omitempty"`
+	State            UpdateReportItemPatchState `json:"state"`
+	StudentId        openapi_types.UUID         `json:"student_id"`
+}
+
+// UpdateReportItemPatchState defines model for UpdateReportItemPatch.State.
+type UpdateReportItemPatchState string
+
+// UpdateReportItemsRequest defines model for UpdateReportItemsRequest.
+type UpdateReportItemsRequest struct {
+	Items []UpdateReportItemPatch `json:"items"`
+}
+
+// UpdateStudentRequest defines model for UpdateStudentRequest.
+type UpdateStudentRequest struct {
+	DormitoryId   *openapi_types.UUID `json:"dormitory_id,omitempty"`
+	DormitoryRoom *string             `json:"dormitory_room,omitempty"`
+	FullName      *string             `json:"full_name,omitempty"`
+	GroupId       *openapi_types.UUID `json:"group_id,omitempty"`
+	IsActive      *bool               `json:"is_active,omitempty"`
+	IsGroupLeader *bool               `json:"is_group_leader,omitempty"`
+	Phone         *string             `json:"phone,omitempty"`
+
+	// Status Статус обучения студента.
+	Status            *StudentStatus `json:"status,omitempty"`
+	StudentCardNumber *string        `json:"student_card_number,omitempty"`
+}
+
+// UpdateStudyGroupRequest defines model for UpdateStudyGroupRequest.
+type UpdateStudyGroupRequest struct {
+	CuratorId *openapi_types.UUID `json:"curator_id,omitempty"`
+	Name      *string             `json:"name,omitempty"`
+
+	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
+	Shift *StudyShift `json:"shift,omitempty"`
+
+	// Status Статус группы.
+	Status *StudyGroupStatus `json:"status,omitempty"`
+}
+
+// UpdateUserRequest defines model for UpdateUserRequest.
+type UpdateUserRequest struct {
+	FacultyId *openapi_types.UUID `json:"faculty_id,omitempty"`
+	FullName  *string             `json:"full_name,omitempty"`
+	IsActive  *bool               `json:"is_active,omitempty"`
+
+	// Role Роль пользователя в системе:
+	// - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+	// - `admin` — системный администратор (подчиняется `super_admin`)
+	// - `rector` — ректор
+	// - `prorector` — проректор
+	// - `rectorate_staff` — сотрудник ректората
+	// - `dean` — декан
+	// - `vice_dean` — заместитель декана
+	// - `teacher` — преподаватель-куратор (только чтение)
+	Role *UserRole `json:"role,omitempty"`
+}
+
+// UpsertAcademicCalendarDayRequest defines model for UpsertAcademicCalendarDayRequest.
+type UpsertAcademicCalendarDayRequest struct {
+	Date openapi_types.Date `json:"date"`
+
+	// DayType Тип дня в учебном календаре.
+	DayType      CalendarDayType `json:"day_type"`
+	IsWorkingDay bool            `json:"is_working_day"`
+	Title        *string         `json:"title,omitempty"`
+}
+
+// User defines model for User.
+type User struct {
+	CreatedAt          time.Time           `json:"created_at"`
+	FacultyId          *openapi_types.UUID `json:"faculty_id,omitempty"`
+	FullName           string              `json:"full_name"`
+	Id                 openapi_types.UUID  `json:"id"`
+	IsActive           bool                `json:"is_active"`
+	MustChangePassword bool                `json:"must_change_password"`
+
+	// Role Роль пользователя в системе:
+	// - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+	// - `admin` — системный администратор (подчиняется `super_admin`)
+	// - `rector` — ректор
+	// - `prorector` — проректор
+	// - `rectorate_staff` — сотрудник ректората
+	// - `dean` — декан
+	// - `vice_dean` — заместитель декана
+	// - `teacher` — преподаватель-куратор (только чтение)
+	Role      UserRole  `json:"role"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Username  string    `json:"username"`
+}
+
+// UserListResponse defines model for UserListResponse.
+type UserListResponse struct {
+	Items []User `json:"items"`
+
+	// Page Метаданные курсорной пагинации.
+	Page PageInfo `json:"page"`
+}
+
+// UserRole Роль пользователя в системе:
+// - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
+// - `admin` — системный администратор (подчиняется `super_admin`)
+// - `rector` — ректор
+// - `prorector` — проректор
+// - `rectorate_staff` — сотрудник ректората
+// - `dean` — декан
+// - `vice_dean` — заместитель декана
+// - `teacher` — преподаватель-куратор (только чтение)
+type UserRole string
+
+// CursorParam defines model for CursorParam.
+type CursorParam = string
+
+// IdempotencyKeyHeader defines model for IdempotencyKeyHeader.
+type IdempotencyKeyHeader = openapi_types.UUID
+
+// LimitParam defines model for LimitParam.
+type LimitParam = int
+
+// ListAbsenceReasonsParams defines parameters for ListAbsenceReasons.
+type ListAbsenceReasonsParams struct {
+	IncludeInactive *bool `form:"include_inactive,omitempty" json:"include_inactive,omitempty"`
+}
+
+// CreateAbsenceReasonParams defines parameters for CreateAbsenceReason.
+type CreateAbsenceReasonParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateAbsenceReasonParams defines parameters for UpdateAbsenceReason.
+type UpdateAbsenceReasonParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// GetAcademicCalendarParams defines parameters for GetAcademicCalendar.
+type GetAcademicCalendarParams struct {
+	// From Начало периода (включительно).
+	From openapi_types.Date `form:"from" json:"from"`
+
+	// To Конец периода (включительно).
+	To openapi_types.Date `form:"to" json:"to"`
+}
+
+// UpsertAcademicCalendarDayParams defines parameters for UpsertAcademicCalendarDay.
+type UpsertAcademicCalendarDayParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// DeleteAcademicCalendarDayParams defines parameters for DeleteAcademicCalendarDay.
+type DeleteAcademicCalendarDayParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// CreateAcademicYearParams defines parameters for CreateAcademicYear.
+type CreateAcademicYearParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateAcademicYearParams defines parameters for UpdateAcademicYear.
+type UpdateAcademicYearParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListRiskStudentsParams defines parameters for ListRiskStudents.
+type ListRiskStudentsParams struct {
+	DateFrom    openapi_types.Date `form:"date_from" json:"date_from"`
+	DateTo      openapi_types.Date `form:"date_to" json:"date_to"`
+	MinAbsences *int               `form:"min_absences,omitempty" json:"min_absences,omitempty"`
+}
+
+// GetTodayAnalyticsParams defines parameters for GetTodayAnalytics.
+type GetTodayAnalyticsParams struct {
+	// Date Дата в формате YYYY-MM-DD (по умолчанию сегодня по Asia/Ashgabat).
+	Date      *openapi_types.Date `form:"date,omitempty" json:"date,omitempty"`
+	FacultyId *openapi_types.UUID `form:"faculty_id,omitempty" json:"faculty_id,omitempty"`
+}
+
+// ListAuditLogParams defines parameters for ListAuditLog.
+type ListAuditLogParams struct {
+	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Количество элементов на странице (по умолчанию 50, максимум 100).
+	Limit      *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	EntityType *string     `form:"entity_type,omitempty" json:"entity_type,omitempty"`
+}
+
+// ListChangeRequestsParams defines parameters for ListChangeRequests.
+type ListChangeRequestsParams struct {
+	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Количество элементов на странице (по умолчанию 50, максимум 100).
+	Limit    *LimitParam          `form:"limit,omitempty" json:"limit,omitempty"`
+	Status   *ChangeRequestStatus `form:"status,omitempty" json:"status,omitempty"`
+	ReportId *openapi_types.UUID  `form:"report_id,omitempty" json:"report_id,omitempty"`
+}
+
+// CreateChangeRequestParams defines parameters for CreateChangeRequest.
+type CreateChangeRequestParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ApproveChangeRequestParams defines parameters for ApproveChangeRequest.
+type ApproveChangeRequestParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// RejectChangeRequestParams defines parameters for RejectChangeRequest.
+type RejectChangeRequestParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// CreateDormitoryParams defines parameters for CreateDormitory.
+type CreateDormitoryParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateDormitoryParams defines parameters for UpdateDormitory.
+type UpdateDormitoryParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListFacultiesParams defines parameters for ListFaculties.
+type ListFacultiesParams struct {
+	IsActive *bool `form:"is_active,omitempty" json:"is_active,omitempty"`
+}
+
+// CreateFacultyParams defines parameters for CreateFaculty.
+type CreateFacultyParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateFacultyParams defines parameters for UpdateFaculty.
+type UpdateFacultyParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListNotificationsParams defines parameters for ListNotifications.
+type ListNotificationsParams struct {
+	UnreadOnly *bool `form:"unread_only,omitempty" json:"unread_only,omitempty"`
+}
+
+// CreateReportTypeParams defines parameters for CreateReportType.
+type CreateReportTypeParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListReportsParams defines parameters for ListReports.
+type ListReportsParams struct {
+	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Количество элементов на странице (по умолчанию 50, максимум 100).
+	Limit        *LimitParam         `form:"limit,omitempty" json:"limit,omitempty"`
+	FacultyId    *openapi_types.UUID `form:"faculty_id,omitempty" json:"faculty_id,omitempty"`
+	GroupId      *openapi_types.UUID `form:"group_id,omitempty" json:"group_id,omitempty"`
+	ReportTypeId *openapi_types.UUID `form:"report_type_id,omitempty" json:"report_type_id,omitempty"`
+	Status       *ReportStatus       `form:"status,omitempty" json:"status,omitempty"`
+	DateFrom     *openapi_types.Date `form:"date_from,omitempty" json:"date_from,omitempty"`
+	DateTo       *openapi_types.Date `form:"date_to,omitempty" json:"date_to,omitempty"`
+}
+
+// CreateReportParams defines parameters for CreateReport.
+type CreateReportParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// BatchApproveReportsParams defines parameters for BatchApproveReports.
+type BatchApproveReportsParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ApproveReportParams defines parameters for ApproveReport.
+type ApproveReportParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateReportItemsParams defines parameters for UpdateReportItems.
+type UpdateReportItemsParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ReturnReportParams defines parameters for ReturnReport.
+type ReturnReportParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// SubmitReportParams defines parameters for SubmitReport.
+type SubmitReportParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListStudentsParams defines parameters for ListStudents.
+type ListStudentsParams struct {
+	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Количество элементов на странице (по умолчанию 50, максимум 100).
+	Limit            *LimitParam         `form:"limit,omitempty" json:"limit,omitempty"`
+	FacultyId        *openapi_types.UUID `form:"faculty_id,omitempty" json:"faculty_id,omitempty"`
+	GroupId          *openapi_types.UUID `form:"group_id,omitempty" json:"group_id,omitempty"`
+	Status           *StudentStatus      `form:"status,omitempty" json:"status,omitempty"`
+	LivesInDormitory *bool               `form:"lives_in_dormitory,omitempty" json:"lives_in_dormitory,omitempty"`
+
+	// Q Поиск по ФИО или номеру студенческого билета.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// CreateStudentParams defines parameters for CreateStudent.
+type CreateStudentParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateStudentParams defines parameters for UpdateStudent.
+type UpdateStudentParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListStudyGroupsParams defines parameters for ListStudyGroups.
+type ListStudyGroupsParams struct {
+	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Количество элементов на странице (по умолчанию 50, максимум 100).
+	Limit     *LimitParam         `form:"limit,omitempty" json:"limit,omitempty"`
+	FacultyId *openapi_types.UUID `form:"faculty_id,omitempty" json:"faculty_id,omitempty"`
+	Shift     *StudyShift         `form:"shift,omitempty" json:"shift,omitempty"`
+	Status    *StudyGroupStatus   `form:"status,omitempty" json:"status,omitempty"`
+	CuratorId *openapi_types.UUID `form:"curator_id,omitempty" json:"curator_id,omitempty"`
+	Q         *string             `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// CreateStudyGroupParams defines parameters for CreateStudyGroup.
+type CreateStudyGroupParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateStudyGroupParams defines parameters for UpdateStudyGroup.
+type UpdateStudyGroupParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ListUsersParams defines parameters for ListUsers.
+type ListUsersParams struct {
+	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Количество элементов на странице (по умолчанию 50, максимум 100).
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Role Фильтр по роли.
+	Role *UserRole `form:"role,omitempty" json:"role,omitempty"`
+
+	// FacultyId Фильтр по факультету.
+	FacultyId *openapi_types.UUID `form:"faculty_id,omitempty" json:"faculty_id,omitempty"`
+
+	// IsActive Фильтр по активности учётной записи.
+	IsActive *bool `form:"is_active,omitempty" json:"is_active,omitempty"`
+
+	// Q Поиск по ФИО или логину.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// CreateUserParams defines parameters for CreateUser.
+type CreateUserParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// UpdateUserParams defines parameters for UpdateUser.
+type UpdateUserParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// ChangeUserPasswordParams defines parameters for ChangeUserPassword.
+type ChangeUserPasswordParams struct {
+	// IdempotencyKey UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+	// Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
+// CreateAbsenceReasonJSONRequestBody defines body for CreateAbsenceReason for application/json ContentType.
+type CreateAbsenceReasonJSONRequestBody = CreateAbsenceReasonRequest
+
+// UpdateAbsenceReasonJSONRequestBody defines body for UpdateAbsenceReason for application/json ContentType.
+type UpdateAbsenceReasonJSONRequestBody = UpdateAbsenceReasonRequest
+
+// UpsertAcademicCalendarDayJSONRequestBody defines body for UpsertAcademicCalendarDay for application/json ContentType.
+type UpsertAcademicCalendarDayJSONRequestBody = UpsertAcademicCalendarDayRequest
+
+// CreateAcademicYearJSONRequestBody defines body for CreateAcademicYear for application/json ContentType.
+type CreateAcademicYearJSONRequestBody = CreateAcademicYearRequest
+
+// UpdateAcademicYearJSONRequestBody defines body for UpdateAcademicYear for application/json ContentType.
+type UpdateAcademicYearJSONRequestBody = UpdateAcademicYearRequest
+
+// LoginJSONRequestBody defines body for Login for application/json ContentType.
+type LoginJSONRequestBody = LoginRequest
+
+// CreateChangeRequestJSONRequestBody defines body for CreateChangeRequest for application/json ContentType.
+type CreateChangeRequestJSONRequestBody = CreateChangeRequestInput
+
+// RejectChangeRequestJSONRequestBody defines body for RejectChangeRequest for application/json ContentType.
+type RejectChangeRequestJSONRequestBody = RejectChangeRequestInput
+
+// CreateDormitoryJSONRequestBody defines body for CreateDormitory for application/json ContentType.
+type CreateDormitoryJSONRequestBody = CreateDormitoryRequest
+
+// UpdateDormitoryJSONRequestBody defines body for UpdateDormitory for application/json ContentType.
+type UpdateDormitoryJSONRequestBody = UpdateDormitoryRequest
+
+// CreateFacultyJSONRequestBody defines body for CreateFaculty for application/json ContentType.
+type CreateFacultyJSONRequestBody = CreateFacultyRequest
+
+// UpdateFacultyJSONRequestBody defines body for UpdateFaculty for application/json ContentType.
+type UpdateFacultyJSONRequestBody = UpdateFacultyRequest
+
+// CreateReportTypeJSONRequestBody defines body for CreateReportType for application/json ContentType.
+type CreateReportTypeJSONRequestBody = CreateReportTypeRequest
+
+// CreateReportJSONRequestBody defines body for CreateReport for application/json ContentType.
+type CreateReportJSONRequestBody = CreateReportRequest
+
+// BatchApproveReportsJSONRequestBody defines body for BatchApproveReports for application/json ContentType.
+type BatchApproveReportsJSONRequestBody = BatchApproveRequest
+
+// UpdateReportItemsJSONRequestBody defines body for UpdateReportItems for application/json ContentType.
+type UpdateReportItemsJSONRequestBody = UpdateReportItemsRequest
+
+// ReturnReportJSONRequestBody defines body for ReturnReport for application/json ContentType.
+type ReturnReportJSONRequestBody = ReturnReportRequest
+
+// CreateStudentJSONRequestBody defines body for CreateStudent for application/json ContentType.
+type CreateStudentJSONRequestBody = CreateStudentRequest
+
+// UpdateStudentJSONRequestBody defines body for UpdateStudent for application/json ContentType.
+type UpdateStudentJSONRequestBody = UpdateStudentRequest
+
+// CreateStudyGroupJSONRequestBody defines body for CreateStudyGroup for application/json ContentType.
+type CreateStudyGroupJSONRequestBody = CreateStudyGroupRequest
+
+// UpdateStudyGroupJSONRequestBody defines body for UpdateStudyGroup for application/json ContentType.
+type UpdateStudyGroupJSONRequestBody = UpdateStudyGroupRequest
+
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = CreateUserRequest
+
+// UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
+type UpdateUserJSONRequestBody = UpdateUserRequest
+
+// ChangeUserPasswordJSONRequestBody defines body for ChangeUserPassword for application/json ContentType.
+type ChangeUserPasswordJSONRequestBody = ChangePasswordRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAbsenceReasons Список причин отсутствия
+	// (GET /absence-reasons)
+	ListAbsenceReasons(w http.ResponseWriter, r *http.Request, params ListAbsenceReasonsParams)
+	// CreateAbsenceReason Создать причину отсутствия
+	// (POST /absence-reasons)
+	CreateAbsenceReason(w http.ResponseWriter, r *http.Request, params CreateAbsenceReasonParams)
+	// UpdateAbsenceReason Изменить причину отсутствия
+	// (PATCH /absence-reasons/{id})
+	UpdateAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateAbsenceReasonParams)
+	// GetAcademicCalendar Получить учебный календарь
+	// (GET /academic-calendar)
+	GetAcademicCalendar(w http.ResponseWriter, r *http.Request, params GetAcademicCalendarParams)
+	// UpsertAcademicCalendarDay Задать статус дня в календаре
+	// (POST /academic-calendar/days)
+	UpsertAcademicCalendarDay(w http.ResponseWriter, r *http.Request, params UpsertAcademicCalendarDayParams)
+	// DeleteAcademicCalendarDay Сбросить переопределение дня
+	// (DELETE /academic-calendar/days/{date})
+	DeleteAcademicCalendarDay(w http.ResponseWriter, r *http.Request, date openapi_types.Date, params DeleteAcademicCalendarDayParams)
+	// ListAcademicYears Список учебных годов
+	// (GET /academic-years)
+	ListAcademicYears(w http.ResponseWriter, r *http.Request)
+	// CreateAcademicYear Создать учебный год
+	// (POST /academic-years)
+	CreateAcademicYear(w http.ResponseWriter, r *http.Request, params CreateAcademicYearParams)
+	// UpdateAcademicYear Изменить учебный год
+	// (PATCH /academic-years/{id})
+	UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateAcademicYearParams)
+	// ListRiskStudents Студенты группы риска
+	// (GET /analytics/risk-students)
+	ListRiskStudents(w http.ResponseWriter, r *http.Request, params ListRiskStudentsParams)
+	// GetTodayAnalytics Оперативная сводка за день
+	// (GET /analytics/today)
+	GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params GetTodayAnalyticsParams)
+	// ListAuditLog Журнал аудита
+	// (GET /audit)
+	ListAuditLog(w http.ResponseWriter, r *http.Request, params ListAuditLogParams)
+	// Login Вход в систему
+	// (POST /auth/login)
+	Login(w http.ResponseWriter, r *http.Request)
+	// Logout Выход из системы
+	// (POST /auth/logout)
+	Logout(w http.ResponseWriter, r *http.Request)
+	// RefreshToken Обновление токена
+	// (POST /auth/refresh)
+	RefreshToken(w http.ResponseWriter, r *http.Request)
+	// ListChangeRequests Список запросов на изменение
+	// (GET /change-requests)
+	ListChangeRequests(w http.ResponseWriter, r *http.Request, params ListChangeRequestsParams)
+	// CreateChangeRequest Подать запрос на изменение отчёта
+	// (POST /change-requests)
+	CreateChangeRequest(w http.ResponseWriter, r *http.Request, params CreateChangeRequestParams)
+	// ApproveChangeRequest Утвердить запрос на изменение
+	// (POST /change-requests/{id}/approve)
+	ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ApproveChangeRequestParams)
+	// RejectChangeRequest Отклонить запрос на изменение
+	// (POST /change-requests/{id}/reject)
+	RejectChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params RejectChangeRequestParams)
+	// ListDormitories Список общежитий
+	// (GET /dormitories)
+	ListDormitories(w http.ResponseWriter, r *http.Request)
+	// CreateDormitory Создать общежитие
+	// (POST /dormitories)
+	CreateDormitory(w http.ResponseWriter, r *http.Request, params CreateDormitoryParams)
+	// UpdateDormitory Изменить общежитие
+	// (PATCH /dormitories/{id})
+	UpdateDormitory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateDormitoryParams)
+	// ListFaculties Список факультетов
+	// (GET /faculties)
+	ListFaculties(w http.ResponseWriter, r *http.Request, params ListFacultiesParams)
+	// CreateFaculty Создать факультет
+	// (POST /faculties)
+	CreateFaculty(w http.ResponseWriter, r *http.Request, params CreateFacultyParams)
+	// UpdateFaculty Изменить факультет
+	// (PATCH /faculties/{id})
+	UpdateFaculty(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateFacultyParams)
 	// GetHealth Состояние сервера
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetMe Текущий пользователь
+	// (GET /me)
+	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListNotifications Список уведомлений текущего пользователя
+	// (GET /notifications)
+	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
+	// MarkAllNotificationsRead Отметить все уведомления прочитанными
+	// (POST /notifications/read-all)
+	MarkAllNotificationsRead(w http.ResponseWriter, r *http.Request)
+	// MarkNotificationRead Отметить уведомление прочитанным
+	// (POST /notifications/{id}/read)
+	MarkNotificationRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetReady Готовность к работе
 	// (GET /ready)
 	GetReady(w http.ResponseWriter, r *http.Request)
+	// ListReportTypes Список типов отчётов
+	// (GET /report-types)
+	ListReportTypes(w http.ResponseWriter, r *http.Request)
+	// CreateReportType Создать тип отчёта
+	// (POST /report-types)
+	CreateReportType(w http.ResponseWriter, r *http.Request, params CreateReportTypeParams)
+	// ListReports Список отчётов о посещаемости
+	// (GET /reports)
+	ListReports(w http.ResponseWriter, r *http.Request, params ListReportsParams)
+	// CreateReport Создать отчёт о посещаемости
+	// (POST /reports)
+	CreateReport(w http.ResponseWriter, r *http.Request, params CreateReportParams)
+	// BatchApproveReports Пакетное утверждение отчётов
+	// (POST /reports/batch-approve)
+	BatchApproveReports(w http.ResponseWriter, r *http.Request, params BatchApproveReportsParams)
+	// GetReport Карточка отчёта
+	// (GET /reports/{id})
+	GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ApproveReport Утвердить отчёт
+	// (POST /reports/{id}/approve)
+	ApproveReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ApproveReportParams)
+	// UpdateReportItems Обновить отметки в отчёте
+	// (PATCH /reports/{id}/items)
+	UpdateReportItems(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateReportItemsParams)
+	// ReturnReport Вернуть отчёт автору
+	// (POST /reports/{id}/return)
+	ReturnReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ReturnReportParams)
+	// SubmitReport Отправить отчёт на утверждение
+	// (POST /reports/{id}/submit)
+	SubmitReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params SubmitReportParams)
+	// ListStudents Список студентов
+	// (GET /students)
+	ListStudents(w http.ResponseWriter, r *http.Request, params ListStudentsParams)
+	// CreateStudent Создать студента
+	// (POST /students)
+	CreateStudent(w http.ResponseWriter, r *http.Request, params CreateStudentParams)
+	// GetStudent Карточка студента
+	// (GET /students/{id})
+	GetStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UpdateStudent Изменить данные студента
+	// (PATCH /students/{id})
+	UpdateStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateStudentParams)
+	// ListStudentGroupHistory История групп студента
+	// (GET /students/{id}/group-history)
+	ListStudentGroupHistory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListStudyGroups Список учебных групп
+	// (GET /study-groups)
+	ListStudyGroups(w http.ResponseWriter, r *http.Request, params ListStudyGroupsParams)
+	// CreateStudyGroup Создать учебную группу
+	// (POST /study-groups)
+	CreateStudyGroup(w http.ResponseWriter, r *http.Request, params CreateStudyGroupParams)
+	// GetStudyGroup Карточка учебной группы
+	// (GET /study-groups/{id})
+	GetStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UpdateStudyGroup Изменить учебную группу
+	// (PATCH /study-groups/{id})
+	UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateStudyGroupParams)
+	// ListUsers Список пользователей
+	// (GET /users)
+	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
+	// CreateUser Создать пользователя
+	// (POST /users)
+	CreateUser(w http.ResponseWriter, r *http.Request, params CreateUserParams)
+	// GetUser Карточка пользователя
+	// (GET /users/{id})
+	GetUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UpdateUser Изменить пользователя
+	// (PATCH /users/{id})
+	UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateUserParams)
+	// ChangeUserPassword Сменить пароль пользователя
+	// (POST /users/{id}/password)
+	ChangeUserPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ChangeUserPasswordParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// ListAbsenceReasons Список причин отсутствия
+// (GET /absence-reasons)
+func (_ Unimplemented) ListAbsenceReasons(w http.ResponseWriter, r *http.Request, params ListAbsenceReasonsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAbsenceReason Создать причину отсутствия
+// (POST /absence-reasons)
+func (_ Unimplemented) CreateAbsenceReason(w http.ResponseWriter, r *http.Request, params CreateAbsenceReasonParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAbsenceReason Изменить причину отсутствия
+// (PATCH /absence-reasons/{id})
+func (_ Unimplemented) UpdateAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateAbsenceReasonParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAcademicCalendar Получить учебный календарь
+// (GET /academic-calendar)
+func (_ Unimplemented) GetAcademicCalendar(w http.ResponseWriter, r *http.Request, params GetAcademicCalendarParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpsertAcademicCalendarDay Задать статус дня в календаре
+// (POST /academic-calendar/days)
+func (_ Unimplemented) UpsertAcademicCalendarDay(w http.ResponseWriter, r *http.Request, params UpsertAcademicCalendarDayParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAcademicCalendarDay Сбросить переопределение дня
+// (DELETE /academic-calendar/days/{date})
+func (_ Unimplemented) DeleteAcademicCalendarDay(w http.ResponseWriter, r *http.Request, date openapi_types.Date, params DeleteAcademicCalendarDayParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAcademicYears Список учебных годов
+// (GET /academic-years)
+func (_ Unimplemented) ListAcademicYears(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAcademicYear Создать учебный год
+// (POST /academic-years)
+func (_ Unimplemented) CreateAcademicYear(w http.ResponseWriter, r *http.Request, params CreateAcademicYearParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateAcademicYear Изменить учебный год
+// (PATCH /academic-years/{id})
+func (_ Unimplemented) UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateAcademicYearParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRiskStudents Студенты группы риска
+// (GET /analytics/risk-students)
+func (_ Unimplemented) ListRiskStudents(w http.ResponseWriter, r *http.Request, params ListRiskStudentsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTodayAnalytics Оперативная сводка за день
+// (GET /analytics/today)
+func (_ Unimplemented) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params GetTodayAnalyticsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAuditLog Журнал аудита
+// (GET /audit)
+func (_ Unimplemented) ListAuditLog(w http.ResponseWriter, r *http.Request, params ListAuditLogParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Login Вход в систему
+// (POST /auth/login)
+func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Logout Выход из системы
+// (POST /auth/logout)
+func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RefreshToken Обновление токена
+// (POST /auth/refresh)
+func (_ Unimplemented) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListChangeRequests Список запросов на изменение
+// (GET /change-requests)
+func (_ Unimplemented) ListChangeRequests(w http.ResponseWriter, r *http.Request, params ListChangeRequestsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateChangeRequest Подать запрос на изменение отчёта
+// (POST /change-requests)
+func (_ Unimplemented) CreateChangeRequest(w http.ResponseWriter, r *http.Request, params CreateChangeRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ApproveChangeRequest Утвердить запрос на изменение
+// (POST /change-requests/{id}/approve)
+func (_ Unimplemented) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ApproveChangeRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RejectChangeRequest Отклонить запрос на изменение
+// (POST /change-requests/{id}/reject)
+func (_ Unimplemented) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params RejectChangeRequestParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListDormitories Список общежитий
+// (GET /dormitories)
+func (_ Unimplemented) ListDormitories(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateDormitory Создать общежитие
+// (POST /dormitories)
+func (_ Unimplemented) CreateDormitory(w http.ResponseWriter, r *http.Request, params CreateDormitoryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateDormitory Изменить общежитие
+// (PATCH /dormitories/{id})
+func (_ Unimplemented) UpdateDormitory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateDormitoryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListFaculties Список факультетов
+// (GET /faculties)
+func (_ Unimplemented) ListFaculties(w http.ResponseWriter, r *http.Request, params ListFacultiesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateFaculty Создать факультет
+// (POST /faculties)
+func (_ Unimplemented) CreateFaculty(w http.ResponseWriter, r *http.Request, params CreateFacultyParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateFaculty Изменить факультет
+// (PATCH /faculties/{id})
+func (_ Unimplemented) UpdateFaculty(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateFacultyParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // GetHealth Состояние сервера
 // (GET /health)
@@ -149,9 +1764,177 @@ func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetMe Текущий пользователь
+// (GET /me)
+func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListNotifications Список уведомлений текущего пользователя
+// (GET /notifications)
+func (_ Unimplemented) ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MarkAllNotificationsRead Отметить все уведомления прочитанными
+// (POST /notifications/read-all)
+func (_ Unimplemented) MarkAllNotificationsRead(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MarkNotificationRead Отметить уведомление прочитанным
+// (POST /notifications/{id}/read)
+func (_ Unimplemented) MarkNotificationRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetReady Готовность к работе
 // (GET /ready)
 func (_ Unimplemented) GetReady(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListReportTypes Список типов отчётов
+// (GET /report-types)
+func (_ Unimplemented) ListReportTypes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateReportType Создать тип отчёта
+// (POST /report-types)
+func (_ Unimplemented) CreateReportType(w http.ResponseWriter, r *http.Request, params CreateReportTypeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListReports Список отчётов о посещаемости
+// (GET /reports)
+func (_ Unimplemented) ListReports(w http.ResponseWriter, r *http.Request, params ListReportsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateReport Создать отчёт о посещаемости
+// (POST /reports)
+func (_ Unimplemented) CreateReport(w http.ResponseWriter, r *http.Request, params CreateReportParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BatchApproveReports Пакетное утверждение отчётов
+// (POST /reports/batch-approve)
+func (_ Unimplemented) BatchApproveReports(w http.ResponseWriter, r *http.Request, params BatchApproveReportsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetReport Карточка отчёта
+// (GET /reports/{id})
+func (_ Unimplemented) GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ApproveReport Утвердить отчёт
+// (POST /reports/{id}/approve)
+func (_ Unimplemented) ApproveReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ApproveReportParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateReportItems Обновить отметки в отчёте
+// (PATCH /reports/{id}/items)
+func (_ Unimplemented) UpdateReportItems(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateReportItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReturnReport Вернуть отчёт автору
+// (POST /reports/{id}/return)
+func (_ Unimplemented) ReturnReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ReturnReportParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SubmitReport Отправить отчёт на утверждение
+// (POST /reports/{id}/submit)
+func (_ Unimplemented) SubmitReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params SubmitReportParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListStudents Список студентов
+// (GET /students)
+func (_ Unimplemented) ListStudents(w http.ResponseWriter, r *http.Request, params ListStudentsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateStudent Создать студента
+// (POST /students)
+func (_ Unimplemented) CreateStudent(w http.ResponseWriter, r *http.Request, params CreateStudentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStudent Карточка студента
+// (GET /students/{id})
+func (_ Unimplemented) GetStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStudent Изменить данные студента
+// (PATCH /students/{id})
+func (_ Unimplemented) UpdateStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateStudentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListStudentGroupHistory История групп студента
+// (GET /students/{id}/group-history)
+func (_ Unimplemented) ListStudentGroupHistory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListStudyGroups Список учебных групп
+// (GET /study-groups)
+func (_ Unimplemented) ListStudyGroups(w http.ResponseWriter, r *http.Request, params ListStudyGroupsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateStudyGroup Создать учебную группу
+// (POST /study-groups)
+func (_ Unimplemented) CreateStudyGroup(w http.ResponseWriter, r *http.Request, params CreateStudyGroupParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStudyGroup Карточка учебной группы
+// (GET /study-groups/{id})
+func (_ Unimplemented) GetStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStudyGroup Изменить учебную группу
+// (PATCH /study-groups/{id})
+func (_ Unimplemented) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateStudyGroupParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListUsers Список пользователей
+// (GET /users)
+func (_ Unimplemented) ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateUser Создать пользователя
+// (POST /users)
+func (_ Unimplemented) CreateUser(w http.ResponseWriter, r *http.Request, params CreateUserParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetUser Карточка пользователя
+// (GET /users/{id})
+func (_ Unimplemented) GetUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateUser Изменить пользователя
+// (PATCH /users/{id})
+func (_ Unimplemented) UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateUserParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ChangeUserPassword Сменить пароль пользователя
+// (POST /users/{id}/password)
+func (_ Unimplemented) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params ChangeUserPasswordParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -163,6 +1946,1020 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAbsenceReasons operation middleware
+func (siw *ServerInterfaceWrapper) ListAbsenceReasons(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAbsenceReasonsParams
+
+	// ------------- Optional query parameter "include_inactive" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_inactive", r.URL.Query(), &params.IncludeInactive, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_inactive"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_inactive", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAbsenceReasons(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAbsenceReason operation middleware
+func (siw *ServerInterfaceWrapper) CreateAbsenceReason(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateAbsenceReasonParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAbsenceReason(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAbsenceReason operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAbsenceReason(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateAbsenceReasonParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAbsenceReason(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAcademicCalendar operation middleware
+func (siw *ServerInterfaceWrapper) GetAcademicCalendar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAcademicCalendarParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAcademicCalendar(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpsertAcademicCalendarDay operation middleware
+func (siw *ServerInterfaceWrapper) UpsertAcademicCalendarDay(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpsertAcademicCalendarDayParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpsertAcademicCalendarDay(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAcademicCalendarDay operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAcademicCalendarDay(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "date" -------------
+	var date openapi_types.Date
+
+	err = runtime.BindStyledParameterWithOptions("simple", "date", chi.URLParam(r, "date"), &date, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "date", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteAcademicCalendarDayParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAcademicCalendarDay(w, r, date, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAcademicYears operation middleware
+func (siw *ServerInterfaceWrapper) ListAcademicYears(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAcademicYears(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAcademicYear operation middleware
+func (siw *ServerInterfaceWrapper) CreateAcademicYear(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateAcademicYearParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAcademicYear(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAcademicYear operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAcademicYear(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateAcademicYearParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAcademicYear(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRiskStudents operation middleware
+func (siw *ServerInterfaceWrapper) ListRiskStudents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRiskStudentsParams
+
+	// ------------- Required query parameter "date_from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "date_from", r.URL.Query(), &params.DateFrom, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date_from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date_from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "date_to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "date_to", r.URL.Query(), &params.DateTo, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date_to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date_to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "min_absences" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "min_absences", r.URL.Query(), &params.MinAbsences, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "min_absences"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "min_absences", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRiskStudents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTodayAnalytics operation middleware
+func (siw *ServerInterfaceWrapper) GetTodayAnalytics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTodayAnalyticsParams
+
+	// ------------- Optional query parameter "date" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "date", r.URL.Query(), &params.Date, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "faculty_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "faculty_id", r.URL.Query(), &params.FacultyId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "faculty_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "faculty_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTodayAnalytics(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditLog operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditLogParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "entity_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "entity_type", r.URL.Query(), &params.EntityType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "entity_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity_type", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditLog(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Login operation middleware
+func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Login(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Logout operation middleware
+func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Logout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RefreshToken operation middleware
+func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChangeRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListChangeRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListChangeRequestsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "report_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "report_id", r.URL.Query(), &params.ReportId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "report_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "report_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChangeRequests(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateChangeRequest operation middleware
+func (siw *ServerInterfaceWrapper) CreateChangeRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateChangeRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateChangeRequest(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveChangeRequest operation middleware
+func (siw *ServerInterfaceWrapper) ApproveChangeRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ApproveChangeRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveChangeRequest(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejectChangeRequest operation middleware
+func (siw *ServerInterfaceWrapper) RejectChangeRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RejectChangeRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejectChangeRequest(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDormitories operation middleware
+func (siw *ServerInterfaceWrapper) ListDormitories(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDormitories(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateDormitory operation middleware
+func (siw *ServerInterfaceWrapper) CreateDormitory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateDormitoryParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateDormitory(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateDormitory operation middleware
+func (siw *ServerInterfaceWrapper) UpdateDormitory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateDormitoryParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateDormitory(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListFaculties operation middleware
+func (siw *ServerInterfaceWrapper) ListFaculties(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFacultiesParams
+
+	// ------------- Optional query parameter "is_active" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "is_active", r.URL.Query(), &params.IsActive, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "is_active"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "is_active", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFaculties(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFaculty operation middleware
+func (siw *ServerInterfaceWrapper) CreateFaculty(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateFacultyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFaculty(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateFaculty operation middleware
+func (siw *ServerInterfaceWrapper) UpdateFaculty(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateFacultyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateFaculty(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
@@ -178,11 +2975,1332 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetMe operation middleware
+func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListNotifications operation middleware
+func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNotificationsParams
+
+	// ------------- Optional query parameter "unread_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unread_only", r.URL.Query(), &params.UnreadOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unread_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unread_only", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListNotifications(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkAllNotificationsRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkAllNotificationsRead(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkAllNotificationsRead(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkNotificationRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkNotificationRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkNotificationRead(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetReady operation middleware
 func (siw *ServerInterfaceWrapper) GetReady(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReady(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListReportTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListReportTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReportTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateReportType operation middleware
+func (siw *ServerInterfaceWrapper) CreateReportType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateReportTypeParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateReportType(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListReports operation middleware
+func (siw *ServerInterfaceWrapper) ListReports(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListReportsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "faculty_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "faculty_id", r.URL.Query(), &params.FacultyId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "faculty_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "faculty_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_id", r.URL.Query(), &params.GroupId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "report_type_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "report_type_id", r.URL.Query(), &params.ReportTypeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "report_type_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "report_type_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "date_from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "date_from", r.URL.Query(), &params.DateFrom, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date_from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date_from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "date_to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "date_to", r.URL.Query(), &params.DateTo, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date_to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date_to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReports(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateReport operation middleware
+func (siw *ServerInterfaceWrapper) CreateReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateReportParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateReport(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BatchApproveReports operation middleware
+func (siw *ServerInterfaceWrapper) BatchApproveReports(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BatchApproveReportsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BatchApproveReports(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetReport operation middleware
+func (siw *ServerInterfaceWrapper) GetReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetReport(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveReport operation middleware
+func (siw *ServerInterfaceWrapper) ApproveReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ApproveReportParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveReport(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateReportItems operation middleware
+func (siw *ServerInterfaceWrapper) UpdateReportItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateReportItemsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateReportItems(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReturnReport operation middleware
+func (siw *ServerInterfaceWrapper) ReturnReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReturnReportParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReturnReport(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitReport operation middleware
+func (siw *ServerInterfaceWrapper) SubmitReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SubmitReportParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitReport(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListStudents operation middleware
+func (siw *ServerInterfaceWrapper) ListStudents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStudentsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "faculty_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "faculty_id", r.URL.Query(), &params.FacultyId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "faculty_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "faculty_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_id", r.URL.Query(), &params.GroupId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lives_in_dormitory" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lives_in_dormitory", r.URL.Query(), &params.LivesInDormitory, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lives_in_dormitory"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lives_in_dormitory", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStudents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateStudent operation middleware
+func (siw *ServerInterfaceWrapper) CreateStudent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateStudentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateStudent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStudent operation middleware
+func (siw *ServerInterfaceWrapper) GetStudent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStudent(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStudent operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStudent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateStudentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStudent(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListStudentGroupHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListStudentGroupHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStudentGroupHistory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListStudyGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListStudyGroups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStudyGroupsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "faculty_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "faculty_id", r.URL.Query(), &params.FacultyId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "faculty_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "faculty_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "shift" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "shift", r.URL.Query(), &params.Shift, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "shift"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "shift", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "curator_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "curator_id", r.URL.Query(), &params.CuratorId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "curator_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "curator_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStudyGroups(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateStudyGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateStudyGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateStudyGroupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateStudyGroup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStudyGroup operation middleware
+func (siw *ServerInterfaceWrapper) GetStudyGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStudyGroup(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStudyGroup operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStudyGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateStudyGroupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStudyGroup(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUsersParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "faculty_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "faculty_id", r.URL.Query(), &params.FacultyId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "faculty_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "faculty_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "is_active" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "is_active", r.URL.Query(), &params.IsActive, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "is_active"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "is_active", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUsers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateUserParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUser(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUser operation middleware
+func (siw *ServerInterfaceWrapper) GetUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateUser operation middleware
+func (siw *ServerInterfaceWrapper) UpdateUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateUserParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateUser(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeUserPassword operation middleware
+func (siw *ServerInterfaceWrapper) ChangeUserPassword(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ChangeUserPasswordParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeUserPassword(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -311,6 +4429,165 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/ready", wrapper.GetReady)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/login", wrapper.Login)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/refresh", wrapper.RefreshToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/logout", wrapper.Logout)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me", wrapper.GetMe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/users", wrapper.ListUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/users", wrapper.CreateUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/users/{id}", wrapper.GetUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/users/{id}", wrapper.UpdateUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/users/{id}/password", wrapper.ChangeUserPassword)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/faculties", wrapper.ListFaculties)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/faculties", wrapper.CreateFaculty)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/faculties/{id}", wrapper.UpdateFaculty)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/dormitories", wrapper.ListDormitories)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/dormitories", wrapper.CreateDormitory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/dormitories/{id}", wrapper.UpdateDormitory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/study-groups", wrapper.ListStudyGroups)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/study-groups", wrapper.CreateStudyGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/study-groups/{id}", wrapper.GetStudyGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/study-groups/{id}", wrapper.UpdateStudyGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/academic-years", wrapper.ListAcademicYears)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/academic-years", wrapper.CreateAcademicYear)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/academic-years/{id}", wrapper.UpdateAcademicYear)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/students", wrapper.ListStudents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/students", wrapper.CreateStudent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/students/{id}", wrapper.GetStudent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/students/{id}", wrapper.UpdateStudent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/students/{id}/group-history", wrapper.ListStudentGroupHistory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/absence-reasons", wrapper.ListAbsenceReasons)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/absence-reasons", wrapper.CreateAbsenceReason)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/absence-reasons/{id}", wrapper.UpdateAbsenceReason)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/academic-calendar", wrapper.GetAcademicCalendar)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/academic-calendar/days", wrapper.UpsertAcademicCalendarDay)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/academic-calendar/days/{date}", wrapper.DeleteAcademicCalendarDay)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/report-types", wrapper.ListReportTypes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/report-types", wrapper.CreateReportType)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/reports", wrapper.ListReports)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/reports", wrapper.CreateReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/reports/batch-approve", wrapper.BatchApproveReports)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/reports/{id}", wrapper.GetReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/reports/{id}/items", wrapper.UpdateReportItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/reports/{id}/submit", wrapper.SubmitReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/reports/{id}/approve", wrapper.ApproveReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/reports/{id}/return", wrapper.ReturnReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/change-requests", wrapper.ListChangeRequests)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/change-requests", wrapper.CreateChangeRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/change-requests/{id}/approve", wrapper.ApproveChangeRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/change-requests/{id}/reject", wrapper.RejectChangeRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/notifications", wrapper.ListNotifications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/notifications/{id}/read", wrapper.MarkNotificationRead)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/notifications/read-all", wrapper.MarkAllNotificationsRead)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/analytics/today", wrapper.GetTodayAnalytics)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/analytics/risk-students", wrapper.ListRiskStudents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/audit", wrapper.ListAuditLog)
+	})
 
 	return r
 }
@@ -320,36 +4597,203 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"kOppJ7pF3ESVV7dDWSsDIIeyd9j7bwAAAP//",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

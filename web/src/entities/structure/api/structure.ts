@@ -1,0 +1,88 @@
+import { api, type components } from '@/shared/api';
+
+export type Faculty = components['schemas']['Faculty'];
+export type CreateFacultyRequest = components['schemas']['CreateFacultyRequest'];
+export type Dormitory = components['schemas']['Dormitory'];
+export type CreateDormitoryRequest = components['schemas']['CreateDormitoryRequest'];
+export type AcademicYear = components['schemas']['AcademicYear'];
+export type CreateAcademicYearRequest = components['schemas']['CreateAcademicYearRequest'];
+export type StudyGroup = components['schemas']['StudyGroup'];
+export type StudyGroupStatus = components['schemas']['StudyGroupStatus'];
+export type CreateStudyGroupRequest = components['schemas']['CreateStudyGroupRequest'];
+export type UpdateStudyGroupRequest = components['schemas']['UpdateStudyGroupRequest'];
+export type StudyShift = components['schemas']['StudyShift'];
+
+export async function listFaculties(): Promise<Faculty[]> {
+  const { data, response } = await api.GET('/faculties');
+  if (data === undefined) {
+    throw new Error(`faculties_load_failed:${String(response.status)}`);
+  }
+  return data.items;
+}
+
+export async function createFaculty(body: CreateFacultyRequest): Promise<Faculty> {
+  const { data, response } = await api.POST('/faculties', { body });
+  if (data === undefined) {
+    throw new Error(`faculty_create_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
+export async function listStudyGroups(params?: {
+  faculty_id?: string;
+  q?: string;
+}): Promise<StudyGroup[]> {
+  const { data, response } = await api.GET('/study-groups', {
+    params: params ? { query: params } : {},
+  });
+  if (data === undefined) {
+    throw new Error(`groups_load_failed:${String(response.status)}`);
+  }
+  return data.items;
+}
+
+export async function createStudyGroup(body: CreateStudyGroupRequest): Promise<StudyGroup> {
+  const { data, response } = await api.POST('/study-groups', { body });
+  if (data === undefined) {
+    throw new Error(`group_create_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
+export async function updateStudyGroup(
+  id: string,
+  body: UpdateStudyGroupRequest,
+): Promise<StudyGroup> {
+  const { data, response } = await api.PATCH('/study-groups/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) {
+    throw new Error(`group_update_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
+export async function listDormitories(): Promise<Dormitory[]> {
+  const { data, response } = await api.GET('/dormitories');
+  if (data === undefined) throw new Error(`dormitories_load_failed:${String(response.status)}`);
+  return data.items;
+}
+
+export async function createDormitory(body: CreateDormitoryRequest): Promise<Dormitory> {
+  const { data, response } = await api.POST('/dormitories', { body });
+  if (data === undefined) throw new Error(`dormitory_create_failed:${String(response.status)}`);
+  return data;
+}
+
+export async function listAcademicYears(): Promise<AcademicYear[]> {
+  const { data, response } = await api.GET('/academic-years');
+  if (data === undefined) throw new Error(`academic_years_load_failed:${String(response.status)}`);
+  return data.items;
+}
+
+export async function createAcademicYear(body: CreateAcademicYearRequest): Promise<AcademicYear> {
+  const { data, response } = await api.POST('/academic-years', { body });
+  if (data === undefined) throw new Error(`academic_year_create_failed:${String(response.status)}`);
+  return data;
+}

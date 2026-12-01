@@ -1,0 +1,25 @@
+export type {
+  AcademicYear,
+  CreateAcademicYearRequest,
+  CreateDormitoryRequest,
+  CreateFacultyRequest,
+  CreateStudyGroupRequest,
+  Dormitory,
+  Faculty,
+  StudyGroup,
+  StudyGroupStatus,
+  StudyShift,
+  UpdateStudyGroupRequest,
+} from './api/structure';
+export {
+  structureKeys,
+  useAcademicYearsQuery,
+  useCreateAcademicYearMutation,
+  useCreateDormitoryMutation,
+  useCreateFacultyMutation,
+  useCreateStudyGroupMutation,
+  useDormitoriesQuery,
+  useFacultiesQuery,
+  useStudyGroupsQuery,
+  useUpdateStudyGroupMutation,
+} from './model/use-structure';
