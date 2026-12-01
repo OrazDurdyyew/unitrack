@@ -1,6 +1,6 @@
 # Состояние работ
 
-Обновляется в конце каждой сессии. Дата последнего обновления: 2026-11-29.
+Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-01.
 
 ## Сделано
 
@@ -17,20 +17,20 @@
 
 ## В работе
 
-- **Этапы 1–6 (первая очередь — веб-система, бэкенд, инфраструктура) — собрано и проверено:**
-  - **Контракт OpenAPI (`api/`):** описаны все модули первой очереди — `auth`, `users`, `structure`, `students`, `reasons`, `calendar`, `reports`, `change-requests`, `notifications`, `analytics`, `audit`, `Idempotency-Key` и курсорная пагинация. `redocly lint` чистый; `api/openapi.bundle.yaml`, `backend/internal/api/gen/api.gen.go` и `web/src/shared/api/schema.d.ts` сгенерированы.
-  - **Миграции PostgreSQL (`backend/internal/platform/db/migrations/`):** `00001_init.sql` — `00010_admin_roles.sql` (добавлены роли `super_admin` и `admin`, ADR 0013).
-  - **Backend Go (`backend/`):** платформенные пакеты `auth` (argon2id, HS256 JWT, матрица прав, middleware), `idempotency`, `ratelimit`, расширяемый модуль `imports` с HTTP-эндпоинтами двухэтапного импорта студентов (`/api/v1/imports/students/{preview,apply}`), доменные сервисы (`auth`, `users`, `structure`, `students`, `reasons`, `calendar`, `audit`, `reports`, `changerequests`, `notifications`, `analytics`), автоматическая рассылка уведомлений и запись в `audit_log` на переходы отчётов и запросов, фоновый планировщик напоминаний 3/7 дней и очистки `idempotency_keys` (`cmd/api/main.go`), HTTP-обработчики поверх `gen.ServerInterface` (`internal/api/`), авто-инициализация начального администратора (`cmd/api/bootstrap.go`), сборка `backend/bin/api-linux` и все юнит-тесты Go зелёные.
-  - **Веб-панель Vue 3 (`web/`):** `shared/lib/{access,date,export,localizer}`, сущности (`session`, `structure`, `student`, `user`, `report`, `change-request`, `notification`, `analytics`, `reason`), фичи (`create-report`, `create-user`, `create-faculty`, `create-group`, `edit-group`, `create-student`, `edit-student`, `import-students`, `create-reason`, `mark-absence`, `create-change-request`), страницы (`login`, `home`, `reports` с пакетным утверждением, `report-detail` с причинами/справкой/комментариями/запросами на изменение, `change-requests` с фильтрами/утверждением/отклонением, `analytics` с вкладками Сегодня/Студенты риска/Аудит и CSV-экспортом, `groups`, `students`, `users`, `reasons`, `settings` для учебных годов и общежитий), `widgets/app-shell` (навигация по правам, колокольчик уведомлений, полная локализация RU/TK), роут-guard. `vue-tsc`, `eslint`, `stylelint`, `prettier`, `vitest` (27/27) и `vite build` зелёные.
-  - **Инфраструктура (`infra/`):** обновлены `docker-compose.yml` и `.env.example`, добавлены `infra/backup/backup.sh`, `infra/backup/verify-restore.sh`, `infra/scripts/deploy.sh`.
+- **Коммит c4214d3 (2026-11-29) с кодом этапов 1–6 — принят в `main`, но не проверен и не соответствует ТЗ в ключевых местах.** Ревизия двумя независимыми проверяющими 2026-12-01: `docs/reviews/2026-12-01-review-stages-1-6.md`. Кратко:
+  - CI `backend` красный: `go.mod` не tidy, 6 замечаний линтера (в том числе необработанные роли в `reports/service.go`). Хуки pre-commit при коммите не работали.
+  - Нет области доступа «свой факультет / свои группы» ни в одном обработчике; телефон студента виден всем с правом чтения; история правок без поля/старого/нового; «Другое» без комментария принимается сервером; утверждающий запроса фиксируется при подаче; видимость запросов не ограничена; состав запроса не виден утверждающему; `unmarked` не дописывается и не показывается; нет лимита входа 10/мин и смены собственного пароля; импорт/экспорт — CSV вместо Excel, импорт мимо контракта; роли `super_admin`/`admin` (ADR 0013) не согласованы с заказчиком.
+  - Ноль тестов на бизнес-логику (reports, changerequests, auth, users, students, structure, analytics, notifications); 8 операций контракта отдают 501; 8 компонентов веба длиннее 200 строк; SQL строками вместо sqlc.
+  - Реально закрыто по документам: этапы 1 и 2 целиком, этап 3 частично, от этапов 4–6 — фрагменты.
+- Решение заказчика 2026-12-01: сначала разобраться с процессом (почему обойдены хуки и тесты), затем работать строго по плану этапами с ревизией каждого.
 
 ## Следующее
 
-- Отложенные мелкие замечания финальной ревизии этапа 0 (не блокируют): `UNITRACK_MIGRATE_ON_START` вне `config.Load`; `Recover` не пробрасывает `http.ErrAbortHandler`; `httpserver.Problem` дублирует `gen.Problem`; nginx `proxy_pass` без `resolver`; версии GitHub Actions и сборка golangci-lint/sqlc из исходников в CI; commit-msg regex не пропускает Merge/Revert; `.gitignore` без `.vscode/*`; `describedBy()` в UiTextField → computed; UiDialog без описания; код ошибки вместо русской строки в `entities/system/api/health.ts`; `shadow.focus` с var() сломает генератор Kotlin (этап 7); `principles.md` не упоминает radius xs/full; `errcheck`/`bodyclose` выключены в тестах целиком; `vitest.config.ts` дублирует `vite.config.ts`; нет автотеста на правило границ FSD. Закрывать по пути на этапе 1, где код затрагивается.
-
-- **Этап 1 — контракт и ядро** (проектный документ §12, первая очередь): `openapi.yaml` для auth, users, structure, students, calendar, reasons, reports; Go-модули auth, users, structure, students, reasons, calendar с тестами; миграции; идемпотентность мутаций (`Idempotency-Key`); `shared/lib/access` на вебе.
-- Первым делом — план `docs/superpowers/plans/<дата>-stage-1-core.md` через брейншторм/writing-plans по проектному документу.
-- Открытые вопросы к заказчику — проектный документ §14 (роли ректората равны? срок хранения аудита; домен и сертификат; часы сдачи и праздники; Moodle).
+1. **Починить CI `backend`** отдельным коммитом `fix:`: `go mod tidy`, 6 замечаний линтера. Пока CI красный, никакой новой функциональности.
+2. **План исправления критических расхождений с ТЗ** (`docs/superpowers/plans/<дата>-stage-1-6-remediation.md`) по разделу «Противоречия» ревизии: область доступа и телефон; `diff_json` и аудит правок; серверная валидация строк; стадия и видимость запросов, состав запроса в контракте; дописывание и показ `unmarked`; лимит входа и смена пароля; закрыть 501-операции; пересмотреть ADR 0013 с заказчиком. Каждый пункт — с тестом на настоящей PostgreSQL.
+3. Только после этого — недостающее из этапов 4–6 (главный экран, вечерняя проверка, кураторы, сводки, Excel-импорт/экспорт, календарь) по отдельным планам.
+4. Отложенные мелкие замечания ревизии этапа 0 — по пути (список в ревизии этапа 0 в истории STATUS, коммит 3c549f1).
+5. Открытые вопросы к заказчику — проектный документ §14.
 
 ## Особенности локальной среды (не правила проекта)
 
