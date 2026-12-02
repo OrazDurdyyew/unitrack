@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useSessionStore } from '@/entities/session';
 import { useUpdateUserMutation, useUsersQuery, type User } from '@/entities/user';
 import { CreateUserDialog } from '@/features/create-user';
+import { HandoverUserDialog } from '@/features/handover-user';
 import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
 import {
@@ -22,16 +23,23 @@ const { localizeUserName } = useLocalizer();
 const session = useSessionStore();
 const search = ref('');
 const createOpen = ref(false);
+const handoverOpen = ref(false);
+const handoverTarget = ref<User | null>(null);
 const users = useUsersQuery(search);
 const updateMut = useUpdateUserMutation();
 
+function openHandover(u: User): void {
+  handoverTarget.value = u;
+  handoverOpen.value = true;
+}
+
 function canToggleAdmin(u: User): boolean {
-  return can('admins:manage') && u.role !== 'super_admin' && u.faculty_id === null;
+  return can('admins:manage') && u.id !== session.user?.id && u.faculty_id === null;
 }
 
 function canToggleActive(u: User): boolean {
   if (u.id === session.user?.id) return false;
-  if (u.role === 'super_admin' || u.role === 'admin') return can('admins:manage');
+  if (u.role === 'admin') return can('admins:manage');
   return can('users:write');
 }
 
@@ -55,6 +63,7 @@ function toggleActive(u: User): void {
       </template>
     </UiPageHeader>
     <CreateUserDialog v-model:open="createOpen" />
+    <HandoverUserDialog v-model:open="handoverOpen" :user="handoverTarget" />
 
     <section class="users-page__panel">
       <div class="users-page__toolbar">
@@ -113,6 +122,15 @@ function toggleActive(u: User): void {
                   {{
                     u.role === 'admin' ? t('pages.users.removeAdmin') : t('pages.users.makeAdmin')
                   }}
+                </UiButton>
+                <UiButton
+                  v-if="canToggleActive(u) && u.is_active"
+                  size="sm"
+                  variant="ghost"
+                  :disabled="updateMut.isPending.value"
+                  @click="openHandover(u)"
+                >
+                  {{ t('pages.users.handoverButton') }}
                 </UiButton>
                 <UiButton
                   v-if="canToggleActive(u)"

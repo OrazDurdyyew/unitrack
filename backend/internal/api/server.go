@@ -22,6 +22,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
@@ -45,6 +46,7 @@ type Server struct {
 	notifications  *notifications.Service
 	analytics      *analytics.Service
 	audit          *audit.Service
+	settings       *settings.Service
 }
 
 var _ gen.ServerInterface = (*Server)(nil)
@@ -64,6 +66,7 @@ type Dependencies struct {
 	Notifications  *notifications.Service
 	Analytics      *analytics.Service
 	Audit          *audit.Service
+	Settings       *settings.Service
 }
 
 // NewServer создаёт композитный HTTP-обработчик.
@@ -82,6 +85,7 @@ func NewServer(d Dependencies) *Server {
 		notifications:  d.Notifications,
 		analytics:      d.Analytics,
 		audit:          d.Audit,
+		settings:       d.Settings,
 	}
 }
 

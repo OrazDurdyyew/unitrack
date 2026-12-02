@@ -8,6 +8,7 @@ import {
   useCreateDormitoryMutation,
   useDormitoriesQuery,
 } from '@/entities/structure';
+import { useAccess } from '@/shared/lib/access';
 import {
   UiButton,
   UiCheckbox,
@@ -19,8 +20,16 @@ import {
   UiTextField,
 } from '@/shared/ui';
 
+import CustomFieldsTab from './CustomFieldsTab.vue';
+import InstitutionTab from './InstitutionTab.vue';
+import ReportTypesTab from './ReportTypesTab.vue';
+import RolePermissionsTab from './RolePermissionsTab.vue';
+
 const { t } = useI18n();
-const activeTab = ref<'years' | 'dormitories'>('years');
+const { can } = useAccess();
+type SettingsTab =
+  'institution' | 'report_types' | 'custom_fields' | 'role_permissions' | 'years' | 'dormitories';
+const activeTab = ref<SettingsTab>('institution');
 const years = useAcademicYearsQuery();
 const dormitories = useDormitoriesQuery();
 const createYearMut = useCreateAcademicYearMutation();
@@ -76,13 +85,46 @@ function onCreateDorm(): void {
         <UiButton v-if="activeTab === 'years'" @click="yearDialogOpen = true">
           {{ t('pages.settings.addYear') }}
         </UiButton>
-        <UiButton v-else @click="dormDialogOpen = true">
+        <UiButton v-else-if="activeTab === 'dormitories'" @click="dormDialogOpen = true">
           {{ t('pages.settings.addDormitory') }}
         </UiButton>
       </template>
     </UiPageHeader>
 
     <div class="settings-page__tabs">
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'institution' }"
+        @click="activeTab = 'institution'"
+      >
+        {{ t('pages.settings.tabInstitution') }}
+      </button>
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'report_types' }"
+        @click="activeTab = 'report_types'"
+      >
+        {{ t('pages.settings.tabReportTypes') }}
+      </button>
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'custom_fields' }"
+        @click="activeTab = 'custom_fields'"
+      >
+        {{ t('pages.settings.tabCustomFields') }}
+      </button>
+      <button
+        v-if="can('admins:manage')"
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'role_permissions' }"
+        @click="activeTab = 'role_permissions'"
+      >
+        {{ t('pages.settings.tabRolePermissions') }}
+      </button>
       <button
         type="button"
         class="settings-page__tab"
@@ -140,7 +182,12 @@ function onCreateDorm(): void {
       </template>
     </UiDialog>
 
-    <section v-if="activeTab === 'years'" class="settings-page__panel">
+    <InstitutionTab v-if="activeTab === 'institution'" />
+    <ReportTypesTab v-else-if="activeTab === 'report_types'" />
+    <CustomFieldsTab v-else-if="activeTab === 'custom_fields'" />
+    <RolePermissionsTab v-else-if="activeTab === 'role_permissions'" />
+
+    <section v-else-if="activeTab === 'years'" class="settings-page__panel">
       <div v-if="years.isPending.value" class="settings-page__state"><UiSpinner /></div>
       <UiEmptyState
         v-else-if="!years.data.value || years.data.value.length === 0"
@@ -181,6 +228,7 @@ function onCreateDorm(): void {
 
 .settings-page__tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
 }

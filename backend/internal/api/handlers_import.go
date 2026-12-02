@@ -14,10 +14,11 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 )
 
-// RegisterExtraRoutes регистрирует маршруты двухэтапного импорта данных (§4.6).
+// RegisterExtraRoutes регистрирует дополнительные маршруты: импорт и админ-конфигурацию (ADR 0015).
 func (s *Server) RegisterExtraRoutes(r chi.Router) {
 	r.Post(httpserver.BasePath+"/imports/students/preview", s.PreviewStudentImport)
 	r.Post(httpserver.BasePath+"/imports/students/apply", s.ApplyStudentImport)
+	s.registerAdminConfigRoutes(r)
 }
 
 type csvImportPayload struct {

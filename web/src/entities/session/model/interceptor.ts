@@ -1,12 +1,13 @@
 import type { Middleware } from 'openapi-fetch';
 
-import { api } from '@/shared/api';
+import { api, setAuthTokenGetter } from '@/shared/api';
 
 const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/refresh'];
 
 let registered = false;
 
 export function registerSessionInterceptor(getToken: () => string | null): void {
+  setAuthTokenGetter(getToken);
   if (registered) return;
   registered = true;
 

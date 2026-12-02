@@ -1,2 +1,13 @@
-export type { CreateUserRequest, UpdateUserRequest, User } from './api/users';
-export { useCreateUserMutation, useUpdateUserMutation, useUsersQuery } from './model/use-users';
+export type {
+  CreateUserRequest,
+  HandoverUserRequest,
+  HandoverUserResponse,
+  UpdateUserRequest,
+  User,
+} from './api/users';
+export {
+  useCreateUserMutation,
+  useHandoverUserMutation,
+  useUpdateUserMutation,
+  useUsersQuery,
+} from './model/use-users';

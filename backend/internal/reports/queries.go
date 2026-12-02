@@ -11,15 +11,48 @@ import (
 )
 
 type ReportType struct {
-	ID            uuid.UUID
-	Code          string
-	Name          string
-	ByShift       bool
-	DormitoryOnly bool
-	RequiresTitle bool
-	ExpectedDaily bool
-	DueTime       *string
-	IsActive      bool
+	ID                  uuid.UUID
+	Code                string
+	Name                string
+	FacultyID           *uuid.UUID
+	ByShift             bool
+	DormitoryOnly       bool
+	RequiresTitle       bool
+	ExpectedDaily       bool
+	DueTime             *string
+	Weekdays            []int16
+	SortOrder           int
+	AllowMultiplePerDay bool
+	IsActive            bool
+}
+
+type CreateReportTypeInput struct {
+	Code                string
+	Name                string
+	FacultyID           *uuid.UUID
+	ByShift             bool
+	DormitoryOnly       bool
+	RequiresTitle       bool
+	ExpectedDaily       bool
+	DueTime             *string
+	Weekdays            []int16
+	SortOrder           int
+	AllowMultiplePerDay bool
+}
+
+type UpdateReportTypeInput struct {
+	Name                *string
+	FacultyID           **uuid.UUID
+	ByShift             *bool
+	DormitoryOnly       *bool
+	RequiresTitle       *bool
+	ExpectedDaily       *bool
+	DueTime             *string
+	Weekdays            []int16
+	HasWeekdays         bool
+	SortOrder           *int
+	AllowMultiplePerDay *bool
+	IsActive            *bool
 }
 
 type Summary struct {
@@ -74,13 +107,19 @@ type Detail struct {
 }
 
 func (s *Service) ListTypes(ctx context.Context) ([]ReportType, error) {
+	return s.ListTypesFiltered(ctx, nil, false)
+}
+
+func (s *Service) ListTypesFiltered(ctx context.Context, facultyID *uuid.UUID, includeInactive bool) ([]ReportType, error) {
 	const q = `
-		SELECT id, code, name, by_shift, dormitory_only, requires_title, expected_daily, due_time, is_active
+		SELECT id, code, name, faculty_id, by_shift, dormitory_only, requires_title,
+		       expected_daily, due_time, weekdays, sort_order, allow_multiple_per_day, is_active
 		FROM report_types
-		WHERE is_active = true
-		ORDER BY name
+		WHERE ($1::uuid IS NULL OR faculty_id IS NULL OR faculty_id = $1)
+		  AND ($2 OR is_active = true)
+		ORDER BY sort_order, name
 	`
-	rows, err := s.pool.Query(ctx, q)
+	rows, err := s.pool.Query(ctx, q, facultyID, includeInactive)
 	if err != nil {
 		return nil, fmt.Errorf("список типов отчётов: %w", err)
 	}
@@ -89,12 +128,114 @@ func (s *Service) ListTypes(ctx context.Context) ([]ReportType, error) {
 	var items []ReportType
 	for rows.Next() {
 		var rt ReportType
-		if err := rows.Scan(&rt.ID, &rt.Code, &rt.Name, &rt.ByShift, &rt.DormitoryOnly, &rt.RequiresTitle, &rt.ExpectedDaily, &rt.DueTime, &rt.IsActive); err != nil {
+		if err := rows.Scan(
+			&rt.ID, &rt.Code, &rt.Name, &rt.FacultyID, &rt.ByShift, &rt.DormitoryOnly,
+			&rt.RequiresTitle, &rt.ExpectedDaily, &rt.DueTime, &rt.Weekdays, &rt.SortOrder,
+			&rt.AllowMultiplePerDay, &rt.IsActive,
+		); err != nil {
 			return nil, fmt.Errorf("чтение типа отчёта: %w", err)
+		}
+		if rt.Weekdays == nil {
+			rt.Weekdays = []int16{1, 2, 3, 4, 5, 6}
 		}
 		items = append(items, rt)
 	}
 	return items, rows.Err()
+}
+
+func (s *Service) CreateType(ctx context.Context, in CreateReportTypeInput) (ReportType, error) {
+	if len(in.Weekdays) == 0 {
+		in.Weekdays = []int16{1, 2, 3, 4, 5, 6}
+	}
+	if in.SortOrder == 0 {
+		in.SortOrder = 100
+	}
+	const q = `
+		INSERT INTO report_types (
+			code, name, faculty_id, by_shift, dormitory_only, requires_title,
+			expected_daily, due_time, weekdays, sort_order, allow_multiple_per_day
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id, code, name, faculty_id, by_shift, dormitory_only, requires_title,
+		          expected_daily, due_time, weekdays, sort_order, allow_multiple_per_day, is_active
+	`
+	var rt ReportType
+	err := s.pool.QueryRow(ctx, q,
+		in.Code, in.Name, in.FacultyID, in.ByShift, in.DormitoryOnly, in.RequiresTitle,
+		in.ExpectedDaily, in.DueTime, in.Weekdays, in.SortOrder, in.AllowMultiplePerDay,
+	).Scan(
+		&rt.ID, &rt.Code, &rt.Name, &rt.FacultyID, &rt.ByShift, &rt.DormitoryOnly,
+		&rt.RequiresTitle, &rt.ExpectedDaily, &rt.DueTime, &rt.Weekdays, &rt.SortOrder,
+		&rt.AllowMultiplePerDay, &rt.IsActive,
+	)
+	if err != nil {
+		return ReportType{}, fmt.Errorf("создание типа отчёта: %w", err)
+	}
+	return rt, nil
+}
+
+func (s *Service) UpdateType(ctx context.Context, id uuid.UUID, in UpdateReportTypeInput) (ReportType, error) {
+	var cur ReportType
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, code, name, faculty_id, by_shift, dormitory_only, requires_title,
+		       expected_daily, due_time, weekdays, sort_order, allow_multiple_per_day, is_active
+		FROM report_types WHERE id = $1
+	`, id).Scan(
+		&cur.ID, &cur.Code, &cur.Name, &cur.FacultyID, &cur.ByShift, &cur.DormitoryOnly,
+		&cur.RequiresTitle, &cur.ExpectedDaily, &cur.DueTime, &cur.Weekdays, &cur.SortOrder,
+		&cur.AllowMultiplePerDay, &cur.IsActive,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ReportType{}, ErrNotFound
+	}
+	if err != nil {
+		return ReportType{}, fmt.Errorf("чтение типа отчёта: %w", err)
+	}
+	if in.Name != nil {
+		cur.Name = *in.Name
+	}
+	if in.FacultyID != nil {
+		cur.FacultyID = *in.FacultyID
+	}
+	if in.ByShift != nil {
+		cur.ByShift = *in.ByShift
+	}
+	if in.DormitoryOnly != nil {
+		cur.DormitoryOnly = *in.DormitoryOnly
+	}
+	if in.RequiresTitle != nil {
+		cur.RequiresTitle = *in.RequiresTitle
+	}
+	if in.ExpectedDaily != nil {
+		cur.ExpectedDaily = *in.ExpectedDaily
+	}
+	if in.DueTime != nil {
+		cur.DueTime = in.DueTime
+	}
+	if in.HasWeekdays {
+		cur.Weekdays = in.Weekdays
+	}
+	if in.SortOrder != nil {
+		cur.SortOrder = *in.SortOrder
+	}
+	if in.AllowMultiplePerDay != nil {
+		cur.AllowMultiplePerDay = *in.AllowMultiplePerDay
+	}
+	if in.IsActive != nil {
+		cur.IsActive = *in.IsActive
+	}
+
+	_, err = s.pool.Exec(ctx, `
+		UPDATE report_types
+		SET name = $2, faculty_id = $3, by_shift = $4, dormitory_only = $5,
+		    requires_title = $6, expected_daily = $7, due_time = $8, weekdays = $9,
+		    sort_order = $10, allow_multiple_per_day = $11, is_active = $12, updated_at = now()
+		WHERE id = $1
+	`, id, cur.Name, cur.FacultyID, cur.ByShift, cur.DormitoryOnly, cur.RequiresTitle,
+		cur.ExpectedDaily, cur.DueTime, cur.Weekdays, cur.SortOrder, cur.AllowMultiplePerDay, cur.IsActive)
+	if err != nil {
+		return ReportType{}, fmt.Errorf("обновление типа отчёта: %w", err)
+	}
+	return cur, nil
 }
 
 func (s *Service) List(ctx context.Context, status *string, limit int) ([]Summary, error) {

@@ -35,6 +35,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/ratelimit"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
@@ -94,6 +95,12 @@ func run(ctx context.Context, getenv func(string) string) int {
 		return exitRuntime
 	}
 
+	settingsSvc := settings.NewService(pool)
+	if err := settingsSvc.SyncRolePermissions(ctx); err != nil {
+		log.Error("загрузка переопределений прав ролей", "err", err)
+		return exitRuntime
+	}
+
 	notifSvc := notifications.NewService(pool)
 	tokenManager := platformauth.NewTokenManager(cfg.JWTSecret)
 	apiServer := api.NewServer(api.Dependencies{
@@ -110,6 +117,7 @@ func run(ctx context.Context, getenv func(string) string) int {
 		Notifications:  notifSvc,
 		Analytics:      analytics.NewService(pool),
 		Audit:          audit.NewService(pool),
+		Settings:       settingsSvc,
 	})
 
 	go func() {

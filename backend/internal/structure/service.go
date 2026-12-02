@@ -204,6 +204,55 @@ func (s *Service) CreateAcademicYear(ctx context.Context, name string, startYear
 	return y, nil
 }
 
+func (s *Service) UpdateAcademicYear(ctx context.Context, id uuid.UUID, name *string, startsAt, endsAt *time.Time, isCurrent *bool) (AcademicYear, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return AcademicYear{}, fmt.Errorf("начало транзакции обновления учебного года: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if isCurrent != nil && *isCurrent {
+		if _, err := tx.Exec(ctx, `UPDATE academic_years SET is_current = false WHERE is_current = true AND id <> $1`, id); err != nil {
+			return AcademicYear{}, fmt.Errorf("сброс текущего учебного года: %w", err)
+		}
+	}
+
+	var y AcademicYear
+	err = tx.QueryRow(ctx, `
+		UPDATE academic_years
+		SET name = COALESCE($2, name),
+		    starts_at = COALESCE($3, starts_at),
+		    ends_at = COALESCE($4, ends_at),
+		    is_current = COALESCE($5, is_current),
+		    updated_at = now()
+		WHERE id = $1
+		RETURNING id, name, start_year, starts_at, ends_at, is_current
+	`, id, name, startsAt, endsAt, isCurrent).Scan(
+		&y.ID, &y.Name, &y.StartYear, &y.StartsAt, &y.EndsAt, &y.IsCurrent,
+	)
+	if err != nil {
+		return AcademicYear{}, mapPGError("обновление учебного года", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return AcademicYear{}, fmt.Errorf("фиксация обновления учебного года: %w", err)
+	}
+	return y, nil
+}
+
+func (s *Service) GetStudyGroup(ctx context.Context, id uuid.UUID) (StudyGroup, error) {
+	startYear := s.currentStartYear(ctx)
+	var g StudyGroup
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, faculty_id, name, admission_year, shift, curator_id, status
+		FROM study_groups WHERE id = $1
+	`, id).Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status)
+	if err != nil {
+		return StudyGroup{}, mapPGError("чтение группы", err)
+	}
+	g.Course = computeCourse(startYear, g.AdmissionYear)
+	return g, nil
+}
+
 func (s *Service) currentStartYear(ctx context.Context) int {
 	var startYear int
 	err := s.pool.QueryRow(ctx, `SELECT start_year FROM academic_years WHERE is_current = true LIMIT 1`).Scan(&startYear)

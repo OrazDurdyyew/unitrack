@@ -3,9 +3,11 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 
 import {
   createUser,
+  handoverUser,
   listUsers,
   updateUser,
   type CreateUserRequest,
+  type HandoverUserRequest,
   type UpdateUserRequest,
 } from '../api/users';
 
@@ -35,6 +37,17 @@ export function useUpdateUserMutation() {
     mutationFn: ({ id, body }: { id: string; body: UpdateUserRequest }) => updateUser(id, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+}
+
+export function useHandoverUserMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: HandoverUserRequest }) => handoverUser(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] });
+      void qc.invalidateQueries({ queryKey: ['study-groups'] });
     },
   });
 }
