@@ -22,6 +22,8 @@ var (
 	ErrUsernameTaken = errors.New("логин уже занят")
 	// ErrValidation — ошибка бизнес-валидации.
 	ErrValidation = errors.New("ошибка валидации пользователя")
+	// ErrLastActiveAdmin — попытка деактивировать или разжаловать последнего активного администратора.
+	ErrLastActiveAdmin = errors.New("нельзя убрать последнего активного администратора")
 )
 
 // User — доменная модель учётной записи.
@@ -167,6 +169,15 @@ func (r *Repo) Update(ctx context.Context, id uuid.UUID, fullName string, role p
 	return u, nil
 }
 
+func (r *Repo) CountActiveAdmins(ctx context.Context) (int, error) {
+	var count int
+	err := r.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = 'admin' AND is_active = true`).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("подсчёт активных администраторов: %w", err)
+	}
+	return count, nil
+}
+
 func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string, mustChange bool) error {
 	const q = `
 		UPDATE users
@@ -220,6 +231,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Use
 	if err != nil {
 		return User{}, err
 	}
+	wasActiveAdmin := cur.Role == platformauth.RoleAdmin && cur.IsActive
 	if in.FullName != nil {
 		cur.FullName = *in.FullName
 	}
@@ -235,6 +247,16 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Use
 	if err := validateRoleFaculty(cur.Role, cur.FacultyID); err != nil {
 		return User{}, err
 	}
+	isStillActiveAdmin := cur.Role == platformauth.RoleAdmin && cur.IsActive
+	if wasActiveAdmin && !isStillActiveAdmin {
+		count, err := s.repo.CountActiveAdmins(ctx)
+		if err != nil {
+			return User{}, err
+		}
+		if count <= 1 {
+			return User{}, ErrLastActiveAdmin
+		}
+	}
 	return s.repo.Update(ctx, id, cur.FullName, cur.Role, cur.FacultyID, cur.IsActive)
 }
 
@@ -249,9 +271,144 @@ func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, newPassword 
 	return s.repo.UpdatePassword(ctx, id, hash, mustChange)
 }
 
+// HandoverInput — входные данные передачи дел при замене сотрудника.
+type HandoverInput struct {
+	FromUserID         uuid.UUID
+	ToUserID           *uuid.UUID
+	NewUsername        string
+	NewFullName        string
+	NewPassword        string
+	MustChangePassword bool
+}
+
+// HandoverResult — итог передачи дел от ушедшего сотрудника новому.
+type HandoverResult struct {
+	DeactivatedUser   User
+	NewUser           User
+	GroupsTransferred int64
+	DraftsTransferred int64
+}
+
+// Handover транзакционно деактивирует ушедшего сотрудника, создаёт (или использует)
+// нового сотрудника с той же ролью и факультетом и переводит на него кураторство групп и черновики.
+func (s *Service) Handover(ctx context.Context, in HandoverInput) (HandoverResult, error) {
+	tx, err := s.repo.pool.Begin(ctx)
+	if err != nil {
+		return HandoverResult{}, fmt.Errorf("начало транзакции передачи дел: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var from User
+	var fromRole string
+	err = tx.QueryRow(ctx, `
+		SELECT id, username, full_name, role, faculty_id, is_active, must_change_password, created_at, updated_at
+		FROM users WHERE id = $1 FOR UPDATE
+	`, in.FromUserID).Scan(
+		&from.ID, &from.Username, &from.FullName, &fromRole, &from.FacultyID,
+		&from.IsActive, &from.MustChangePassword, &from.CreatedAt, &from.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return HandoverResult{}, ErrNotFound
+	}
+	if err != nil {
+		return HandoverResult{}, fmt.Errorf("чтение уходящего сотрудника: %w", err)
+	}
+	from.Role = platformauth.Role(fromRole)
+
+	var target User
+	if in.ToUserID != nil {
+		if *in.ToUserID == in.FromUserID {
+			return HandoverResult{}, fmt.Errorf("%w: нельзя передать дела самому себе", ErrValidation)
+		}
+		var targetRole string
+		err = tx.QueryRow(ctx, `
+			SELECT id, username, full_name, role, faculty_id, is_active, must_change_password, created_at, updated_at
+			FROM users WHERE id = $1 FOR UPDATE
+		`, *in.ToUserID).Scan(
+			&target.ID, &target.Username, &target.FullName, &targetRole, &target.FacultyID,
+			&target.IsActive, &target.MustChangePassword, &target.CreatedAt, &target.UpdatedAt,
+		)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return HandoverResult{}, ErrNotFound
+		}
+		if err != nil {
+			return HandoverResult{}, fmt.Errorf("чтение принимающего сотрудника: %w", err)
+		}
+		target.Role = platformauth.Role(targetRole)
+		if !target.IsActive {
+			return HandoverResult{}, fmt.Errorf("%w: принимающий сотрудник неактивен", ErrValidation)
+		}
+	} else {
+		if len(in.NewUsername) < 3 || len(in.NewFullName) < 2 {
+			return HandoverResult{}, fmt.Errorf("%w: логин и ФИО нового сотрудника обязательны", ErrValidation)
+		}
+		if len(in.NewPassword) < 10 {
+			return HandoverResult{}, fmt.Errorf("%w: пароль должен быть не короче 10 символов", ErrValidation)
+		}
+		hash, err := platformauth.HashPassword(in.NewPassword)
+		if err != nil {
+			return HandoverResult{}, err
+		}
+		var targetRole string
+		err = tx.QueryRow(ctx, `
+			INSERT INTO users (username, password_hash, full_name, role, faculty_id, must_change_password)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			RETURNING id, username, full_name, role, faculty_id, is_active, must_change_password, created_at, updated_at
+		`, in.NewUsername, hash, in.NewFullName, string(from.Role), from.FacultyID, in.MustChangePassword).Scan(
+			&target.ID, &target.Username, &target.FullName, &targetRole, &target.FacultyID,
+			&target.IsActive, &target.MustChangePassword, &target.CreatedAt, &target.UpdatedAt,
+		)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return HandoverResult{}, ErrUsernameTaken
+			}
+			return HandoverResult{}, fmt.Errorf("создание нового сотрудника: %w", err)
+		}
+		target.Role = platformauth.Role(targetRole)
+	}
+
+	// Защита от потери последнего активного администратора.
+	if from.Role == platformauth.RoleAdmin && from.IsActive && target.Role != platformauth.RoleAdmin {
+		var adminCount int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = 'admin' AND is_active = true`).Scan(&adminCount); err != nil {
+			return HandoverResult{}, fmt.Errorf("подсчёт администраторов: %w", err)
+		}
+		if adminCount <= 1 {
+			return HandoverResult{}, ErrLastActiveAdmin
+		}
+	}
+
+	gTag, err := tx.Exec(ctx, `UPDATE study_groups SET curator_id = $2, updated_at = now() WHERE curator_id = $1`, from.ID, target.ID)
+	if err != nil {
+		return HandoverResult{}, fmt.Errorf("перевод кураторства групп: %w", err)
+	}
+	rTag, err := tx.Exec(ctx, `UPDATE reports SET author_id = $2, updated_at = now() WHERE author_id = $1 AND status IN ('draft', 'returned')`, from.ID, target.ID)
+	if err != nil {
+		return HandoverResult{}, fmt.Errorf("перевод черновиков отчётов: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, `UPDATE users SET is_active = false, updated_at = now() WHERE id = $1`, from.ID)
+	if err != nil {
+		return HandoverResult{}, fmt.Errorf("деактивация уходящего сотрудника: %w", err)
+	}
+	from.IsActive = false
+
+	if err := tx.Commit(ctx); err != nil {
+		return HandoverResult{}, fmt.Errorf("фиксация передачи дел: %w", err)
+	}
+
+	return HandoverResult{
+		DeactivatedUser:   from,
+		NewUser:           target,
+		GroupsTransferred: gTag.RowsAffected(),
+		DraftsTransferred: rTag.RowsAffected(),
+	}, nil
+}
+
 func validateRoleFaculty(role platformauth.Role, facultyID *uuid.UUID) error {
 	switch role {
-	case platformauth.RoleSuperAdmin, platformauth.RoleAdmin, platformauth.RoleRector, platformauth.RoleProrector, platformauth.RoleRectorateStaff:
+	case platformauth.RoleAdmin, platformauth.RoleRector, platformauth.RoleProrector, platformauth.RoleRectorateStaff:
 		if facultyID != nil {
 			return fmt.Errorf("%w: для ролей руководства и администрации факультет должен быть пустым", ErrValidation)
 		}

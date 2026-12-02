@@ -52,7 +52,7 @@ func (s *Server) CreateUser(w http.ResponseWriter, r *http.Request, _ gen.Create
 		return
 	}
 	if !platformauth.CanManageRole(claims.Role, platformauth.Role(body.Role)) {
-		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Назначать администраторов может только главный администратор", "")
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Назначать администраторов может только администратор", "")
 		return
 	}
 	mustChange := true
@@ -118,7 +118,7 @@ func (s *Server) UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_t
 		return
 	}
 	if !platformauth.CanManageRole(claims.Role, target.Role) {
-		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Изменять администраторов может только главный администратор", "")
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Изменять администраторов может только администратор", "")
 		return
 	}
 	if claims.Subject == id.String() && body.IsActive != nil && !*body.IsActive {
@@ -129,18 +129,28 @@ func (s *Server) UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_t
 	if body.Role != nil {
 		rr := platformauth.Role(*body.Role)
 		if !platformauth.CanManageRole(claims.Role, rr) {
-			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Назначать роль администратора может только главный администратор", "")
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Назначать роль администратора может только администратор", "")
 			return
 		}
 		rolePtr = &rr
 	}
+	var facultyPtr **uuid.UUID
+	if body.FacultyId != nil {
+		f := body.FacultyId
+		facultyPtr = &f
+	}
 	u, err := s.users.Update(r.Context(), id, users.UpdateInput{
-		FullName: body.FullName,
-		Role:     rolePtr,
-		IsActive: body.IsActive,
+		FullName:  body.FullName,
+		Role:      rolePtr,
+		FacultyID: facultyPtr,
+		IsActive:  body.IsActive,
 	})
 	if errors.Is(err, users.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if errors.Is(err, users.ErrLastActiveAdmin) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "last_active_admin", "Нельзя деактивировать или разжаловать последнего активного администратора", "")
 		return
 	}
 	if errors.Is(err, users.ErrValidation) {
@@ -155,8 +165,13 @@ func (s *Server) UpdateUser(w http.ResponseWriter, r *http.Request, id openapi_t
 }
 
 func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.ChangeUserPasswordParams) {
-	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersWrite)
+	claims, ok := platformauth.RequirePermission(w, r, "")
 	if !ok {
+		return
+	}
+	isSelf := claims.Subject == id.String()
+	if !isSelf && !platformauth.HasPermission(claims.Role, platformauth.PermUsersWrite) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Недостаточно прав для смены пароля другого пользователя", "")
 		return
 	}
 	target, err := s.users.Get(r.Context(), id)
@@ -168,8 +183,8 @@ func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id o
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователя", "")
 		return
 	}
-	if !platformauth.CanManageRole(claims.Role, target.Role) {
-		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Сбрасывать пароль администратора может только главный администратор", "")
+	if !isSelf && !platformauth.CanManageRole(claims.Role, target.Role) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Сбрасывать пароль администратора может только администратор", "")
 		return
 	}
 	var body gen.ChangePasswordRequest

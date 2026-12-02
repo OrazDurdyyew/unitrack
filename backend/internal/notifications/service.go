@@ -145,7 +145,7 @@ func (s *Service) RunScheduledMaintenance(ctx context.Context) error {
 
 	entityType := "change_request"
 	for _, p := range pending {
-		roles := []string{"rector", "prorector", "rectorate_staff", "admin", "super_admin"}
+		roles := []string{"rector", "prorector", "rectorate_staff", "admin"}
 		var fid *uuid.UUID
 		if p.TargetStage == "dean" {
 			roles = []string{"dean"}

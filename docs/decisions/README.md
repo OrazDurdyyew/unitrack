@@ -38,4 +38,6 @@ ADR не редактируются по смыслу. Если решение �
 | 0010 | [Состав отчёта — снимок, расхождения → `unmarked`](0010-report-snapshot-and-unmarked.md) | принято |
 | 0011 | [Черновик правит только автор](0011-draft-edited-by-author-only.md) | принято |
 | 0012 | [Русский для документов, английский для идентификаторов](0012-russian-docs-english-identifiers.md) | принято |
-| 0013 | [Роли `super_admin` и `admin` для системного администрирования](0013-super-admin-and-admin-roles.md) | принято |
+| 0013 | [Роли `super_admin` и `admin` для системного администрирования](0013-super-admin-and-admin-roles.md) | заменено на 0014 |
+| 0014 | [Единая роль `admin` с взаимным управлением (без `super_admin`)](0014-peer-admin-role-without-super-admin.md) | принято |
+| 0015 | [Универсальная настройка университета из веб-панели администратора](0015-configurable-university-platform.md) | принято |

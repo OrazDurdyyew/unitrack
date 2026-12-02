@@ -3,13 +3,32 @@ package auth
 import (
 	"context"
 	"slices"
+	"sync"
 )
+
+var (
+	overridesMu   sync.RWMutex
+	roleOverrides = map[Role][]string{}
+)
+
+// SetRolePermissionsOverride задаёт переопределение списка прав для роли в рантайме (ADR 0015).
+func SetRolePermissionsOverride(role Role, perms []string) {
+	overridesMu.Lock()
+	defer overridesMu.Unlock()
+	roleOverrides[role] = slices.Clone(perms)
+}
+
+// ClearRolePermissionsOverrides сбрасывает все переопределения прав (используется в тестах).
+func ClearRolePermissionsOverrides() {
+	overridesMu.Lock()
+	defer overridesMu.Unlock()
+	roleOverrides = map[Role][]string{}
+}
 
 // Role — системная роль пользователя (проектный документ §4.2).
 type Role string
 
 const (
-	RoleSuperAdmin     Role = "super_admin"
 	RoleAdmin          Role = "admin"
 	RoleRector         Role = "rector"
 	RoleProrector      Role = "prorector"
@@ -53,7 +72,7 @@ const (
 	PermAdminsManage            = "admins:manage"
 )
 
-var superAdminPermissions = append(slices.Clone(rectoratePermissions), PermAdminsManage)
+var adminPermissions = append(slices.Clone(rectoratePermissions), PermAdminsManage)
 
 var rectoratePermissions = []string{
 	PermReportsCreate,
@@ -113,12 +132,19 @@ var teacherPermissions = []string{
 	PermAnalyticsRead,
 }
 
-// PermissionsForRole возвращает копию списка разрешений для роли.
+// PermissionsForRole возвращает копию списка разрешений для роли (с учётом настроек в БД).
 func PermissionsForRole(role Role) []string {
+	overridesMu.RLock()
+	if custom, ok := roleOverrides[role]; ok {
+		overridesMu.RUnlock()
+		return slices.Clone(custom)
+	}
+	overridesMu.RUnlock()
+
 	switch role {
-	case RoleSuperAdmin:
-		return slices.Clone(superAdminPermissions)
-	case RoleAdmin, RoleRector, RoleProrector, RoleRectorateStaff:
+	case RoleAdmin:
+		return slices.Clone(adminPermissions)
+	case RoleRector, RoleProrector, RoleRectorateStaff:
 		return slices.Clone(rectoratePermissions)
 	case RoleDean:
 		return slices.Clone(deanPermissions)
@@ -131,11 +157,11 @@ func PermissionsForRole(role Role) []string {
 	}
 }
 
-// CanManageRole проверяет иерархию управления учётными записями (ADR 0013):
-// назначать, изменять и деактивировать super_admin и admin может только super_admin.
+// CanManageRole проверяет иерархию управления учётными записями (ADR 0014):
+// назначать, изменять и деактивировать admin может любой admin.
 func CanManageRole(actorRole, targetRole Role) bool {
-	if targetRole == RoleSuperAdmin || targetRole == RoleAdmin {
-		return actorRole == RoleSuperAdmin
+	if targetRole == RoleAdmin {
+		return actorRole == RoleAdmin
 	}
 	return HasPermission(actorRole, PermUsersWrite)
 }
@@ -148,7 +174,7 @@ func HasPermission(role Role, perm string) bool {
 // ScopeForRole возвращает область видимости данных для роли.
 func ScopeForRole(role Role) Scope {
 	switch role {
-	case RoleSuperAdmin, RoleAdmin, RoleRector, RoleProrector, RoleRectorateStaff:
+	case RoleAdmin, RoleRector, RoleProrector, RoleRectorateStaff:
 		return ScopeAll
 	case RoleDean, RoleViceDean:
 		return ScopeFaculty

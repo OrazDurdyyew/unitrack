@@ -61,10 +61,10 @@ func TestPermissionsMatrix(t *testing.T) {
 	if HasPermission(RoleTeacher, PermReportsCreate) {
 		t.Fatal("преподаватель-куратор работает только на чтение")
 	}
-	if !HasPermission(RoleSuperAdmin, PermAdminsManage) || !CanManageRole(RoleSuperAdmin, RoleAdmin) {
-		t.Fatal("super_admin должен управлять ролью admin")
+	if !HasPermission(RoleAdmin, PermAdminsManage) || !CanManageRole(RoleAdmin, RoleAdmin) {
+		t.Fatal("admin должен иметь право admins:manage и управлять другими admin")
 	}
-	if HasPermission(RoleAdmin, PermAdminsManage) || CanManageRole(RoleAdmin, RoleAdmin) || CanManageRole(RoleAdmin, RoleSuperAdmin) {
-		t.Fatal("admin не должен управлять другими admin или super_admin")
+	if HasPermission(RoleRector, PermAdminsManage) || CanManageRole(RoleRector, RoleAdmin) {
+		t.Fatal("ректор не должен управлять ролью admin")
 	}
 }
