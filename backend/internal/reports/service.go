@@ -376,10 +376,12 @@ func canEditReport(status string, authorID, actorID uuid.UUID, role platformauth
 
 func nextStatusOnSubmit(role platformauth.Role) string {
 	switch role {
-	case platformauth.RoleSuperAdmin, platformauth.RoleAdmin, platformauth.RoleRector, platformauth.RoleProrector, platformauth.RoleRectorateStaff:
+	case platformauth.RoleAdmin, platformauth.RoleRector, platformauth.RoleProrector, platformauth.RoleRectorateStaff:
 		return StatusApproved
 	case platformauth.RoleDean:
 		return StatusAtRectorate
+	case platformauth.RoleViceDean, platformauth.RoleTeacher:
+		return StatusAtDean
 	default:
 		return StatusAtDean
 	}
