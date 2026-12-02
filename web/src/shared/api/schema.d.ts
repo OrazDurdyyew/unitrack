@@ -1061,8 +1061,7 @@ export interface components {
         };
         /**
          * @description Роль пользователя в системе:
-         *     - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
-         *     - `admin` — системный администратор (подчиняется `super_admin`)
+         *     - `admin` — системный администратор (управляет системой и другими администраторами, ADR 0014)
          *     - `rector` — ректор
          *     - `prorector` — проректор
          *     - `rectorate_staff` — сотрудник ректората
@@ -1071,7 +1070,7 @@ export interface components {
          *     - `teacher` — преподаватель-куратор (только чтение)
          * @enum {string}
          */
-        UserRole: "super_admin" | "admin" | "rector" | "prorector" | "rectorate_staff" | "dean" | "vice_dean" | "teacher";
+        UserRole: "admin" | "rector" | "prorector" | "rectorate_staff" | "dean" | "vice_dean" | "teacher";
         User: {
             /** Format: uuid */
             id: string;

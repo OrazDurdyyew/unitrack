@@ -2344,7 +2344,6 @@ components:
     UserRole:
       type: string
       enum:
-        - super_admin
         - admin
         - rector
         - prorector
@@ -2354,8 +2353,7 @@ components:
         - teacher
       description: |
         Роль пользователя в системе:
-        - `super_admin` — главный администратор системы (управляет всем, включая администраторов)
-        - `admin` — системный администратор (подчиняется `super_admin`)
+        - `admin` — системный администратор (управляет системой и другими администраторами, ADR 0014)
         - `rector` — ректор
         - `prorector` — проректор
         - `rectorate_staff` — сотрудник ректората
