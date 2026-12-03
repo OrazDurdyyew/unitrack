@@ -3211,6 +3211,10 @@ components:
           type:
             - string
             - 'null'
+        diff:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportHistoryDiffItem'
         created_at:
           type: string
           format: date-time
@@ -3586,6 +3590,10 @@ components:
           format: uuid
         actor_name:
           type: string
+        device_info:
+          type:
+            - string
+            - 'null'
         action:
           type: string
         entity_type:
@@ -3595,6 +3603,14 @@ components:
             - string
             - 'null'
           format: uuid
+        old_value:
+          type:
+            - string
+            - 'null'
+        new_value:
+          type:
+            - string
+            - 'null'
         created_at:
           type: string
           format: date-time
@@ -3610,3 +3626,25 @@ components:
             $ref: '#/components/schemas/AuditLogEntry'
         page:
           $ref: '#/components/schemas/PageInfo'
+    ReportHistoryDiffItem:
+      type: object
+      required:
+        - student_id
+        - student_name
+        - field
+      properties:
+        student_id:
+          type: string
+          format: uuid
+        student_name:
+          type: string
+        field:
+          type: string
+        old_value:
+          type:
+            - string
+            - 'null'
+        new_value:
+          type:
+            - string
+            - 'null'

@@ -210,6 +210,10 @@ AuditLogEntry:
       format: uuid
     actor_name:
       type: string
+    device_info:
+      type:
+        - string
+        - "null"
     action:
       type: string
     entity_type:
@@ -219,6 +223,14 @@ AuditLogEntry:
         - string
         - "null"
       format: uuid
+    old_value:
+      type:
+        - string
+        - "null"
+    new_value:
+      type:
+        - string
+        - "null"
     created_at:
       type: string
       format: date-time

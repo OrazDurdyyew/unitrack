@@ -1416,6 +1416,7 @@ export interface components {
             actor_name: string;
             action: string;
             comment?: string | null;
+            diff?: components["schemas"]["ReportHistoryDiffItem"][];
             /** Format: date-time */
             created_at: string;
         };
@@ -1558,16 +1559,27 @@ export interface components {
             /** Format: uuid */
             actor_id: string;
             actor_name: string;
+            device_info?: string | null;
             action: string;
             entity_type: string;
             /** Format: uuid */
             entity_id?: string | null;
+            old_value?: string | null;
+            new_value?: string | null;
             /** Format: date-time */
             created_at: string;
         };
         AuditLogListResponse: {
             items: components["schemas"]["AuditLogEntry"][];
             page: components["schemas"]["PageInfo"];
+        };
+        ReportHistoryDiffItem: {
+            /** Format: uuid */
+            student_id: string;
+            student_name: string;
+            field: string;
+            old_value?: string | null;
+            new_value?: string | null;
         };
     };
     responses: never;

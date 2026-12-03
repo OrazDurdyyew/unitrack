@@ -586,6 +586,26 @@ ReportItem:
     document_provided:
       type: boolean
 
+ReportHistoryDiffItem:
+  type: object
+  required: [student_id, student_name, field]
+  properties:
+    student_id:
+      type: string
+      format: uuid
+    student_name:
+      type: string
+    field:
+      type: string
+    old_value:
+      type:
+        - string
+        - "null"
+    new_value:
+      type:
+        - string
+        - "null"
+
 ReportHistoryEntry:
   type: object
   required: [id, actor_id, actor_name, action, created_at]
@@ -604,6 +624,10 @@ ReportHistoryEntry:
       type:
         - string
         - "null"
+    diff:
+      type: array
+      items:
+        $ref: "#/ReportHistoryDiffItem"
     created_at:
       type: string
       format: date-time
