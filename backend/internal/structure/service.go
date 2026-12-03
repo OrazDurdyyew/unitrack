@@ -270,7 +270,37 @@ func computeCourse(currentStartYear, admissionYear int) int {
 	return c
 }
 
+// ListAllowedGroupIDs возвращает идентификаторы групп, доступных указанному факультету или куратору (без ограничения в 50 записей).
+func (s *Service) ListAllowedGroupIDs(ctx context.Context, facultyID, curatorID *uuid.UUID) ([]uuid.UUID, error) {
+	const q = `
+		SELECT id
+		FROM study_groups
+		WHERE ($1::uuid IS NULL OR faculty_id = $1)
+		  AND ($2::uuid IS NULL OR curator_id = $2)
+		ORDER BY name
+	`
+	rows, err := s.pool.Query(ctx, q, facultyID, curatorID)
+	if err != nil {
+		return nil, fmt.Errorf("список доступных групп: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("чтение идентификатора группы: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *Service) ListStudyGroups(ctx context.Context, facultyID *uuid.UUID, limit int) ([]StudyGroup, error) {
+	return s.ListStudyGroupsScoped(ctx, facultyID, nil, limit)
+}
+
+func (s *Service) ListStudyGroupsScoped(ctx context.Context, facultyID, curatorID *uuid.UUID, limit int) ([]StudyGroup, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -280,10 +310,11 @@ func (s *Service) ListStudyGroups(ctx context.Context, facultyID *uuid.UUID, lim
 		SELECT id, faculty_id, name, admission_year, shift, curator_id, status
 		FROM study_groups
 		WHERE ($1::uuid IS NULL OR faculty_id = $1)
+		  AND ($2::uuid IS NULL OR curator_id = $2)
 		ORDER BY name
-		LIMIT $2
+		LIMIT $3
 	`
-	rows, err := s.pool.Query(ctx, q, facultyID, limit)
+	rows, err := s.pool.Query(ctx, q, facultyID, curatorID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("список групп: %w", err)
 	}
@@ -335,7 +366,7 @@ func (s *Service) CreateStudyGroup(ctx context.Context, facultyID uuid.UUID, nam
 	return g, nil
 }
 
-func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shift, status *string, curatorID *uuid.UUID) (StudyGroup, error) {
+func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shift, status *string, curatorID *uuid.UUID, clearCurator bool) (StudyGroup, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StudyGroup{}, fmt.Errorf("начало транзакции обновления группы: %w", err)
@@ -343,7 +374,7 @@ func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shif
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var prevName string
-	if err := tx.QueryRow(ctx, `SELECT name FROM study_groups WHERE id = $1`, id).Scan(&prevName); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT name FROM study_groups WHERE id = $1 FOR UPDATE`, id).Scan(&prevName); err != nil {
 		return StudyGroup{}, mapPGError("поиск группы", err)
 	}
 
@@ -353,11 +384,11 @@ func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shif
 		SET name = COALESCE($2, name),
 		    shift = COALESCE($3, shift),
 		    status = COALESCE($4, status),
-		    curator_id = COALESCE($5, curator_id),
+		    curator_id = CASE WHEN $6 THEN NULL ELSE COALESCE($5, curator_id) END,
 		    updated_at = now()
 		WHERE id = $1
 		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status
-	`, id, name, shift, status, curatorID).Scan(
+	`, id, name, shift, status, curatorID, clearCurator).Scan(
 		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status,
 	)
 	if err != nil {
@@ -365,8 +396,12 @@ func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shif
 	}
 
 	if name != nil && *name != prevName {
-		_, _ = tx.Exec(ctx, `UPDATE group_name_history SET to_date = CURRENT_DATE WHERE group_id = $1 AND to_date IS NULL`, id)
-		_, _ = tx.Exec(ctx, `INSERT INTO group_name_history (group_id, name, from_date) VALUES ($1, $2, CURRENT_DATE)`, id, g.Name)
+		if _, err := tx.Exec(ctx, `UPDATE group_name_history SET to_date = CURRENT_DATE WHERE group_id = $1 AND to_date IS NULL`, id); err != nil {
+			return StudyGroup{}, fmt.Errorf("закрытие истории названия группы: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO group_name_history (group_id, name, from_date) VALUES ($1, $2, CURRENT_DATE)`, id, g.Name); err != nil {
+			return StudyGroup{}, fmt.Errorf("добавление истории названия группы: %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -239,6 +239,10 @@ func (s *Service) UpdateType(ctx context.Context, id uuid.UUID, in UpdateReportT
 }
 
 func (s *Service) List(ctx context.Context, status *string, limit int) ([]Summary, error) {
+	return s.ListByScope(ctx, status, nil, nil, false, limit)
+}
+
+func (s *Service) ListByScope(ctx context.Context, status *string, facultyID *uuid.UUID, groupIDs []uuid.UUID, filterByGroupIDs bool, limit int) ([]Summary, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -258,11 +262,13 @@ func (s *Service) List(ctx context.Context, status *string, limit int) ([]Summar
 		JOIN users u ON u.id = r.author_id
 		LEFT JOIN report_items ri ON ri.report_id = r.id
 		WHERE ($1::text IS NULL OR r.status = $1)
+		  AND ($2::uuid IS NULL OR r.faculty_id = $2)
+		  AND ($3::boolean = false OR r.group_id = ANY($4))
 		GROUP BY r.id, rt.name, sg.name, u.full_name
 		ORDER BY r.report_date DESC, r.created_at DESC
-		LIMIT $2
+		LIMIT $5
 	`
-	rows, err := s.pool.Query(ctx, q, status, limit)
+	rows, err := s.pool.Query(ctx, q, status, facultyID, filterByGroupIDs, groupIDs, limit)
 	if err != nil {
 		return nil, fmt.Errorf("список отчётов: %w", err)
 	}

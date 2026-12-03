@@ -38,6 +38,19 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
 
+// GetReportID возвращает идентификатор отчёта для запроса на изменение.
+func (s *Service) GetReportID(ctx context.Context, reqID uuid.UUID) (uuid.UUID, error) {
+	var reportID uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT report_id FROM change_requests WHERE id = $1`, reqID).Scan(&reportID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("поиск отчёта для запроса на изменение: %w", err)
+	}
+	return reportID, nil
+}
+
 // Create создаёт запрос на изменение; стадия утверждающего определяется стадией отчёта (§4.5).
 func (s *Service) Create(ctx context.Context, reportID, authorID uuid.UUID, reason string, patches []ItemPatch) (uuid.UUID, error) {
 	var reportStatus string

@@ -44,7 +44,8 @@ func (s *Server) ListReportTypes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ListReports(w http.ResponseWriter, r *http.Request, params gen.ListReportsParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead)
+	if !ok {
 		return
 	}
 	limit := 50
@@ -56,7 +57,42 @@ func (s *Server) ListReports(w http.ResponseWriter, r *http.Request, params gen.
 		v := string(*params.Status)
 		st = &v
 	}
-	items, err := s.reports.List(r.Context(), st, limit)
+	facultyID := params.FacultyId
+	var groupIDs []uuid.UUID
+	filterByGroups := false
+	scope := platformauth.ScopeForRole(claims.Role)
+	switch scope {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.ReportListResponse{Items: []gen.ReportSummary{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		if facultyID != nil && *facultyID != *fid {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчётам другого факультета", "")
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		if facultyID != nil {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчётам факультета", "")
+			return
+		}
+		_, ids, err := s.allowedGroupIDs(r.Context(), claims)
+		if err != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+			return
+		}
+		if len(ids) == 0 {
+			httpserver.WriteJSON(w, http.StatusOK, gen.ReportListResponse{Items: []gen.ReportSummary{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		groupIDs = ids
+		filterByGroups = true
+	case platformauth.ScopeAll:
+	}
+
+	items, err := s.reports.ListByScope(r.Context(), st, facultyID, groupIDs, filterByGroups, limit)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения отчётов", "")
 		return
@@ -81,6 +117,10 @@ func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.Crea
 	var body gen.CreateReportRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	if !s.canAccessGroup(r.Context(), claims, body.GroupId) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к указанной группе", "")
 		return
 	}
 	title := ""
@@ -116,7 +156,8 @@ func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.Crea
 }
 
 func (s *Server) GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead)
+	if !ok {
 		return
 	}
 	detail, err := s.reports.GetDetail(r.Context(), id)
@@ -128,12 +169,24 @@ func (s *Server) GetReport(w http.ResponseWriter, r *http.Request, id openapi_ty
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения отчёта", "")
 		return
 	}
+	scope := platformauth.ScopeForRole(claims.Role)
+	if scope == platformauth.ScopeFaculty && !canAccessFaculty(claims, detail.Report.FacultyID) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчёту другого факультета", "")
+		return
+	}
+	if scope == platformauth.ScopeOwnGroups && !s.canAccessGroup(r.Context(), claims, detail.Report.GroupID) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчёту чужой группы", "")
+		return
+	}
 	httpserver.WriteJSON(w, http.StatusOK, mapReportDetail(detail))
 }
 
 func (s *Server) UpdateReportItems(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateReportItemsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead)
 	if !ok {
+		return
+	}
+	if !s.checkReportAccess(w, r, claims, id) {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
@@ -179,6 +232,9 @@ func (s *Server) SubmitReport(w http.ResponseWriter, r *http.Request, id openapi
 	if !ok {
 		return
 	}
+	if !s.checkReportAccess(w, r, claims, id) {
+		return
+	}
 	actorID, _ := uuid.Parse(claims.Subject)
 	nextStatus, err := s.reports.Submit(r.Context(), id, actorID, claims.Role)
 	if err != nil {
@@ -191,7 +247,7 @@ func (s *Server) SubmitReport(w http.ResponseWriter, r *http.Request, id openapi
 	}
 	detail, _ := s.reports.GetDetail(r.Context(), id)
 	entityType := "report"
-	_ = s.audit.Record(r.Context(), actorID, "submitted", entityType, &id, nil, map[string]string{"status": nextStatus})
+	s.recordAudit(r, actorID, "submitted", entityType, &id, nil, map[string]string{"status": nextStatus})
 	if nextStatus == reports.StatusAtDean {
 		_ = s.notifications.NotifyRoles(r.Context(), []string{"dean"}, &detail.Report.FacultyID, "report_submitted", "Новый отчёт на утверждение", detail.Report.GroupName+" — "+detail.Report.ReportTypeName, &entityType, &id)
 	} else if nextStatus == reports.StatusAtRectorate {
@@ -203,6 +259,9 @@ func (s *Server) SubmitReport(w http.ResponseWriter, r *http.Request, id openapi
 func (s *Server) ApproveReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.ApproveReportParams) {
 	claims, ok := platformauth.RequirePermission(w, r, "")
 	if !ok {
+		return
+	}
+	if !s.checkReportAccess(w, r, claims, id) {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
@@ -221,7 +280,7 @@ func (s *Server) ApproveReport(w http.ResponseWriter, r *http.Request, id openap
 	}
 	detail, _ := s.reports.GetDetail(r.Context(), id)
 	entityType := "report"
-	_ = s.audit.Record(r.Context(), actorID, "approved", entityType, &id, nil, map[string]string{"status": nextStatus})
+	s.recordAudit(r, actorID, "approved", entityType, &id, nil, map[string]string{"status": nextStatus})
 	if nextStatus == reports.StatusAtRectorate {
 		_ = s.notifications.NotifyRoles(r.Context(), []string{"rector", "prorector", "rectorate_staff", "admin"}, nil, "report_approved_dean", "Отчёт утверждён деканатом", detail.Report.GroupName+" — "+detail.Report.ReportTypeName, &entityType, &id)
 	} else if nextStatus == reports.StatusApproved {
@@ -233,6 +292,9 @@ func (s *Server) ApproveReport(w http.ResponseWriter, r *http.Request, id openap
 func (s *Server) ReturnReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.ReturnReportParams) {
 	claims, ok := platformauth.RequirePermission(w, r, "")
 	if !ok {
+		return
+	}
+	if !s.checkReportAccess(w, r, claims, id) {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
@@ -255,7 +317,7 @@ func (s *Server) ReturnReport(w http.ResponseWriter, r *http.Request, id openapi
 	}
 	detail, _ := s.reports.GetDetail(r.Context(), id)
 	entityType := "report"
-	_ = s.audit.Record(r.Context(), actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
+	s.recordAudit(r, actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
 	_ = s.notifications.Create(r.Context(), detail.Report.AuthorID, "report_returned", "Отчёт возвращён на доработку", detail.Report.GroupName+": "+body.Comment, &entityType, &id)
 	httpserver.WriteJSON(w, http.StatusOK, mapReportDetail(detail))
 }
@@ -271,7 +333,17 @@ func (s *Server) BatchApproveReports(w http.ResponseWriter, r *http.Request, _ g
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	approved, skipped := s.reports.BatchApprove(r.Context(), body.ReportIds, actorID, claims.Role)
+	allowedIDs := make([]uuid.UUID, 0, len(body.ReportIds))
+	deniedIDs := make([]uuid.UUID, 0)
+	for _, rid := range body.ReportIds {
+		if s.canAccessReport(r.Context(), claims, rid) {
+			allowedIDs = append(allowedIDs, rid)
+		} else {
+			deniedIDs = append(deniedIDs, rid)
+		}
+	}
+	approved, skipped := s.reports.BatchApprove(r.Context(), allowedIDs, actorID, claims.Role)
+	skipped = append(skipped, deniedIDs...)
 	httpserver.WriteJSON(w, http.StatusOK, gen.BatchApproveResponse{
 		ApprovedIds: approved,
 		SkippedIds:  skipped,
@@ -329,6 +401,9 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	if !s.checkReportAccess(w, r, claims, body.ReportId) {
+		return
+	}
 	patches := make([]changerequests.ItemPatch, 0, len(body.Items))
 	for _, it := range body.Items {
 		doc := it.DocumentProvided != nil && *it.DocumentProvided
@@ -354,7 +429,7 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 		return
 	}
 	entityType := "change_request"
-	_ = s.audit.Record(r.Context(), actorID, "created", entityType, &crID, nil, map[string]any{"report_id": body.ReportId, "reason": body.Reason})
+	s.recordAudit(r, actorID, "created", entityType, &crID, nil, map[string]any{"report_id": body.ReportId, "reason": body.Reason})
 	_ = s.notifications.NotifyRoles(r.Context(), []string{"dean", "rector", "prorector", "rectorate_staff", "admin"}, nil, "change_request_created", "Новый запрос на изменение", body.Reason, &entityType, &crID)
 	httpserver.WriteJSON(w, http.StatusCreated, map[string]any{"id": crID, "status": "pending"})
 }
@@ -362,6 +437,18 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.ApproveChangeRequestParams) {
 	claims, ok := platformauth.RequirePermission(w, r, "")
 	if !ok {
+		return
+	}
+	reportID, err := s.changeRequests.GetReportID(r.Context(), id)
+	if errors.Is(err, changerequests.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Запрос на изменение не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения запроса на изменение", "")
+		return
+	}
+	if !s.checkReportAccess(w, r, claims, reportID) {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
@@ -374,13 +461,25 @@ func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	entityType := "change_request"
-	_ = s.audit.Record(r.Context(), actorID, "approved", entityType, &id, nil, nil)
+	s.recordAudit(r, actorID, "approved", entityType, &id, nil, nil)
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": "approved"})
 }
 
 func (s *Server) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.RejectChangeRequestParams) {
 	claims, ok := platformauth.RequirePermission(w, r, "")
 	if !ok {
+		return
+	}
+	reportID, err := s.changeRequests.GetReportID(r.Context(), id)
+	if errors.Is(err, changerequests.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Запрос на изменение не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения запроса на изменение", "")
+		return
+	}
+	if !s.checkReportAccess(w, r, claims, reportID) {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
@@ -398,7 +497,7 @@ func (s *Server) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	entityType := "change_request"
-	_ = s.audit.Record(r.Context(), actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
+	s.recordAudit(r, actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": "rejected"})
 }
 

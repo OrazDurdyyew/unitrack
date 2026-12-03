@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -19,16 +21,44 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 )
 
+func (s *Server) validateCurator(ctx context.Context, curatorID uuid.UUID) (code, title string, ok bool) {
+	u, err := s.users.Get(ctx, curatorID)
+	if err != nil {
+		return "invalid_curator", "Указанный куратор не найден", false
+	}
+	if !u.IsActive {
+		return "invalid_curator", "Указанный куратор деактивирован", false
+	}
+	if u.Role != platformauth.RoleTeacher {
+		return "invalid_curator", "Куратором можно назначить только преподавателя", false
+	}
+	return "", "", true
+}
+
 func (s *Server) CreateStudyGroup(w http.ResponseWriter, r *http.Request, _ gen.CreateStudyGroupParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsWrite)
 	if !ok {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
+	actorID := claimsUserID(claims)
 	var body gen.CreateStudyGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
+	}
+	if !canAccessFaculty(claims, body.FacultyId) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к указанному факультету", "")
+		return
+	}
+	if body.CuratorId != nil {
+		if !platformauth.HasPermission(claims.Role, platformauth.PermCuratorsAssign) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Недостаточно прав для назначения куратора", "")
+			return
+		}
+		if code, title, valid := s.validateCurator(r.Context(), *body.CuratorId); !valid {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, code, title, "")
+			return
+		}
 	}
 	g, err := s.structure.CreateStudyGroup(r.Context(), body.FacultyId, body.Name, body.AdmissionYear, string(body.Shift), body.CuratorId)
 	if errors.Is(err, structure.ErrConflict) {
@@ -39,7 +69,7 @@ func (s *Server) CreateStudyGroup(w http.ResponseWriter, r *http.Request, _ gen.
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания группы", "")
 		return
 	}
-	_ = s.audit.Record(r.Context(), actorID, "created", "study_group", &g.ID, nil, map[string]string{"name": g.Name})
+	s.recordAudit(r, actorID, "created", "study_group", &g.ID, nil, map[string]string{"name": g.Name})
 	httpserver.WriteJSON(w, http.StatusCreated, mapStudyGroup(g))
 }
 
@@ -48,12 +78,50 @@ func (s *Server) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id ope
 	if !ok {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
-	var body gen.UpdateStudyGroupRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	existing, err := s.structure.GetStudyGroup(r.Context(), id)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Группа не найдена", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения группы", "")
+		return
+	}
+	if !canAccessFaculty(claims, existing.FacultyID) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к группе другого факультета", "")
+		return
+	}
+
+	actorID := claimsUserID(claims)
+	rawBody, err := io.ReadAll(r.Body)
+	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	var body gen.UpdateStudyGroupRequest
+	if err := json.Unmarshal(rawBody, &body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	var rawKeys map[string]json.RawMessage
+	_ = json.Unmarshal(rawBody, &rawKeys)
+	_, hasCuratorKey := rawKeys["curator_id"]
+	clearCurator := false
+	if hasCuratorKey {
+		if !platformauth.HasPermission(claims.Role, platformauth.PermCuratorsAssign) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Недостаточно прав для назначения куратора", "")
+			return
+		}
+		if body.CuratorId != nil {
+			if code, title, valid := s.validateCurator(r.Context(), *body.CuratorId); !valid {
+				httpserver.WriteProblem(w, r, http.StatusBadRequest, code, title, "")
+				return
+			}
+		} else {
+			clearCurator = true
+		}
+	}
+
 	var shiftStr, statusStr *string
 	if body.Shift != nil {
 		v := string(*body.Shift)
@@ -63,7 +131,7 @@ func (s *Server) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id ope
 		v := string(*body.Status)
 		statusStr = &v
 	}
-	g, err := s.structure.UpdateStudyGroup(r.Context(), id, body.Name, shiftStr, statusStr, body.CuratorId)
+	g, err := s.structure.UpdateStudyGroup(r.Context(), id, body.Name, shiftStr, statusStr, body.CuratorId, clearCurator)
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Группа не найдена", "")
 		return
@@ -76,7 +144,7 @@ func (s *Server) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id ope
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления группы", "")
 		return
 	}
-	_ = s.audit.Record(r.Context(), actorID, "updated", "study_group", &g.ID, nil, map[string]string{"name": g.Name, "status": g.Status})
+	s.recordAudit(r, actorID, "updated", "study_group", &g.ID, nil, map[string]string{"name": g.Name, "status": g.Status})
 	httpserver.WriteJSON(w, http.StatusOK, mapStudyGroup(g))
 }
 
@@ -85,11 +153,38 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 	if !ok {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
+	current, err := s.students.Get(r.Context(), id)
+	if errors.Is(err, students.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Студент не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студента", "")
+		return
+	}
+	allowedMap, _, err := s.allowedGroupIDs(r.Context(), claims)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+		return
+	}
+	if allowedMap != nil {
+		if _, ok := allowedMap[current.GroupID]; !ok {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к студенту другого факультета", "")
+			return
+		}
+	}
+
+	actorID := claimsUserID(claims)
 	var body gen.UpdateStudentRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
+	}
+	if body.GroupId != nil && allowedMap != nil {
+		if _, ok := allowedMap[*body.GroupId]; !ok {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нельзя перевести студента в группу другого факультета", "")
+			return
+		}
 	}
 	var statusStr *string
 	if body.Status != nil {
@@ -116,8 +211,8 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления студента", "")
 		return
 	}
-	_ = s.audit.Record(r.Context(), actorID, "updated", "student", &st.ID, nil, map[string]string{"full_name": st.FullName, "status": st.Status})
-	httpserver.WriteJSON(w, http.StatusOK, mapStudent(st))
+	s.recordAudit(r, actorID, "updated", "student", &st.ID, nil, map[string]string{"full_name": st.FullName, "status": st.Status})
+	httpserver.WriteJSON(w, http.StatusOK, mapStudentScoped(st, allowedMap))
 }
 
 func (s *Server) UpdateAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateAbsenceReasonParams) {
@@ -154,14 +249,39 @@ func (s *Server) UpdateAbsenceReason(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) ListRiskStudents(w http.ResponseWriter, r *http.Request, params gen.ListRiskStudentsParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
+	if !ok {
 		return
 	}
+	var facultyID *uuid.UUID
+	var groupIDs []uuid.UUID
+	switch platformauth.ScopeForRole(claims.Role) {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": []gen.RiskStudentItem{}})
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		_, ids, err := s.allowedGroupIDs(r.Context(), claims)
+		if err != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+			return
+		}
+		if len(ids) == 0 {
+			httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": []gen.RiskStudentItem{}})
+			return
+		}
+		groupIDs = ids
+	case platformauth.ScopeAll:
+	}
+
 	minAbs := 3
 	if params.MinAbsences != nil && *params.MinAbsences > 0 {
 		minAbs = *params.MinAbsences
 	}
-	rows, err := s.analytics.RiskStudents(r.Context(), params.DateFrom.Time, params.DateTo.Time, minAbs)
+	rows, err := s.analytics.RiskStudents(r.Context(), params.DateFrom.Time, params.DateTo.Time, minAbs, facultyID, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка расчёта студентов риска", "")
 		return
@@ -352,7 +472,8 @@ func (s *Server) UpdateDormitory(w http.ResponseWriter, r *http.Request, id open
 }
 
 func (s *Server) GetStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsRead)
+	if !ok {
 		return
 	}
 	g, err := s.structure.GetStudyGroup(r.Context(), id)
@@ -362,6 +483,10 @@ func (s *Server) GetStudyGroup(w http.ResponseWriter, r *http.Request, id openap
 	}
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения группы", "")
+		return
+	}
+	if !s.canAccessGroup(r.Context(), claims, g.ID) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к этой группе", "")
 		return
 	}
 	httpserver.WriteJSON(w, http.StatusOK, mapStudyGroup(g))
@@ -461,7 +586,21 @@ func (s *Server) DeleteAcademicCalendarDay(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) ListStudentGroupHistory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsRead)
+	if !ok {
+		return
+	}
+	st, err := s.students.Get(r.Context(), id)
+	if errors.Is(err, students.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Студент не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студента", "")
+		return
+	}
+	if !s.canAccessGroup(r.Context(), claims, st.GroupID) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к студенту другого факультета", "")
 		return
 	}
 	items, err := s.students.ListGroupHistory(r.Context(), id)

@@ -50,7 +50,8 @@ func NewService(pool *pgxpool.Pool) *Service {
 }
 
 // Today строит оперативную сводку за дату по всем отправленным отчётам (at_dean, at_rectorate, approved).
-func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUID) (TodaySummary, error) {
+func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUID, groupIDs ...uuid.UUID) (TodaySummary, error) {
+	filterByGroups := len(groupIDs) > 0
 	const q = `
 		SELECT
 			f.id,
@@ -58,7 +59,7 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'absent')::int AS absent_count,
-			(SELECT COUNT(*)::int FROM study_groups sg WHERE sg.faculty_id = f.id AND sg.status = 'active') AS expected_reports,
+			(SELECT COUNT(*)::int FROM study_groups sg WHERE sg.faculty_id = f.id AND sg.status = 'active' AND ($3::boolean = false OR sg.id = ANY($4))) AS expected_reports,
 			COUNT(DISTINCT r.id) FILTER (WHERE r.status IN ('at_dean', 'at_rectorate', 'approved'))::int AS submitted_reports,
 			COUNT(DISTINCT r.id) FILTER (WHERE r.status = 'approved')::int AS approved_reports
 		FROM faculties f
@@ -66,13 +67,14 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 			ON r.faculty_id = f.id
 			AND r.report_date = $1
 			AND r.status IN ('at_dean', 'at_rectorate', 'approved')
+			AND ($3::boolean = false OR r.group_id = ANY($4))
 		LEFT JOIN report_items ri ON ri.report_id = r.id
 		WHERE f.is_active = true
 		  AND ($2::uuid IS NULL OR f.id = $2)
 		GROUP BY f.id, f.name
 		ORDER BY f.name
 	`
-	rows, err := s.pool.Query(ctx, q, date, facultyID)
+	rows, err := s.pool.Query(ctx, q, date, facultyID, filterByGroups, groupIDs)
 	if err != nil {
 		return TodaySummary{}, fmt.Errorf("оперативная сводка за день: %w", err)
 	}
@@ -118,10 +120,11 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 }
 
 // RiskStudents возвращает студентов с >= minAbsences пропусков за период (только approved отчёты).
-func (s *Service) RiskStudents(ctx context.Context, from, to time.Time, minAbsences int) ([]RiskStudent, error) {
+func (s *Service) RiskStudents(ctx context.Context, from, to time.Time, minAbsences int, facultyID *uuid.UUID, groupIDs ...uuid.UUID) ([]RiskStudent, error) {
 	if minAbsences <= 0 {
 		minAbsences = 5
 	}
+	filterByGroups := len(groupIDs) > 0
 	const q = `
 		SELECT
 			st.id,
@@ -138,11 +141,13 @@ func (s *Service) RiskStudents(ctx context.Context, from, to time.Time, minAbsen
 		  AND r.report_date BETWEEN $1 AND $2
 		  AND ri.state = 'absent'
 		  AND COALESCE(ar.counts_as_absence, true) = true
+		  AND ($4::uuid IS NULL OR r.faculty_id = $4)
+		  AND ($5::boolean = false OR sg.id = ANY($6))
 		GROUP BY st.id, st.full_name, sg.name
 		HAVING COUNT(ri.id) >= $3
 		ORDER BY absences_total DESC, st.full_name
 	`
-	rows, err := s.pool.Query(ctx, q, from, to, minAbsences)
+	rows, err := s.pool.Query(ctx, q, from, to, minAbsences, facultyID, filterByGroups, groupIDs)
 	if err != nil {
 		return nil, fmt.Errorf("список студентов группы риска: %w", err)
 	}

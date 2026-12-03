@@ -266,14 +266,41 @@ func (s *Server) CreateFaculty(w http.ResponseWriter, r *http.Request, _ gen.Cre
 }
 
 func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params gen.ListStudyGroupsParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsRead)
+	if !ok {
 		return
 	}
 	limit := 50
 	if params.Limit != nil {
 		limit = *params.Limit
 	}
-	items, err := s.structure.ListStudyGroups(r.Context(), params.FacultyId, limit)
+	scope := platformauth.ScopeForRole(claims.Role)
+	facultyID := params.FacultyId
+	var curatorID *uuid.UUID
+
+	switch scope {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.StudyGroupListResponse{Items: []gen.StudyGroup{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		if facultyID != nil && *facultyID != *fid {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к группам другого факультета", "")
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		if facultyID != nil {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к фильтру факультетов", "")
+			return
+		}
+		uid := claimsUserID(claims)
+		curatorID = &uid
+	case platformauth.ScopeAll:
+	}
+
+	items, err := s.structure.ListStudyGroupsScoped(r.Context(), facultyID, curatorID, limit)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
 		return
@@ -297,33 +324,63 @@ func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params 
 // --- Students ---
 
 func (s *Server) ListStudents(w http.ResponseWriter, r *http.Request, params gen.ListStudentsParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsRead)
+	if !ok {
 		return
 	}
 	limit := 50
 	if params.Limit != nil {
 		limit = *params.Limit
 	}
-	items, err := s.students.List(r.Context(), params.GroupId, limit)
+	allowedMap, allowedIDs, err := s.allowedGroupIDs(r.Context(), claims)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+		return
+	}
+	if params.GroupId != nil && allowedMap != nil {
+		if _, ok := allowedMap[*params.GroupId]; !ok {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к студентам этой группы", "")
+			return
+		}
+	}
+	if allowedMap != nil && len(allowedIDs) == 0 {
+		httpserver.WriteJSON(w, http.StatusOK, gen.StudentListResponse{Items: []gen.Student{}, Page: gen.PageInfo{HasMore: false}})
+		return
+	}
+
+	items, err := s.students.ListByScope(r.Context(), params.GroupId, allowedIDs, allowedMap != nil, limit)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студентов", "")
 		return
 	}
 	out := make([]gen.Student, 0, len(items))
 	for _, st := range items {
-		out = append(out, mapStudent(st))
+		out = append(out, mapStudentScoped(st, allowedMap))
 	}
 	httpserver.WriteJSON(w, http.StatusOK, gen.StudentListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
 }
 
 func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.CreateStudentParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite)
+	if !ok {
 		return
 	}
+	actorID := claimsUserID(claims)
 	var body gen.CreateStudentRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
+	}
+	allowedMap, _, err := s.allowedGroupIDs(r.Context(), claims)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+		return
+	}
+	if allowedMap != nil {
+		if _, ok := allowedMap[body.GroupId]; !ok {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к указанной группе", "")
+			return
+		}
 	}
 	isLeader := false
 	if body.IsGroupLeader != nil {
@@ -346,7 +403,8 @@ func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.Cre
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания студента", "")
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusCreated, mapStudent(st))
+	s.recordAudit(r, actorID, "created", "student", &st.ID, nil, map[string]string{"full_name": st.FullName})
+	httpserver.WriteJSON(w, http.StatusCreated, mapStudentScoped(st, allowedMap))
 }
 
 func (s *Server) GetStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -363,27 +421,23 @@ func (s *Server) GetStudent(w http.ResponseWriter, r *http.Request, id openapi_t
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студента", "")
 		return
 	}
+	allowedMap, _, err := s.allowedGroupIDs(r.Context(), claims)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+		return
+	}
+	if allowedMap != nil {
+		if _, ok := allowedMap[st.GroupID]; !ok {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к студенту другого факультета или группы", "")
+			return
+		}
+	}
 	// Просмотр карточки студента фиксируется в аудите (§4.1, §4.9).
 	if actorID, err := uuid.Parse(claims.Subject); err == nil {
 		entID := st.ID
-		_ = s.audit.Record(r.Context(), actorID, "student_viewed", "student", &entID, nil, nil) // сбой аудита не ломает чтение
+		s.recordAudit(r, actorID, "student_viewed", "student", &entID, nil, nil)
 	}
-	httpserver.WriteJSON(w, http.StatusOK, mapStudent(st))
-}
-
-func mapStudent(st students.Student) gen.Student {
-	return gen.Student{
-		Id:                st.ID,
-		FullName:          st.FullName,
-		StudentCardNumber: st.StudentCardNumber,
-		GroupId:           st.GroupID,
-		IsGroupLeader:     st.IsGroupLeader,
-		DormitoryId:       st.DormitoryID,
-		DormitoryRoom:     st.DormitoryRoom,
-		Phone:             st.Phone,
-		Status:            gen.StudentStatus(st.Status),
-		IsActive:          st.IsActive,
-	}
+	httpserver.WriteJSON(w, http.StatusOK, mapStudentScoped(st, allowedMap))
 }
 
 // --- Reasons & Calendar & Analytics ---
@@ -481,14 +535,51 @@ func (s *Server) GetAcademicCalendar(w http.ResponseWriter, r *http.Request, par
 }
 
 func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params gen.GetTodayAnalyticsParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
+	if !ok {
 		return
 	}
 	date := time.Now().UTC().Truncate(24 * time.Hour)
 	if params.Date != nil {
 		date = params.Date.Time
 	}
-	summary, err := s.analytics.Today(r.Context(), date, params.FacultyId)
+
+	facultyID := params.FacultyId
+	var groupIDs []uuid.UUID
+	scope := platformauth.ScopeForRole(claims.Role)
+	switch scope {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{Date: toOpenAPIDate(date), ByFaculty: []gen.FacultyAttendanceRow{}})
+			return
+		}
+		if facultyID != nil && *facultyID != *fid {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к сводке другого факультета", "")
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		_, ids, err := s.allowedGroupIDs(r.Context(), claims)
+		if err != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+			return
+		}
+		if len(ids) == 0 {
+			httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{Date: toOpenAPIDate(date), ByFaculty: []gen.FacultyAttendanceRow{}})
+			return
+		}
+		groupIDs = ids
+		fid := claimsFacultyID(claims)
+		if facultyID != nil && (fid == nil || *facultyID != *fid) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к сводке другого факультета", "")
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeAll:
+	}
+
+	summary, err := s.analytics.Today(r.Context(), date, facultyID, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка построения сводки", "")
 		return
@@ -552,14 +643,31 @@ func (s *Server) ListNotifications(w http.ResponseWriter, r *http.Request, param
 }
 
 func (s *Server) ListAuditLog(w http.ResponseWriter, r *http.Request, params gen.ListAuditLogParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermAuditRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAuditRead)
+	if !ok {
 		return
 	}
 	limit := 50
 	if params.Limit != nil {
 		limit = *params.Limit
 	}
-	items, err := s.audit.List(r.Context(), params.EntityType, limit)
+	var facultyID *uuid.UUID
+	scope := platformauth.ScopeForRole(claims.Role)
+	switch scope {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.AuditLogListResponse{Items: []gen.AuditLogEntry{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		httpserver.WriteJSON(w, http.StatusOK, gen.AuditLogListResponse{Items: []gen.AuditLogEntry{}, Page: gen.PageInfo{HasMore: false}})
+		return
+	case platformauth.ScopeAll:
+	}
+
+	items, err := s.audit.ListScoped(r.Context(), params.EntityType, facultyID, limit)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения аудита", "")
 		return

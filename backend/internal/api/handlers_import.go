@@ -26,7 +26,8 @@ type csvImportPayload struct {
 }
 
 func (s *Server) PreviewStudentImport(w http.ResponseWriter, r *http.Request) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite)
+	if !ok {
 		return
 	}
 	var payload csvImportPayload
@@ -39,7 +40,7 @@ func (s *Server) PreviewStudentImport(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_csv", err.Error(), "")
 		return
 	}
-	groupMap, err := s.groupNameMap(r)
+	groupMap, err := s.groupNameMap(r, claims)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
 		return
@@ -50,7 +51,7 @@ func (s *Server) PreviewStudentImport(w http.ResponseWriter, r *http.Request) {
 			res.Errors = append(res.Errors, imports.RowError{
 				Row:     st.RowNumber,
 				Field:   "group_name",
-				Message: "группа не найдена: " + st.GroupName,
+				Message: "группа не найдена или недоступна: " + st.GroupName,
 			})
 			continue
 		}
@@ -65,7 +66,7 @@ func (s *Server) ApplyStudentImport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
+	actorID := claimsUserID(claims)
 	var payload csvImportPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
@@ -76,7 +77,7 @@ func (s *Server) ApplyStudentImport(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_csv", err.Error(), "")
 		return
 	}
-	groupMap, err := s.groupNameMap(r)
+	groupMap, err := s.groupNameMap(r, claims)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
 		return
@@ -107,7 +108,7 @@ func (s *Server) ApplyStudentImport(w http.ResponseWriter, r *http.Request) {
 		}
 		created++
 	}
-	_ = s.audit.Record(r.Context(), actorID, "created", "student_import", nil, nil, map[string]int{"created": created, "skipped": skipped})
+	s.recordAudit(r, actorID, "created", "student_import", nil, nil, map[string]int{"created": created, "skipped": skipped})
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{
 		"created_count": created,
 		"skipped_count": skipped,
@@ -115,8 +116,23 @@ func (s *Server) ApplyStudentImport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) groupNameMap(r *http.Request) (map[string]uuid.UUID, error) {
-	groups, err := s.structure.ListStudyGroups(r.Context(), nil, 500)
+func (s *Server) groupNameMap(r *http.Request, claims platformauth.Claims) (map[string]uuid.UUID, error) {
+	scope := platformauth.ScopeForRole(claims.Role)
+	var facultyID, curatorID *uuid.UUID
+	switch scope {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			return map[string]uuid.UUID{}, nil
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		uid := claimsUserID(claims)
+		curatorID = &uid
+	case platformauth.ScopeAll:
+	}
+
+	groups, err := s.structure.ListStudyGroupsScoped(r.Context(), facultyID, curatorID, 100)
 	if err != nil {
 		return nil, err
 	}

@@ -68,6 +68,10 @@ func NewService(pool *pgxpool.Pool) *Service {
 }
 
 func (s *Service) List(ctx context.Context, groupID *uuid.UUID, limit int) ([]Student, error) {
+	return s.ListByScope(ctx, groupID, nil, false, limit)
+}
+
+func (s *Service) ListByScope(ctx context.Context, groupID *uuid.UUID, groupIDs []uuid.UUID, filterByGroupIDs bool, limit int) ([]Student, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -76,10 +80,11 @@ func (s *Service) List(ctx context.Context, groupID *uuid.UUID, limit int) ([]St
 		       dormitory_id, dormitory_room, phone, status, is_active
 		FROM students
 		WHERE ($1::uuid IS NULL OR group_id = $1)
+		  AND ($2::boolean = false OR group_id = ANY($3))
 		ORDER BY full_name
-		LIMIT $2
+		LIMIT $4
 	`
-	rows, err := s.pool.Query(ctx, q, groupID, limit)
+	rows, err := s.pool.Query(ctx, q, groupID, filterByGroupIDs, groupIDs, limit)
 	if err != nil {
 		return nil, fmt.Errorf("список студентов: %w", err)
 	}
@@ -230,30 +235,52 @@ func (s *Service) ListGroupHistory(ctx context.Context, studentID uuid.UUID) ([]
 }
 
 func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Student, error) {
-	current, err := s.Get(ctx, id)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Student{}, err
+		return Student{}, fmt.Errorf("начало транзакции обновления студента: %w", err)
 	}
-	if in.GroupID != nil && *in.GroupID != current.GroupID {
-		if _, err := s.TransferGroup(ctx, id, *in.GroupID); err != nil {
-			return Student{}, err
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var currentGroupID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT group_id FROM students WHERE id = $1 FOR UPDATE`, id).Scan(&currentGroupID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Student{}, ErrNotFound
+		}
+		return Student{}, fmt.Errorf("блокировка студента: %w", err)
+	}
+
+	if in.GroupID != nil && *in.GroupID != currentGroupID {
+		if _, err := tx.Exec(ctx, `
+			UPDATE student_group_history
+			SET to_date = CURRENT_DATE
+			WHERE student_id = $1 AND to_date IS NULL
+		`, id); err != nil {
+			return Student{}, fmt.Errorf("закрытие текущей записи истории групп: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO student_group_history (student_id, group_id, from_date)
+			VALUES ($1, $2, CURRENT_DATE)
+		`, id, *in.GroupID); err != nil {
+			return Student{}, fmt.Errorf("добавление новой записи истории групп: %w", err)
 		}
 	}
+
 	const q = `
 		UPDATE students
 		SET full_name = COALESCE($2, full_name),
 		    student_card_number = COALESCE($3, student_card_number),
-		    is_group_leader = COALESCE($4, is_group_leader),
-		    phone = COALESCE($5, phone),
-		    status = COALESCE($6, status),
+		    group_id = COALESCE($4, group_id),
+		    is_group_leader = COALESCE($5, is_group_leader),
+		    phone = COALESCE($6, phone),
+		    status = COALESCE($7, status),
 		    updated_at = now()
 		WHERE id = $1
 		RETURNING id, full_name, student_card_number, group_id, is_group_leader,
 		          dormitory_id, dormitory_room, phone, status, is_active
 	`
 	var st Student
-	err = s.pool.QueryRow(ctx, q,
-		id, in.FullName, in.StudentCardNumber, in.IsGroupLeader, in.Phone, in.Status,
+	err = tx.QueryRow(ctx, q,
+		id, in.FullName, in.StudentCardNumber, in.GroupID, in.IsGroupLeader, in.Phone, in.Status,
 	).Scan(
 		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
 		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
@@ -267,6 +294,9 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 	}
 	if err != nil {
 		return Student{}, fmt.Errorf("обновление студента: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Student{}, fmt.Errorf("фиксация обновления студента: %w", err)
 	}
 	return st, nil
 }
