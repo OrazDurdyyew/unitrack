@@ -206,7 +206,15 @@
       "commentRequiredLabel": "Teswir (hökmany)",
       "commentPlaceholder": "Jikme-jik düşündiriň",
       "documentProvidedLabel": "Kepilnama berildi",
-      "requestChange": "Üýtgetme haýyşy"
+      "requestChange": "Üýtgetme haýyşy",
+      "diffEmpty": "boş",
+      "diffLine": "{student} · {field}: {oldVal} → {newVal}",
+      "diffFields": {
+        "state": "ýagdaý",
+        "reason": "sebäp",
+        "comment": "teswir",
+        "document_provided": "kepilnama"
+      }
     },
     "changeRequests": {
       "title": "Üýtgetme haýyşlary",

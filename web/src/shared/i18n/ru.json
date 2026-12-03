@@ -206,7 +206,15 @@
       "commentRequiredLabel": "Комментарий (обязательно)",
       "commentPlaceholder": "Укажите подробности",
       "documentProvidedLabel": "Документ предоставлен",
-      "requestChange": "Запрос на изменение"
+      "requestChange": "Запрос на изменение",
+      "diffEmpty": "пусто",
+      "diffLine": "{student} · {field}: {oldVal} → {newVal}",
+      "diffFields": {
+        "state": "статус",
+        "reason": "причина",
+        "comment": "комментарий",
+        "document_provided": "справка"
+      }
     },
     "changeRequests": {
       "title": "Запросы на изменение",

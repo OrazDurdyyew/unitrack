@@ -12,16 +12,18 @@ import (
 )
 
 type Entry struct {
-	ID         uuid.UUID
-	ActorID    uuid.UUID
-	ActorName  string
-	DeviceInfo *string
-	Action     string
-	EntityType string
-	EntityID   *uuid.UUID
-	OldValue   any
-	NewValue   any
-	CreatedAt  time.Time
+	ID           uuid.UUID
+	ActorID      uuid.UUID
+	ActorName    string
+	DeviceInfo   *string
+	Action       string
+	EntityType   string
+	EntityID     *uuid.UUID
+	OldValue     any
+	NewValue     any
+	OldValueText *string
+	NewValueText *string
+	CreatedAt    time.Time
 }
 
 type Service struct {
@@ -73,7 +75,8 @@ func (s *Service) ListScoped(ctx context.Context, entityType *string, facultyID 
 		limit = 50
 	}
 	const q = `
-		SELECT a.id, a.actor_id, u.full_name, a.device_info, a.action, a.entity_type, a.entity_id, a.created_at
+		SELECT a.id, a.actor_id, u.full_name, a.device_info, a.action, a.entity_type, a.entity_id,
+		       a.old_value::text, a.new_value::text, a.created_at
 		FROM audit_log a
 		JOIN users u ON u.id = a.actor_id
 		WHERE ($1::text IS NULL OR a.entity_type = $1)
@@ -95,7 +98,7 @@ func (s *Service) ListScoped(ctx context.Context, entityType *string, facultyID 
 	var items []Entry
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.ActorID, &e.ActorName, &e.DeviceInfo, &e.Action, &e.EntityType, &e.EntityID, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.ActorID, &e.ActorName, &e.DeviceInfo, &e.Action, &e.EntityType, &e.EntityID, &e.OldValueText, &e.NewValueText, &e.CreatedAt); err != nil {
 			return nil, fmt.Errorf("чтение строки аудита: %w", err)
 		}
 		items = append(items, e)

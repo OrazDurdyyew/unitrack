@@ -152,6 +152,11 @@ func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.Crea
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения созданного отчёта", "")
 		return
 	}
+	s.recordAudit(r, authorID, "created", "report", &id, nil, map[string]any{
+		"report_type_id": body.ReportTypeId,
+		"group_id":       body.GroupId,
+		"report_date":    body.ReportDate.String(),
+	})
 	httpserver.WriteJSON(w, http.StatusCreated, mapReportDetail(detail))
 }
 
@@ -206,7 +211,7 @@ func (s *Server) UpdateReportItems(w http.ResponseWriter, r *http.Request, id op
 			DocumentProvided: doc,
 		})
 	}
-	err := s.reports.UpdateItems(r.Context(), id, actorID, claims.Role, patches)
+	diffs, err := s.reports.UpdateItems(r.Context(), id, actorID, claims.Role, patches)
 	if errors.Is(err, reports.ErrForbidden) {
 		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Редактирование запрещено", "")
 		return
@@ -218,6 +223,9 @@ func (s *Server) UpdateReportItems(w http.ResponseWriter, r *http.Request, id op
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления отчёта", "")
 		return
+	}
+	if len(diffs) > 0 {
+		s.recordAudit(r, actorID, "items_updated", "report", &id, nil, diffs)
 	}
 	detail, err := s.reports.GetDetail(r.Context(), id)
 	if err != nil {
@@ -564,12 +572,27 @@ func mapReportDetail(d reports.Detail) gen.ReportDetail {
 	}
 	hist := make([]gen.ReportHistoryEntry, 0, len(d.History))
 	for _, h := range d.History {
+		var diffPtr *[]gen.ReportHistoryDiffItem
+		if len(h.Diff) > 0 {
+			diffItems := make([]gen.ReportHistoryDiffItem, 0, len(h.Diff))
+			for _, di := range h.Diff {
+				diffItems = append(diffItems, gen.ReportHistoryDiffItem{
+					StudentId:   di.StudentID,
+					StudentName: di.StudentName,
+					Field:       di.Field,
+					OldValue:    di.OldValue,
+					NewValue:    di.NewValue,
+				})
+			}
+			diffPtr = &diffItems
+		}
 		hist = append(hist, gen.ReportHistoryEntry{
 			Id:        h.ID,
 			ActorId:   h.ActorID,
 			ActorName: h.ActorName,
 			Action:    h.Action,
 			Comment:   h.Comment,
+			Diff:      diffPtr,
 			CreatedAt: h.CreatedAt,
 		})
 	}

@@ -5,6 +5,7 @@ export type ReportStatus = components['schemas']['ReportStatus'];
 export type AttendanceState = components['schemas']['AttendanceState'];
 export type ReportSummary = components['schemas']['ReportSummary'];
 export type ReportItem = components['schemas']['ReportItem'];
+export type ReportHistoryDiffItem = components['schemas']['ReportHistoryDiffItem'];
 export type ReportHistoryEntry = components['schemas']['ReportHistoryEntry'];
 export type ReportDetail = components['schemas']['ReportDetail'];
 export type CreateReportRequest = components['schemas']['CreateReportRequest'];

@@ -9,6 +9,7 @@ import {
   useReturnReportMutation,
   useSubmitReportMutation,
   useUpdateReportItemsMutation,
+  type ReportHistoryDiffItem,
   type ReportItem,
   type UpdateReportItemPatch,
 } from '@/entities/report';
@@ -90,6 +91,30 @@ function onReturnSubmit(): void {
       },
     },
   );
+}
+
+function formatDiffValue(field: string, value: string | null | undefined): string {
+  if (!value) return t('pages.reportDetail.diffEmpty');
+  if (field === 'state') {
+    if (value === 'present') return t('pages.reportDetail.present');
+    if (value === 'absent') return t('pages.reportDetail.absent');
+    if (value === 'unmarked') return t('pages.reportDetail.unmarked');
+  }
+  if (field === 'document_provided') {
+    return value === 'true' ? t('common.yes') : t('common.no');
+  }
+  if (field === 'reason') return localizeReason(value);
+  return value;
+}
+
+function formatDiffLine(d: ReportHistoryDiffItem): string {
+  const fieldLabel = t(`pages.reportDetail.diffFields.${d.field}`, d.field);
+  return t('pages.reportDetail.diffLine', {
+    student: d.student_name,
+    field: fieldLabel,
+    oldVal: formatDiffValue(d.field, d.old_value),
+    newVal: formatDiffValue(d.field, d.new_value),
+  });
 }
 </script>
 
@@ -234,11 +259,22 @@ function onReturnSubmit(): void {
       <section class="report-detail__history">
         <h2 class="report-detail__history-title">{{ t('pages.reportDetail.historyTitle') }}</h2>
         <div v-for="h in detail.data.value.history" :key="h.id" class="report-detail__history-row">
-          <span class="report-detail__history-actor">{{ localizeUserName(h.actor_name) }}</span>
-          <span>
-            {{ localizeAction(h.action) }}
-            <em v-if="h.comment" class="report-detail__history-comment">({{ h.comment }})</em>
-          </span>
+          <div class="report-detail__history-main">
+            <span class="report-detail__history-actor">{{ localizeUserName(h.actor_name) }}</span>
+            <span>
+              {{ localizeAction(h.action) }}
+              <em v-if="h.comment" class="report-detail__history-comment">({{ h.comment }})</em>
+            </span>
+            <ul v-if="h.diff && h.diff.length > 0" class="report-detail__diff-list">
+              <li
+                v-for="(d, idx) in h.diff"
+                :key="`${h.id}-${String(idx)}`"
+                class="report-detail__diff-item"
+              >
+                {{ formatDiffLine(d) }}
+              </li>
+            </ul>
+          </div>
           <span class="report-detail__history-time">{{
             formatAshgabatDateTime(h.created_at)
           }}</span>
@@ -432,31 +468,25 @@ function onReturnSubmit(): void {
   color: var(--color-ink-500);
 }
 
+.report-detail__history-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.report-detail__diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-600);
+}
+
 .report-detail__history-time {
   color: var(--color-ink-400);
   font-variant-numeric: tabular-nums;
-}
-
-@media (width <= 600px) {
-  .report-detail__item {
-    flex-direction: column;
-    gap: var(--space-3);
-    align-items: stretch;
-  }
-
-  .report-detail__toggle {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .report-detail__seg {
-    min-height: 40px;
-  }
-
-  .report-detail__history-row {
-    flex-direction: column;
-    gap: var(--space-1);
-  }
 }
 
 @media (width <= 600px) {

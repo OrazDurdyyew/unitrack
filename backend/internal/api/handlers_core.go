@@ -678,9 +678,12 @@ func (s *Server) ListAuditLog(w http.ResponseWriter, r *http.Request, params gen
 			Id:         e.ID,
 			ActorId:    e.ActorID,
 			ActorName:  e.ActorName,
+			DeviceInfo: e.DeviceInfo,
 			Action:     e.Action,
 			EntityType: e.EntityType,
 			EntityId:   e.EntityID,
+			OldValue:   e.OldValueText,
+			NewValue:   e.NewValueText,
 			CreatedAt:  e.CreatedAt,
 		})
 	}

@@ -3,6 +3,7 @@ export type {
   BatchApproveResponse,
   CreateReportRequest,
   ReportDetail,
+  ReportHistoryDiffItem,
   ReportHistoryEntry,
   ReportItem,
   ReportStatus,

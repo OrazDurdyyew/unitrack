@@ -5,6 +5,7 @@ package reports
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -141,11 +142,21 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error)
 	return reportID, nil
 }
 
-// UpdateItems обновляет строки отчёта с проверкой ADR 0011 (черновик правит только автор).
-func (s *Service) UpdateItems(ctx context.Context, reportID, actorID uuid.UUID, actorRole platformauth.Role, patches []ItemPatch) error {
+// HistoryDiffItem описывает одно изменённое поле строки отчёта для истории и аудита (§4.3).
+type HistoryDiffItem struct {
+	StudentID   uuid.UUID `json:"student_id"`
+	StudentName string    `json:"student_name"`
+	Field       string    `json:"field"`
+	OldValue    *string   `json:"old_value,omitempty"`
+	NewValue    *string   `json:"new_value,omitempty"`
+}
+
+// UpdateItems обновляет строки отчёта с проверкой ADR 0011 (черновик правит только автор)
+// и сохраняет постатейный diff старых и новых значений в report_history (§4.3).
+func (s *Service) UpdateItems(ctx context.Context, reportID, actorID uuid.UUID, actorRole platformauth.Role, patches []ItemPatch) ([]HistoryDiffItem, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("начало транзакции правки отчёта: %w", err)
+		return nil, fmt.Errorf("начало транзакции правки отчёта: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -153,43 +164,152 @@ func (s *Service) UpdateItems(ctx context.Context, reportID, actorID uuid.UUID, 
 	var authorID uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT status, author_id FROM reports WHERE id = $1 FOR UPDATE`, reportID).Scan(&status, &authorID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			return nil, ErrNotFound
 		}
-		return fmt.Errorf("блокировка отчёта: %w", err)
+		return nil, fmt.Errorf("блокировка отчёта: %w", err)
 	}
 
 	if !canEditReport(status, authorID, actorID, actorRole) {
 		if status == StatusApproved {
-			return ErrInvalidTransition
+			return nil, ErrInvalidTransition
 		}
-		return ErrForbidden
+		return nil, ErrForbidden
 	}
 
+	var diffs []HistoryDiffItem
 	for _, p := range patches {
-		_, err := tx.Exec(ctx, `
+		var studentName, oldState string
+		var oldReasonID *uuid.UUID
+		var oldReasonName, oldComment *string
+		var oldDoc bool
+		err := tx.QueryRow(ctx, `
+			SELECT st.full_name, ri.state, ri.reason_id, ar.name, ri.comment, ri.document_provided
+			FROM report_items ri
+			JOIN students st ON st.id = ri.student_id
+			LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
+			WHERE ri.report_id = $1 AND ri.student_id = $2
+			FOR UPDATE OF ri
+		`, reportID, p.StudentID).Scan(&studentName, &oldState, &oldReasonID, &oldReasonName, &oldComment, &oldDoc)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("чтение текущей строки отчёта: %w", err)
+		}
+
+		var newReasonName *string
+		if p.ReasonID != nil {
+			var rName string
+			if err := tx.QueryRow(ctx, `SELECT name FROM absence_reasons WHERE id = $1`, *p.ReasonID).Scan(&rName); err == nil {
+				newReasonName = &rName
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return nil, fmt.Errorf("чтение причины отсутствия: %w", err)
+			}
+		}
+
+		if oldState != p.State {
+			diffs = append(diffs, HistoryDiffItem{
+				StudentID:   p.StudentID,
+				StudentName: studentName,
+				Field:       "state",
+				OldValue:    strPtr(oldState),
+				NewValue:    strPtr(p.State),
+			})
+		}
+		if !equalUUIDPtr(oldReasonID, p.ReasonID) {
+			diffs = append(diffs, HistoryDiffItem{
+				StudentID:   p.StudentID,
+				StudentName: studentName,
+				Field:       "reason",
+				OldValue:    oldReasonName,
+				NewValue:    newReasonName,
+			})
+		}
+		if !equalStrPtr(oldComment, p.Comment) {
+			diffs = append(diffs, HistoryDiffItem{
+				StudentID:   p.StudentID,
+				StudentName: studentName,
+				Field:       "comment",
+				OldValue:    oldComment,
+				NewValue:    p.Comment,
+			})
+		}
+		if oldDoc != p.DocumentProvided {
+			diffs = append(diffs, HistoryDiffItem{
+				StudentID:   p.StudentID,
+				StudentName: studentName,
+				Field:       "document_provided",
+				OldValue:    boolStrPtr(oldDoc),
+				NewValue:    boolStrPtr(p.DocumentProvided),
+			})
+		}
+
+		_, err = tx.Exec(ctx, `
 			UPDATE report_items
 			SET state = $3, reason_id = $4, comment = $5, document_provided = $6, updated_at = now()
 			WHERE report_id = $1 AND student_id = $2
 		`, reportID, p.StudentID, p.State, p.ReasonID, p.Comment, p.DocumentProvided)
 		if err != nil {
-			return fmt.Errorf("обновление строки отчёта: %w", err)
+			return nil, fmt.Errorf("обновление строки отчёта: %w", err)
 		}
 	}
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE reports SET updated_at = now() WHERE id = $1
 	`, reportID); err != nil {
-		return fmt.Errorf("обновление времени отчёта: %w", err)
+		return nil, fmt.Errorf("обновление времени отчёта: %w", err)
+	}
+
+	var diffJSON []byte
+	if len(diffs) > 0 {
+		diffJSON, err = json.Marshal(diffs)
+		if err != nil {
+			return nil, fmt.Errorf("сериализация diff отчёта: %w", err)
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO report_history (report_id, actor_id, action)
-		VALUES ($1, $2, 'items_updated')
-	`, reportID, actorID); err != nil {
-		return fmt.Errorf("запись истории правки отчёта: %w", err)
+		INSERT INTO report_history (report_id, actor_id, action, diff_json)
+		VALUES ($1, $2, 'items_updated', $3)
+	`, reportID, actorID, diffJSON); err != nil {
+		return nil, fmt.Errorf("запись истории правки отчёта: %w", err)
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return diffs, nil
+}
+
+func strPtr(s string) *string {
+	return &s
+}
+
+func boolStrPtr(b bool) *string {
+	if b {
+		return strPtr("true")
+	}
+	return strPtr("false")
+}
+
+func equalStrPtr(a, b *string) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func equalUUIDPtr(a, b *uuid.UUID) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 // Submit отправляет отчёт по цепочке: замдекан → at_dean, декан → at_rectorate, ректорат → approved (§4.3).

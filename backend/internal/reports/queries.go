@@ -2,6 +2,7 @@ package reports
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -97,6 +98,7 @@ type HistoryEntry struct {
 	ActorName string
 	Action    string
 	Comment   *string
+	Diff      []HistoryDiffItem
 	CreatedAt time.Time
 }
 
@@ -350,7 +352,7 @@ func (s *Service) GetDetail(ctx context.Context, reportID uuid.UUID) (Detail, er
 	}
 
 	const histQ = `
-		SELECT h.id, h.actor_id, u.full_name, h.action, h.comment, h.created_at
+		SELECT h.id, h.actor_id, u.full_name, h.action, h.comment, h.diff_json, h.created_at
 		FROM report_history h
 		JOIN users u ON u.id = h.actor_id
 		WHERE h.report_id = $1
@@ -363,8 +365,12 @@ func (s *Service) GetDetail(ctx context.Context, reportID uuid.UUID) (Detail, er
 	defer histRows.Close()
 	for histRows.Next() {
 		var h HistoryEntry
-		if err := histRows.Scan(&h.ID, &h.ActorID, &h.ActorName, &h.Action, &h.Comment, &h.CreatedAt); err != nil {
+		var diffRaw []byte
+		if err := histRows.Scan(&h.ID, &h.ActorID, &h.ActorName, &h.Action, &h.Comment, &diffRaw, &h.CreatedAt); err != nil {
 			return Detail{}, fmt.Errorf("чтение записи истории: %w", err)
+		}
+		if len(diffRaw) > 0 && diffRaw[0] == '[' {
+			_ = json.Unmarshal(diffRaw, &h.Diff) // несовместимый формат diff пропускается без падения чтения
 		}
 		d.History = append(d.History, h)
 	}
