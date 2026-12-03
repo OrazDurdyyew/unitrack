@@ -294,6 +294,9 @@ func (s *Service) ListByScope(ctx context.Context, status *string, facultyID *uu
 }
 
 func (s *Service) GetDetail(ctx context.Context, reportID uuid.UUID) (Detail, error) {
+	if err := s.SyncUnmarked(ctx, reportID); err != nil {
+		return Detail{}, err
+	}
 	const summaryQ = `
 		SELECT
 			r.id, r.report_type_id, rt.name, r.group_id, sg.name, r.faculty_id,

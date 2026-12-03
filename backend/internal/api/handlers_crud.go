@@ -277,9 +277,11 @@ func (s *Server) ListRiskStudents(w http.ResponseWriter, r *http.Request, params
 	case platformauth.ScopeAll:
 	}
 
-	minAbs := 3
+	minAbs := 5
 	if params.MinAbsences != nil && *params.MinAbsences > 0 {
 		minAbs = *params.MinAbsences
+	} else if inst, sErr := s.settings.GetInstitution(r.Context()); sErr == nil && inst.RiskAbsencesThreshold > 0 {
+		minAbs = inst.RiskAbsencesThreshold
 	}
 	rows, err := s.analytics.RiskStudents(r.Context(), params.DateFrom.Time, params.DateTo.Time, minAbs, facultyID, groupIDs...)
 	if err != nil {

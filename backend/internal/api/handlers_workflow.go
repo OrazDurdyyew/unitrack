@@ -135,15 +135,24 @@ func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.Crea
 		Title:        title,
 		AuthorID:     authorID,
 	})
-	if errors.Is(err, reports.ErrAlreadyExists) {
-		httpserver.WriteProblem(w, r, http.StatusConflict, "report_exists", "Отчёт уже существует", "")
-		return
-	}
-	if errors.Is(err, reports.ErrInvalidDate) {
-		httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_date", "Недопустимая дата отчёта", "")
-		return
-	}
 	if err != nil {
+		var dupErr *reports.AlreadyExistsError
+		if errors.As(err, &dupErr) {
+			httpserver.WriteProblem(w, r, http.StatusConflict, "report_exists", "Отчёт уже существует", dupErr.ExistingID.String())
+			return
+		}
+		if errors.Is(err, reports.ErrAlreadyExists) {
+			httpserver.WriteProblem(w, r, http.StatusConflict, "report_exists", "Отчёт уже существует", "")
+			return
+		}
+		if errors.Is(err, reports.ErrValidation) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+			return
+		}
+		if errors.Is(err, reports.ErrInvalidDate) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_date", "Недопустимая дата отчёта", "")
+			return
+		}
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания отчёта", "")
 		return
 	}

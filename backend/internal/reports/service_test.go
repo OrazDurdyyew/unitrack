@@ -168,3 +168,111 @@ func TestReports_ValidateReasonAndOtherComment(t *testing.T) {
 		t.Fatalf("expected present to clear absence metadata, got %+v", detail.Items[0])
 	}
 }
+
+func TestReports_SyncUnmarkedAuthorOnlyDuplicate409AndSettings(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := reports.NewService(pool)
+
+	var facID, groupID, viceID, otherViceID, deanID, rectorID, stu1, stu2, rtLineup, rtEvent uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('ECON', 'Economics') RETURNING id`).Scan(&facID); err != nil {
+		t.Fatalf("insert faculty: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'YK-101', 2026, 'morning') RETURNING id`, facID).Scan(&groupID); err != nil {
+		t.Fatalf("insert group: %v", err)
+	}
+	mustUser := func(username, role string, fid *uuid.UUID) uuid.UUID {
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ($1, $1, 'h', $2, $3) RETURNING id`, username, role, fid).Scan(&id); err != nil {
+			t.Fatalf("insert user %s: %v", username, err)
+		}
+		return id
+	}
+	viceID = mustUser("vdean_author", "vice_dean", &facID)
+	otherViceID = mustUser("vdean_other", "vice_dean", &facID)
+	deanID = mustUser("dean_1", "dean", &facID)
+	rectorID = mustUser("rector_1", "rector", nil)
+
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ('Студент 1', 'S-1', $1) RETURNING id`, groupID).Scan(&stu1); err != nil {
+		t.Fatalf("insert stu1: %v", err)
+	}
+	// Студент в академотпуске не попадает в снимок (ADR 0010).
+	if _, err := pool.Exec(ctx, `INSERT INTO students (full_name, student_card_number, group_id, status) VALUES ('Студент Академ', 'S-AC', $1, 'academic_leave')`, groupID); err != nil {
+		t.Fatalf("insert academic_leave student: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'morning_lineup'`).Scan(&rtLineup); err != nil {
+		t.Fatalf("select morning_lineup: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'event'`).Scan(&rtEvent); err != nil {
+		t.Fatalf("select event: %v", err)
+	}
+
+	ashTZ := time.FixedZone("Asia/Ashgabat", 5*3600)
+	nowAsh := time.Now().In(ashTZ)
+	todayAsh := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+
+	// Мероприятие без title -> ErrValidation.
+	if _, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtEvent, GroupID: groupID, ReportDate: todayAsh, AuthorID: viceID}); !errors.Is(err, reports.ErrValidation) {
+		t.Fatalf("event without title err = %v, want ErrValidation", err)
+	}
+
+	// Настройка max_backdate_days = 2 в institution_settings.
+	if _, err := pool.Exec(ctx, `UPDATE institution_settings SET max_backdate_days = 2 WHERE id = 1`); err != nil {
+		t.Fatalf("update max_backdate_days: %v", err)
+	}
+	if _, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtLineup, GroupID: groupID, ReportDate: todayAsh.AddDate(0, 0, -3), AuthorID: viceID}); !errors.Is(err, reports.ErrInvalidDate) {
+		t.Fatalf("3 days ago with max_backdate_days=2 err = %v, want ErrInvalidDate", err)
+	}
+
+	repID, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtLineup, GroupID: groupID, ReportDate: todayAsh, AuthorID: viceID})
+	if err != nil {
+		t.Fatalf("Create report: %v", err)
+	}
+
+	// Повторное создание -> AlreadyExistsError с ExistingID == repID (ADR 0011).
+	_, dupErr := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtLineup, GroupID: groupID, ReportDate: todayAsh, AuthorID: viceID})
+	var already *reports.AlreadyExistsError
+	if !errors.As(dupErr, &already) || already.ExistingID != repID {
+		t.Fatalf("expected AlreadyExistsError with %s, got %v", repID, dupErr)
+	}
+
+	// Чужой автор не может править черновик (ADR 0011).
+	if _, err := svc.UpdateItems(ctx, repID, otherViceID, platformauth.RoleViceDean, []reports.ItemPatch{
+		{StudentID: stu1, State: reports.StatePresent},
+	}); !errors.Is(err, reports.ErrForbidden) {
+		t.Fatalf("other vice_dean edit draft err = %v, want ErrForbidden", err)
+	}
+
+	// Новый студент добавлен в группу ПОСЛЕ создания черновика -> GetDetail дописывает его как unmarked (ADR 0010).
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ('Студент Новый', 'S-2', $1) RETURNING id`, groupID).Scan(&stu2); err != nil {
+		t.Fatalf("insert stu2: %v", err)
+	}
+	detail, err := svc.GetDetail(ctx, repID)
+	if err != nil {
+		t.Fatalf("GetDetail: %v", err)
+	}
+	if detail.Report.TotalCount != 2 || detail.Report.UnmarkedCount != 1 {
+		t.Fatalf("expected total=2 unmarked=1 after SyncUnmarked, got total=%d unmarked=%d", detail.Report.TotalCount, detail.Report.UnmarkedCount)
+	}
+
+	// Отправка при наличии unmarked блокируется (ErrHasUnmarked).
+	if _, err := svc.Submit(ctx, repID, viceID, platformauth.RoleViceDean); !errors.Is(err, reports.ErrHasUnmarked) {
+		t.Fatalf("submit with unmarked err = %v, want ErrHasUnmarked", err)
+	}
+
+	// После отметки нового студента отчёт проходит всю цепочку: draft -> at_dean -> at_rectorate -> approved.
+	if _, err := svc.UpdateItems(ctx, repID, viceID, platformauth.RoleViceDean, []reports.ItemPatch{
+		{StudentID: stu2, State: reports.StatePresent},
+	}); err != nil {
+		t.Fatalf("mark stu2 present: %v", err)
+	}
+	if st, err := svc.Submit(ctx, repID, viceID, platformauth.RoleViceDean); err != nil || st != reports.StatusAtDean {
+		t.Fatalf("submit = %q err=%v", st, err)
+	}
+	if st, err := svc.Approve(ctx, repID, deanID, platformauth.RoleDean); err != nil || st != reports.StatusAtRectorate {
+		t.Fatalf("dean approve = %q err=%v", st, err)
+	}
+	if st, err := svc.Approve(ctx, repID, rectorID, platformauth.RoleRector); err != nil || st != reports.StatusApproved {
+		t.Fatalf("rector approve = %q err=%v", st, err)
+	}
+}

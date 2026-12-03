@@ -534,12 +534,15 @@ func (s *Server) GetAcademicCalendar(w http.ResponseWriter, r *http.Request, par
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
+var ashgabatTZ = time.FixedZone("Asia/Ashgabat", 5*3600)
+
 func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params gen.GetTodayAnalyticsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
 	if !ok {
 		return
 	}
-	date := time.Now().UTC().Truncate(24 * time.Hour)
+	nowAsh := time.Now().In(ashgabatTZ)
+	date := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
 	if params.Date != nil {
 		date = params.Date.Time
 	}

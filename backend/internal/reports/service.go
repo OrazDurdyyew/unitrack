@@ -30,8 +30,10 @@ const (
 	StateAbsent   = "absent"
 	StateUnmarked = "unmarked"
 
-	maxBackdateDays = 7
+	defaultMaxBackdateDays = 7
 )
+
+var ashgabatTZ = time.FixedZone("Asia/Ashgabat", 5*3600)
 
 var (
 	ErrNotFound          = errors.New("отчёт не найден")
@@ -43,6 +45,17 @@ var (
 	ErrEmptyComment      = errors.New("комментарий обязателен")
 	ErrValidation        = errors.New("ошибка валидации строк отчёта")
 )
+
+// AlreadyExistsError возвращает идентификатор уже созданного отчёта (ADR 0011).
+type AlreadyExistsError struct {
+	ExistingID uuid.UUID
+}
+
+func (e *AlreadyExistsError) Error() string {
+	return fmt.Sprintf("%s (%s)", ErrAlreadyExists.Error(), e.ExistingID)
+}
+
+func (e *AlreadyExistsError) Unwrap() error { return ErrAlreadyExists }
 
 type CreateInput struct {
 	ID           *uuid.UUID
@@ -71,9 +84,11 @@ func NewService(pool *pgxpool.Pool) *Service {
 
 // Create создаёт черновик отчёта и фиксирует снимок активных студентов группы (ADR 0010).
 func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error) {
-	today := time.Now().UTC().Truncate(24 * time.Hour)
-	repDate := in.ReportDate.UTC().Truncate(24 * time.Hour)
-	if repDate.After(today) || repDate.Before(today.AddDate(0, 0, -maxBackdateDays)) {
+	nowAsh := time.Now().In(ashgabatTZ)
+	today := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+	repDate := time.Date(in.ReportDate.Year(), in.ReportDate.Month(), in.ReportDate.Day(), 0, 0, 0, 0, time.UTC)
+	backdateDays := s.maxBackdateDays(ctx)
+	if repDate.After(today) || repDate.Before(today.AddDate(0, 0, -backdateDays)) {
 		return uuid.Nil, ErrInvalidDate
 	}
 
@@ -83,12 +98,16 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var dormitoryOnly bool
-	if err := tx.QueryRow(ctx, `SELECT dormitory_only FROM report_types WHERE id = $1 AND is_active = true`, in.ReportTypeID).Scan(&dormitoryOnly); err != nil {
+	var dormitoryOnly, requiresTitle bool
+	if err := tx.QueryRow(ctx, `SELECT dormitory_only, requires_title FROM report_types WHERE id = $1 AND is_active = true`, in.ReportTypeID).Scan(&dormitoryOnly, &requiresTitle); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, ErrNotFound
 		}
 		return uuid.Nil, fmt.Errorf("проверка типа отчёта: %w", err)
+	}
+	trimmedTitle := strings.TrimSpace(in.Title)
+	if requiresTitle && trimmedTitle == "" {
+		return uuid.Nil, fmt.Errorf("%w: для данного типа отчёта обязательно название", ErrValidation)
 	}
 
 	var facultyID uuid.UUID
@@ -108,10 +127,19 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error)
 	_, err = tx.Exec(ctx, `
 		INSERT INTO reports (id, report_type_id, group_id, faculty_id, report_date, shift, title, author_id, status)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft')
-	`, reportID, in.ReportTypeID, in.GroupID, facultyID, repDate, shift, in.Title, in.AuthorID)
+	`, reportID, in.ReportTypeID, in.GroupID, facultyID, repDate, shift, trimmedTitle, in.AuthorID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			_ = tx.Rollback(ctx)
+			var existingID uuid.UUID
+			if qErr := s.pool.QueryRow(ctx, `
+				SELECT id FROM reports
+				WHERE group_id = $1 AND report_type_id = $2 AND report_date = $3 AND title = $4
+				LIMIT 1
+			`, in.GroupID, in.ReportTypeID, repDate, trimmedTitle).Scan(&existingID); qErr == nil {
+				return uuid.Nil, &AlreadyExistsError{ExistingID: existingID}
+			}
 			return uuid.Nil, ErrAlreadyExists
 		}
 		return uuid.Nil, fmt.Errorf("создание отчёта: %w", err)
@@ -374,6 +402,10 @@ func (s *Service) Submit(ctx context.Context, reportID, actorID uuid.UUID, actor
 		return "", ErrInvalidTransition
 	}
 
+	if err := syncUnmarkedWith(ctx, tx, reportID); err != nil {
+		return "", err
+	}
+
 	if err := ensureNoUnmarked(ctx, tx, reportID); err != nil {
 		return "", err
 	}
@@ -509,6 +541,48 @@ func (s *Service) BatchApprove(ctx context.Context, reportIDs []uuid.UUID, actor
 		}
 	}
 	return approved, skipped
+}
+
+func (s *Service) maxBackdateDays(ctx context.Context) int {
+	var days int
+	if err := s.pool.QueryRow(ctx, `SELECT max_backdate_days FROM institution_settings WHERE id = 1`).Scan(&days); err != nil || days < 0 {
+		return defaultMaxBackdateDays
+	}
+	return days
+}
+
+// SyncUnmarked дописывает в редактируемый отчёт (draft/returned) студентов группы,
+// появившихся после создания снимка, в состоянии unmarked (ADR 0010).
+func (s *Service) SyncUnmarked(ctx context.Context, reportID uuid.UUID) error {
+	return syncUnmarkedWith(ctx, s.pool, reportID)
+}
+
+type execQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func syncUnmarkedWith(ctx context.Context, db execQuerier, reportID uuid.UUID) error {
+	const q = `
+		INSERT INTO report_items (report_id, student_id, state)
+		SELECT r.id, st.id, 'unmarked'
+		FROM reports r
+		JOIN report_types rt ON rt.id = r.report_type_id
+		JOIN students st ON st.group_id = r.group_id
+		WHERE r.id = $1
+		  AND r.status IN ('draft', 'returned')
+		  AND st.status = 'studying'
+		  AND st.is_active = true
+		  AND (rt.dormitory_only = false OR st.dormitory_id IS NOT NULL)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM report_items ri WHERE ri.report_id = r.id AND ri.student_id = st.id
+		  )
+		ON CONFLICT (report_id, student_id) DO NOTHING
+	`
+	if _, err := db.Exec(ctx, q, reportID); err != nil {
+		return fmt.Errorf("синхронизация студентов unmarked: %w", err)
+	}
+	return nil
 }
 
 func ensureNoUnmarked(ctx context.Context, tx pgx.Tx, reportID uuid.UUID) error {

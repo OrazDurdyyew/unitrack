@@ -21,6 +21,20 @@ const createMut = useCreateReportMutation();
 const reportTypeId = ref('');
 const groupId = ref('');
 const reportDate = ref(todayAshgabatISO());
+const title = ref('');
+
+const selectedType = computed(() =>
+  (reportTypes.data.value ?? []).find((rt) => rt.id === reportTypeId.value),
+);
+const requiresTitle = computed(() => Boolean(selectedType.value?.requires_title));
+
+const existingReportId = computed(() => {
+  const msg = createMut.error.value instanceof Error ? createMut.error.value.message : '';
+  if (msg.startsWith('report_exists:')) {
+    return msg.slice('report_exists:'.length).trim();
+  }
+  return '';
+});
 
 const typeOptions = computed(() =>
   (reportTypes.data.value ?? []).map((rt) => ({
@@ -36,6 +50,7 @@ watch(
   () => [open.value, reportTypes.data.value, groups.data.value] as const,
   ([isOpen, types, grpList]) => {
     if (!isOpen) return;
+    createMut.reset();
     if (!reportTypeId.value && types?.[0]) reportTypeId.value = types[0].id;
     if (!groupId.value && grpList?.[0]) groupId.value = grpList[0].id;
   },
@@ -44,19 +59,29 @@ watch(
 
 function onSubmit(): void {
   if (!reportTypeId.value || !groupId.value || !reportDate.value) return;
+  if (requiresTitle.value && !title.value.trim()) return;
   createMut.mutate(
     {
       report_type_id: reportTypeId.value,
       group_id: groupId.value,
       report_date: reportDate.value,
+      title: requiresTitle.value ? title.value.trim() : null,
     },
     {
       onSuccess: (created) => {
+        title.value = '';
         open.value = false;
         void router.push(`/reports/${created.report.id}`);
       },
     },
   );
+}
+
+function openExisting(): void {
+  if (!existingReportId.value) return;
+  const id = existingReportId.value;
+  open.value = false;
+  void router.push(`/reports/${id}`);
 }
 </script>
 
@@ -70,13 +95,25 @@ function onSubmit(): void {
       />
       <UiSelect v-model="groupId" :label="t('pages.reports.groupLabel')" :options="groupOptions" />
       <UiTextField v-model="reportDate" :label="t('pages.reports.dateLabel')" />
-      <UiStatus v-if="createMut.isError.value" tone="danger" :label="t('common.loadError')" />
+      <UiTextField
+        v-if="requiresTitle"
+        v-model="title"
+        :label="t('pages.reports.titleLabel')"
+        :placeholder="t('pages.reports.titlePlaceholder')"
+      />
+      <div v-if="existingReportId" class="create-report-form__dup">
+        <UiStatus tone="wait" :label="t('pages.reports.duplicateError')" />
+        <UiButton size="sm" variant="ghost" @click="openExisting">
+          {{ t('pages.reports.openExisting') }}
+        </UiButton>
+      </div>
+      <UiStatus v-else-if="createMut.isError.value" tone="danger" :label="t('common.loadError')" />
     </form>
     <template #footer>
       <UiButton variant="ghost" @click="open = false">{{ t('common.cancel') }}</UiButton>
       <UiButton
         :loading="createMut.isPending.value"
-        :disabled="!reportTypeId || !groupId"
+        :disabled="!reportTypeId || !groupId || (requiresTitle && !title.trim())"
         @click="onSubmit"
       >
         {{ t('common.create') }}
@@ -90,5 +127,13 @@ function onSubmit(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.create-report-form__dup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
 }
 </style>

@@ -37,8 +37,13 @@ export async function getReport(id: string): Promise<ReportDetail> {
 }
 
 export async function createReport(body: CreateReportRequest): Promise<ReportDetail> {
-  const { data, response } = await api.POST('/reports', { body });
-  if (data === undefined) throw new Error(`report_create_failed:${String(response.status)}`);
+  const { data, error, response } = await api.POST('/reports', { body });
+  if (data === undefined) {
+    if (response.status === 409 && error.detail) {
+      throw new Error(`report_exists:${error.detail}`);
+    }
+    throw new Error(`report_create_failed:${String(response.status)}`);
+  }
   return data;
 }
 

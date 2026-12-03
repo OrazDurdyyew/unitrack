@@ -14,6 +14,7 @@ import {
   type ReportItem,
   type UpdateReportItemPatch,
 } from '@/entities/report';
+import { useSessionStore } from '@/entities/session';
 import { CreateChangeRequestDialog } from '@/features/create-change-request';
 import { MarkAbsenceDialog } from '@/features/mark-absence';
 import { useAccess } from '@/shared/lib/access';
@@ -23,6 +24,7 @@ import { UiButton, UiPageHeader, UiSpinner, UiStatus, UiTextField } from '@/shar
 
 const { t } = useI18n();
 const route = useRoute();
+const session = useSessionStore();
 const { can } = useAccess();
 const { localizeReason, localizeReportType, localizeUserName, localizeAction } = useLocalizer();
 
@@ -40,10 +42,21 @@ const absenceOpen = ref(false);
 const activeItem = ref<ReportItem | null>(null);
 const changeRequestOpen = ref(false);
 
+const isAuthor = computed(() => detail.data.value?.report.author_id === session.user?.id);
+const hasUnmarked = computed(() => (detail.data.value?.report.unmarked_count ?? 0) > 0);
+const sortedItems = computed(() => {
+  const items = detail.data.value?.items ?? [];
+  return [...items].sort((a, b) => {
+    if (a.state === 'unmarked' && b.state !== 'unmarked') return -1;
+    if (a.state !== 'unmarked' && b.state === 'unmarked') return 1;
+    return 0;
+  });
+});
+
 const canEditDirectly = computed(() => {
   const st = detail.data.value?.report.status;
   if (!st) return false;
-  if (st === 'draft' || st === 'returned') return can('reports:create');
+  if (st === 'draft' || st === 'returned') return can('reports:create') && isAuthor.value;
   if (st === 'at_dean') return can('reports:approve_dean');
   if (st === 'at_rectorate') return can('reports:approve_rectorate');
   return false;
@@ -150,9 +163,11 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
             v-if="
               (detail.data.value.report.status === 'draft' ||
                 detail.data.value.report.status === 'returned') &&
-              can('reports:submit')
+              can('reports:submit') &&
+              isAuthor
             "
             :loading="submitMut.isPending.value"
+            :disabled="hasUnmarked"
             @click="submitMut.mutate(reportId)"
           >
             {{ t('pages.reportDetail.submit') }}
@@ -164,6 +179,7 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
                 can('reports:approve_rectorate'))
             "
             :loading="approveMut.isPending.value"
+            :disabled="hasUnmarked"
             @click="approveMut.mutate(reportId)"
           >
             {{ t('pages.reportDetail.approve') }}
@@ -208,11 +224,32 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
         </UiButton>
       </section>
 
+      <section v-if="hasUnmarked" class="report-detail__unmarked-banner">
+        <UiStatus
+          tone="wait"
+          :label="
+            t('pages.reportDetail.unmarkedWarning', {
+              count: detail.data.value.report.unmarked_count,
+            })
+          "
+        />
+      </section>
+
       <section class="report-detail__list">
-        <div v-for="item in detail.data.value.items" :key="item.id" class="report-detail__item">
+        <div
+          v-for="item in sortedItems"
+          :key="item.id"
+          class="report-detail__item"
+          :class="{ 'report-detail__item--unmarked': item.state === 'unmarked' }"
+        >
           <div class="report-detail__student">
             <div class="report-detail__name-row">
               <strong class="report-detail__name">{{ item.student_name }}</strong>
+              <UiStatus
+                v-if="item.state === 'unmarked'"
+                tone="wait"
+                :label="t('pages.reportDetail.unmarked')"
+              />
               <span v-if="item.is_group_leader" class="report-detail__badge">
                 {{ t('pages.students.leaderBadge') }}
               </span>
@@ -514,6 +551,20 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
 
 .report-detail__requests {
   margin-top: var(--space-4);
+}
+
+.report-detail__unmarked-banner {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-md);
+}
+
+.report-detail__item--unmarked {
+  background: var(--color-bg-default);
 }
 
 .report-detail__history-time {
