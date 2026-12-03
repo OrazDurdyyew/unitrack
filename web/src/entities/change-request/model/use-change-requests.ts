@@ -10,10 +10,17 @@ import {
   type CreateChangeRequestInput,
 } from '../api/change-requests';
 
-export function useChangeRequestsQuery(status?: MaybeRefOrGetter<ChangeRequestStatus | undefined>) {
+export function useChangeRequestsQuery(
+  status?: MaybeRefOrGetter<ChangeRequestStatus | undefined>,
+  reportId?: MaybeRefOrGetter<string | undefined>,
+) {
   return useQuery({
-    queryKey: ['change-requests', () => toValue(status) ?? 'all'],
-    queryFn: () => listChangeRequests(toValue(status)),
+    queryKey: ['change-requests', () => toValue(status) ?? 'all', () => toValue(reportId) ?? 'all'],
+    queryFn: () =>
+      listChangeRequests({
+        status: toValue(status),
+        report_id: toValue(reportId),
+      }),
   });
 }
 

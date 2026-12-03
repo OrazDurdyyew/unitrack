@@ -365,7 +365,8 @@ func (s *Server) BatchApproveReports(w http.ResponseWriter, r *http.Request, _ g
 // --- Change Requests ---
 
 func (s *Server) ListChangeRequests(w http.ResponseWriter, r *http.Request, params gen.ListChangeRequestsParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead)
+	if !ok {
 		return
 	}
 	limit := 50
@@ -377,27 +378,40 @@ func (s *Server) ListChangeRequests(w http.ResponseWriter, r *http.Request, para
 		v := string(*params.Status)
 		st = &v
 	}
-	items, err := s.changeRequests.List(r.Context(), st, limit)
+
+	uid := claimsUserID(claims)
+	filter := changerequests.ListFilter{
+		Status:   st,
+		ReportID: params.ReportId,
+		Limit:    limit,
+	}
+	switch claims.Role {
+	case platformauth.RoleTeacher:
+		httpserver.WriteJSON(w, http.StatusOK, gen.ChangeRequestListResponse{Items: []gen.ChangeRequest{}, Page: gen.PageInfo{HasMore: false}})
+		return
+	case platformauth.RoleViceDean:
+		filter.AuthorID = &uid
+	case platformauth.RoleDean:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.ChangeRequestListResponse{Items: []gen.ChangeRequest{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		filter.FacultyID = fid
+	case platformauth.RoleAdmin, platformauth.RoleRector, platformauth.RoleProrector, platformauth.RoleRectorateStaff:
+	default:
+		httpserver.WriteJSON(w, http.StatusOK, gen.ChangeRequestListResponse{Items: []gen.ChangeRequest{}, Page: gen.PageInfo{HasMore: false}})
+		return
+	}
+
+	items, err := s.changeRequests.ListFiltered(r.Context(), filter)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения запросов на изменение", "")
 		return
 	}
 	out := make([]gen.ChangeRequest, 0, len(items))
 	for _, cr := range items {
-		out = append(out, gen.ChangeRequest{
-			Id:              cr.ID,
-			ReportId:        cr.ReportID,
-			AuthorId:        cr.AuthorID,
-			AuthorName:      cr.AuthorName,
-			TargetStage:     gen.ChangeRequestTargetStage(cr.TargetStage),
-			Status:          gen.ChangeRequestStatus(cr.Status),
-			Reason:          cr.Reason,
-			DecisionComment: cr.DecisionComment,
-			ResolvedByName:  cr.ResolvedByName,
-			ResolvedAt:      cr.ResolvedAt,
-			ChangesCount:    cr.ChangesCount,
-			CreatedAt:       cr.CreatedAt,
-		})
+		out = append(out, mapChangeRequest(cr))
 	}
 	httpserver.WriteJSON(w, http.StatusOK, gen.ChangeRequestListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
 }
@@ -407,7 +421,7 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 	if !ok {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
+	actorID := claimsUserID(claims)
 	var body gen.CreateChangeRequestInput
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
@@ -427,7 +441,7 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 			DocumentProvided: doc,
 		})
 	}
-	crID, err := s.changeRequests.Create(r.Context(), body.ReportId, actorID, body.Reason, patches)
+	res, err := s.changeRequests.Create(r.Context(), body.ReportId, actorID, body.Reason, patches)
 	if errors.Is(err, changerequests.ErrValidation) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
 		return
@@ -445,9 +459,18 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 		return
 	}
 	entityType := "change_request"
-	s.recordAudit(r, actorID, "created", entityType, &crID, nil, map[string]any{"report_id": body.ReportId, "reason": body.Reason})
-	_ = s.notifications.NotifyRoles(r.Context(), []string{"dean", "rector", "prorector", "rectorate_staff", "admin"}, nil, "change_request_created", "Новый запрос на изменение", body.Reason, &entityType, &crID)
-	httpserver.WriteJSON(w, http.StatusCreated, map[string]any{"id": crID, "status": "pending"})
+	s.recordAudit(r, actorID, "created", entityType, &res.ID, nil, map[string]any{"report_id": body.ReportId, "reason": body.Reason})
+	if res.TargetStage == "dean" {
+		_ = s.notifications.NotifyRoles(r.Context(), []string{"dean"}, &res.FacultyID, "change_request_created", "Новый запрос на изменение", body.Reason, &entityType, &res.ID)
+	} else {
+		_ = s.notifications.NotifyRoles(r.Context(), []string{"rector", "prorector", "rectorate_staff", "admin"}, nil, "change_request_created", "Новый запрос на изменение", body.Reason, &entityType, &res.ID)
+	}
+	sm, err := s.changeRequests.GetSummary(r.Context(), res.ID)
+	if err != nil {
+		httpserver.WriteJSON(w, http.StatusCreated, map[string]any{"id": res.ID, "status": "pending"})
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusCreated, mapChangeRequest(sm))
 }
 
 func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.ApproveChangeRequestParams) {
@@ -467,8 +490,9 @@ func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id
 	if !s.checkReportAccess(w, r, claims, reportID) {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
-	if err := s.changeRequests.Approve(r.Context(), id, actorID, claims.Role); err != nil {
+	actorID := claimsUserID(claims)
+	res, err := s.changeRequests.Approve(r.Context(), id, actorID, claims.Role)
+	if err != nil {
 		if errors.Is(err, changerequests.ErrValidation) {
 			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
 			return
@@ -482,7 +506,13 @@ func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id
 	}
 	entityType := "change_request"
 	s.recordAudit(r, actorID, "approved", entityType, &id, nil, nil)
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": "approved"})
+	_ = s.notifications.Create(r.Context(), res.AuthorID, "change_request_resolved", "Запрос на изменение утверждён", "Изменения применены к отчёту", &entityType, &id)
+	sm, err := s.changeRequests.GetSummary(r.Context(), id)
+	if err != nil {
+		httpserver.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": "approved"})
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, mapChangeRequest(sm))
 }
 
 func (s *Server) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.RejectChangeRequestParams) {
@@ -502,13 +532,14 @@ func (s *Server) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id 
 	if !s.checkReportAccess(w, r, claims, reportID) {
 		return
 	}
-	actorID, _ := uuid.Parse(claims.Subject)
+	actorID := claimsUserID(claims)
 	var body gen.RejectChangeRequestInput
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	if err := s.changeRequests.Reject(r.Context(), id, actorID, claims.Role, body.Comment); err != nil {
+	res, err := s.changeRequests.Reject(r.Context(), id, actorID, claims.Role, body.Comment)
+	if err != nil {
 		if errors.Is(err, changerequests.ErrForbidden) {
 			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Недостаточно прав", "")
 			return
@@ -518,7 +549,43 @@ func (s *Server) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id 
 	}
 	entityType := "change_request"
 	s.recordAudit(r, actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": "rejected"})
+	_ = s.notifications.Create(r.Context(), res.AuthorID, "change_request_resolved", "Запрос на изменение отклонён", body.Comment, &entityType, &id)
+	sm, err := s.changeRequests.GetSummary(r.Context(), id)
+	if err != nil {
+		httpserver.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": "rejected"})
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, mapChangeRequest(sm))
+}
+
+func mapChangeRequest(cr changerequests.Summary) gen.ChangeRequest {
+	changes := make([]gen.ChangeRequestItem, 0, len(cr.Changes))
+	for _, ch := range cr.Changes {
+		changes = append(changes, gen.ChangeRequestItem{
+			StudentId:        ch.StudentID,
+			StudentName:      ch.StudentName,
+			State:            gen.AttendanceState(ch.State),
+			ReasonId:         ch.ReasonID,
+			ReasonName:       ch.ReasonName,
+			Comment:          ch.Comment,
+			DocumentProvided: ch.DocumentProvided,
+		})
+	}
+	return gen.ChangeRequest{
+		Id:              cr.ID,
+		ReportId:        cr.ReportID,
+		AuthorId:        cr.AuthorID,
+		AuthorName:      cr.AuthorName,
+		TargetStage:     gen.ChangeRequestTargetStage(cr.TargetStage),
+		Status:          gen.ChangeRequestStatus(cr.Status),
+		Reason:          cr.Reason,
+		DecisionComment: cr.DecisionComment,
+		ResolvedByName:  cr.ResolvedByName,
+		ResolvedAt:      cr.ResolvedAt,
+		ChangesCount:    cr.ChangesCount,
+		Changes:         &changes,
+		CreatedAt:       cr.CreatedAt,
+	}
 }
 
 func (s *Server) MarkNotificationRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 
 import {
   useApproveChangeRequestMutation,
   useChangeRequestsQuery,
   useRejectChangeRequestMutation,
+  type ChangeRequestItem,
   type ChangeRequestStatus,
 } from '@/entities/change-request';
 import { useAccess } from '@/shared/lib/access';
@@ -22,7 +24,7 @@ import {
 
 const { t } = useI18n();
 const { can } = useAccess();
-const { localizeUserName } = useLocalizer();
+const { localizeReason, localizeUserName } = useLocalizer();
 
 const selectedStatus = ref<ChangeRequestStatus | undefined>(undefined);
 const statusFilters: readonly (ChangeRequestStatus | undefined)[] = [
@@ -70,6 +72,18 @@ function onRejectSubmit(): void {
       },
     },
   );
+}
+
+function formatChangeSummary(ch: ChangeRequestItem): string {
+  const parts = [ch.student_name || ch.student_id];
+  if (ch.state === 'present') {
+    parts.push(t('pages.reportDetail.present'));
+  } else {
+    parts.push(ch.reason_name ? localizeReason(ch.reason_name) : t('pages.reportDetail.absent'));
+  }
+  if (ch.comment) parts.push(ch.comment);
+  if (ch.document_provided) parts.push(t('pages.reportDetail.documentBadge'));
+  return parts.join(' · ');
 }
 </script>
 
@@ -138,7 +152,13 @@ function onRejectSubmit(): void {
         <tbody>
           <tr v-for="cr in requests.data.value" :key="cr.id" class="cr-page__row">
             <td class="cr-page__td cr-page__td--strong">
-              {{ localizeUserName(cr.author_name) }}
+              <div>{{ localizeUserName(cr.author_name) }}</div>
+              <RouterLink
+                class="cr-page__report-link"
+                :to="{ name: 'report-detail', params: { id: cr.report_id } }"
+              >
+                {{ t('pages.changeRequests.openReport') }}
+              </RouterLink>
             </td>
             <td class="cr-page__td">
               <div>{{ cr.reason }}</div>
@@ -146,7 +166,18 @@ function onRejectSubmit(): void {
                 {{ cr.decision_comment }}
               </div>
             </td>
-            <td class="cr-page__td cr-page__td--num">{{ cr.changes_count }}</td>
+            <td class="cr-page__td">
+              <ul v-if="cr.changes && cr.changes.length > 0" class="cr-page__changes">
+                <li
+                  v-for="(ch, idx) in cr.changes"
+                  :key="`${cr.id}-${String(idx)}`"
+                  class="cr-page__change-item"
+                >
+                  {{ formatChangeSummary(ch) }}
+                </li>
+              </ul>
+              <span v-else class="cr-page__td--num">{{ cr.changes_count }}</span>
+            </td>
             <td class="cr-page__td">
               <UiStatus
                 :tone="statusTone(cr.status)"
@@ -271,5 +302,23 @@ function onRejectSubmit(): void {
 
 .cr-page__td--num {
   font-variant-numeric: tabular-nums;
+}
+
+.cr-page__report-link {
+  display: inline-block;
+  margin-top: var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  color: var(--color-green-700);
+  text-decoration: none;
+}
+
+.cr-page__changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-xs);
 }
 </style>

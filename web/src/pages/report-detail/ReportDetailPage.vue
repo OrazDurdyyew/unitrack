@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
+import { useChangeRequestsQuery } from '@/entities/change-request';
 import {
   useApproveReportMutation,
   useReportDetailQuery,
@@ -27,6 +28,7 @@ const { localizeReason, localizeReportType, localizeUserName, localizeAction } =
 
 const reportId = computed(() => String(route.params.id ?? ''));
 const detail = useReportDetailQuery(reportId);
+const changeRequests = useChangeRequestsQuery(undefined, reportId);
 const updateItems = useUpdateReportItemsMutation(reportId);
 const submitMut = useSubmitReportMutation();
 const approveMut = useApproveReportMutation();
@@ -280,6 +282,32 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
           }}</span>
         </div>
       </section>
+
+      <section
+        v-if="changeRequests.data.value && changeRequests.data.value.length > 0"
+        class="report-detail__history report-detail__requests"
+      >
+        <h2 class="report-detail__history-title">{{ t('pages.reportDetail.requestsTitle') }}</h2>
+        <div
+          v-for="cr in changeRequests.data.value"
+          :key="cr.id"
+          class="report-detail__history-row"
+        >
+          <div class="report-detail__history-main">
+            <span class="report-detail__history-actor">{{ localizeUserName(cr.author_name) }}</span>
+            <span>
+              {{ cr.reason }}
+              <em v-if="cr.decision_comment" class="report-detail__history-comment"
+                >({{ cr.decision_comment }})</em
+              >
+            </span>
+          </div>
+          <UiStatus
+            :tone="cr.status === 'approved' ? 'ok' : cr.status === 'rejected' ? 'danger' : 'wait'"
+            :label="t(`common.changeRequestStatuses.${cr.status}`)"
+          />
+        </div>
+      </section>
     </template>
   </main>
 </template>
@@ -482,6 +510,10 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
   margin: var(--space-1) 0 0;
   font-size: var(--font-size-xs);
   color: var(--color-ink-600);
+}
+
+.report-detail__requests {
+  margin-top: var(--space-4);
 }
 
 .report-detail__history-time {

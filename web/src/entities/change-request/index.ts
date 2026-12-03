@@ -1,5 +1,6 @@
 export type {
   ChangeRequest,
+  ChangeRequestItem,
   ChangeRequestStatus,
   CreateChangeRequestInput,
 } from './api/change-requests';

@@ -155,9 +155,9 @@ func (s *Service) RunScheduledMaintenance(ctx context.Context) error {
 		updateSQL := `UPDATE change_requests SET reminded_3d_at = now() WHERE id = $1`
 		if p.IsSevenDays {
 			days = "7"
-			updateSQL = `UPDATE change_requests SET reminded_7d_at = now() WHERE id = $1`
+			updateSQL = `UPDATE change_requests SET reminded_7d_at = now(), reminded_3d_at = COALESCE(reminded_3d_at, now()) WHERE id = $1`
 		}
-		_ = s.NotifyRoles(
+		if err := s.NotifyRoles(
 			ctx,
 			roles,
 			fid,
@@ -166,8 +166,12 @@ func (s *Service) RunScheduledMaintenance(ctx context.Context) error {
 			fmt.Sprintf("Запрос ожидает рассмотрения более %s дней", days),
 			&entityType,
 			&p.ID,
-		)
-		_, _ = s.pool.Exec(ctx, updateSQL, p.ID)
+		); err != nil {
+			return fmt.Errorf("отправка напоминания по запросу: %w", err)
+		}
+		if _, err := s.pool.Exec(ctx, updateSQL, p.ID); err != nil {
+			return fmt.Errorf("обновление отметки напоминания: %w", err)
+		}
 	}
 
 	_, _ = s.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE created_at < now() - interval '7 days'`)
