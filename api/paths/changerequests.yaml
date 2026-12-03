@@ -159,6 +159,33 @@ ChangeRequestStatus:
   enum: [pending, approved, rejected]
   description: Статус запроса на изменение.
 
+ChangeRequestItem:
+  type: object
+  required: [student_id, student_name, state, document_provided]
+  properties:
+    student_id:
+      type: string
+      format: uuid
+    student_name:
+      type: string
+    state:
+      $ref: ./reports.yaml#/AttendanceState
+    reason_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    reason_name:
+      type:
+        - string
+        - "null"
+    comment:
+      type:
+        - string
+        - "null"
+    document_provided:
+      type: boolean
+
 ChangeRequest:
   type: object
   required:
@@ -205,6 +232,10 @@ ChangeRequest:
       format: date-time
     changes_count:
       type: integer
+    changes:
+      type: array
+      items:
+        $ref: "#/ChangeRequestItem"
     created_at:
       type: string
       format: date-time

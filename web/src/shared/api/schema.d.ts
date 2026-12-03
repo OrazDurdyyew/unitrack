@@ -1488,6 +1488,7 @@ export interface components {
             /** Format: date-time */
             resolved_at?: string | null;
             changes_count: number;
+            changes?: components["schemas"]["ChangeRequestItem"][];
             /** Format: date-time */
             created_at: string;
         };
@@ -1580,6 +1581,17 @@ export interface components {
             field: string;
             old_value?: string | null;
             new_value?: string | null;
+        };
+        ChangeRequestItem: {
+            /** Format: uuid */
+            student_id: string;
+            student_name: string;
+            state: components["schemas"]["AttendanceState"];
+            /** Format: uuid */
+            reason_id?: string | null;
+            reason_name?: string | null;
+            comment?: string | null;
+            document_provided: boolean;
         };
     };
     responses: never;

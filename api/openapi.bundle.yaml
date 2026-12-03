@@ -3400,6 +3400,10 @@ components:
           format: date-time
         changes_count:
           type: integer
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChangeRequestItem'
         created_at:
           type: string
           format: date-time
@@ -3648,3 +3652,33 @@ components:
           type:
             - string
             - 'null'
+    ChangeRequestItem:
+      type: object
+      required:
+        - student_id
+        - student_name
+        - state
+        - document_provided
+      properties:
+        student_id:
+          type: string
+          format: uuid
+        student_name:
+          type: string
+        state:
+          $ref: '#/components/schemas/AttendanceState'
+        reason_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        reason_name:
+          type:
+            - string
+            - 'null'
+        comment:
+          type:
+            - string
+            - 'null'
+        document_provided:
+          type: boolean
