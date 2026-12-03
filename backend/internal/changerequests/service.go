@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,7 @@ var (
 	ErrForbidden       = errors.New("недостаточно прав для решения запроса на этой стадии")
 	ErrAlreadyResolved = errors.New("запрос уже решён")
 	ErrEmptyComment    = errors.New("комментарий при отклонении обязателен")
+	ErrValidation      = errors.New("ошибка валидации запроса на изменение")
 )
 
 type ItemPatch struct {
@@ -53,6 +55,14 @@ func (s *Service) GetReportID(ctx context.Context, reqID uuid.UUID) (uuid.UUID, 
 
 // Create создаёт запрос на изменение; стадия утверждающего определяется стадией отчёта (§4.5).
 func (s *Service) Create(ctx context.Context, reportID, authorID uuid.UUID, reason string, patches []ItemPatch) (uuid.UUID, error) {
+	if len(strings.TrimSpace(reason)) < 3 {
+		return uuid.Nil, fmt.Errorf("%w: обоснование должно быть не короче 3 символов", ErrValidation)
+	}
+	normalized, err := validatePatches(ctx, s.pool, patches)
+	if err != nil {
+		return uuid.Nil, err
+	}
+
 	var reportStatus string
 	if err := s.pool.QueryRow(ctx, `SELECT status FROM reports WHERE id = $1`, reportID).Scan(&reportStatus); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -71,7 +81,7 @@ func (s *Service) Create(ctx context.Context, reportID, authorID uuid.UUID, reas
 		targetStage = "rectorate"
 	}
 
-	rawJSON, err := json.Marshal(patches)
+	rawJSON, err := json.Marshal(normalized)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("сериализация правок запроса: %w", err)
 	}
@@ -122,8 +132,12 @@ func (s *Service) Approve(ctx context.Context, reqID, actorID uuid.UUID, actorRo
 	if err := json.Unmarshal(rawJSON, &patches); err != nil {
 		return fmt.Errorf("разбор правок запроса: %w", err)
 	}
+	normalized, err := validatePatches(ctx, tx, patches)
+	if err != nil {
+		return err
+	}
 
-	for _, p := range patches {
+	for _, p := range normalized {
 		if _, err := tx.Exec(ctx, `
 			UPDATE report_items
 			SET state = $3, reason_id = $4, comment = $5, document_provided = $6, updated_at = now()
@@ -185,6 +199,44 @@ func (s *Service) Reject(ctx context.Context, reqID, actorID uuid.UUID, actorRol
 	}
 
 	return tx.Commit(ctx)
+}
+
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func validatePatches(ctx context.Context, q rowQuerier, patches []ItemPatch) ([]ItemPatch, error) {
+	if len(patches) == 0 {
+		return nil, fmt.Errorf("%w: список правок пуст", ErrValidation)
+	}
+	out := make([]ItemPatch, 0, len(patches))
+	for _, p := range patches {
+		switch p.State {
+		case "present":
+			p.ReasonID = nil
+			p.Comment = nil
+			p.DocumentProvided = false
+		case "absent":
+			if p.ReasonID == nil {
+				return nil, fmt.Errorf("%w: для отсутствующего студента требуется причина", ErrValidation)
+			}
+			var isActive, requiresComment bool
+			err := q.QueryRow(ctx, `SELECT is_active, requires_comment FROM absence_reasons WHERE id = $1`, *p.ReasonID).Scan(&isActive, &requiresComment)
+			if errors.Is(err, pgx.ErrNoRows) || !isActive {
+				return nil, fmt.Errorf("%w: причина отсутствия не найдена или отключена", ErrValidation)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("проверка причины отсутствия: %w", err)
+			}
+			if requiresComment && (p.Comment == nil || strings.TrimSpace(*p.Comment) == "") {
+				return nil, fmt.Errorf("%w: для выбранной причины обязателен комментарий", ErrValidation)
+			}
+		default:
+			return nil, fmt.Errorf("%w: недопустимое состояние строки %q", ErrValidation, p.State)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func canResolveStage(targetStage string, role platformauth.Role) bool {

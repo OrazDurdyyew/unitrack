@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +41,7 @@ var (
 	ErrHasUnmarked       = errors.New("в отчёте остались студенты в состоянии unmarked")
 	ErrInvalidDate       = errors.New("недопустимая дата отчёта")
 	ErrEmptyComment      = errors.New("комментарий обязателен")
+	ErrValidation        = errors.New("ошибка валидации строк отчёта")
 )
 
 type CreateInput struct {
@@ -176,8 +178,13 @@ func (s *Service) UpdateItems(ctx context.Context, reportID, actorID uuid.UUID, 
 		return nil, ErrForbidden
 	}
 
+	normalized, err := validateItemPatches(ctx, tx, patches)
+	if err != nil {
+		return nil, err
+	}
+
 	var diffs []HistoryDiffItem
-	for _, p := range patches {
+	for _, p := range normalized {
 		var studentName, oldState string
 		var oldReasonID *uuid.UUID
 		var oldReasonName, oldComment *string
@@ -279,6 +286,40 @@ func (s *Service) UpdateItems(ctx context.Context, reportID, actorID uuid.UUID, 
 		return nil, err
 	}
 	return diffs, nil
+}
+
+func validateItemPatches(ctx context.Context, tx pgx.Tx, patches []ItemPatch) ([]ItemPatch, error) {
+	if len(patches) == 0 {
+		return nil, fmt.Errorf("%w: список строк пуст", ErrValidation)
+	}
+	out := make([]ItemPatch, 0, len(patches))
+	for _, p := range patches {
+		switch p.State {
+		case StatePresent:
+			p.ReasonID = nil
+			p.Comment = nil
+			p.DocumentProvided = false
+		case StateAbsent:
+			if p.ReasonID == nil {
+				return nil, fmt.Errorf("%w: для отсутствующего студента требуется причина", ErrValidation)
+			}
+			var isActive, requiresComment bool
+			err := tx.QueryRow(ctx, `SELECT is_active, requires_comment FROM absence_reasons WHERE id = $1`, *p.ReasonID).Scan(&isActive, &requiresComment)
+			if errors.Is(err, pgx.ErrNoRows) || !isActive {
+				return nil, fmt.Errorf("%w: причина отсутствия не найдена или отключена", ErrValidation)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("проверка причины отсутствия: %w", err)
+			}
+			if requiresComment && (p.Comment == nil || strings.TrimSpace(*p.Comment) == "") {
+				return nil, fmt.Errorf("%w: для выбранной причины обязателен комментарий", ErrValidation)
+			}
+		default:
+			return nil, fmt.Errorf("%w: недопустимое состояние строки %q", ErrValidation, p.State)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func strPtr(s string) *string {

@@ -212,6 +212,10 @@ func (s *Server) UpdateReportItems(w http.ResponseWriter, r *http.Request, id op
 		})
 	}
 	diffs, err := s.reports.UpdateItems(r.Context(), id, actorID, claims.Role, patches)
+	if errors.Is(err, reports.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+		return
+	}
 	if errors.Is(err, reports.ErrForbidden) {
 		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Редактирование запрещено", "")
 		return
@@ -424,6 +428,10 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 		})
 	}
 	crID, err := s.changeRequests.Create(r.Context(), body.ReportId, actorID, body.Reason, patches)
+	if errors.Is(err, changerequests.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+		return
+	}
 	if errors.Is(err, changerequests.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Отчёт не найден", "")
 		return
@@ -461,6 +469,10 @@ func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
 	if err := s.changeRequests.Approve(r.Context(), id, actorID, claims.Role); err != nil {
+		if errors.Is(err, changerequests.ErrValidation) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации", err.Error())
+			return
+		}
 		if errors.Is(err, changerequests.ErrForbidden) {
 			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Недостаточно прав", "")
 			return
