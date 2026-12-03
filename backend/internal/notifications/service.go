@@ -152,10 +152,10 @@ func (s *Service) RunScheduledMaintenance(ctx context.Context) error {
 			fid = &p.FacultyID
 		}
 		days := "3"
-		col := "reminded_3d_at"
+		updateSQL := `UPDATE change_requests SET reminded_3d_at = now() WHERE id = $1`
 		if p.IsSevenDays {
 			days = "7"
-			col = "reminded_7d_at"
+			updateSQL = `UPDATE change_requests SET reminded_7d_at = now() WHERE id = $1`
 		}
 		_ = s.NotifyRoles(
 			ctx,
@@ -167,7 +167,7 @@ func (s *Service) RunScheduledMaintenance(ctx context.Context) error {
 			&entityType,
 			&p.ID,
 		)
-		_, _ = s.pool.Exec(ctx, fmt.Sprintf(`UPDATE change_requests SET %s = now() WHERE id = $1`, col), p.ID)
+		_, _ = s.pool.Exec(ctx, updateSQL, p.ID)
 	}
 
 	_, _ = s.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE created_at < now() - interval '7 days'`)

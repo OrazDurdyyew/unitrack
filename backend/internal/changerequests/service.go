@@ -15,11 +15,11 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("запрос на изменение не найден")
-	ErrReportEditable    = errors.New("отчёт в черновике или возвращён — редактируйте напрямую")
-	ErrForbidden         = errors.New("недостаточно прав для решения запроса на этой стадии")
-	ErrAlreadyResolved   = errors.New("запрос уже решён")
-	ErrEmptyComment      = errors.New("комментарий при отклонении обязателен")
+	ErrNotFound        = errors.New("запрос на изменение не найден")
+	ErrReportEditable  = errors.New("отчёт в черновике или возвращён — редактируйте напрямую")
+	ErrForbidden       = errors.New("недостаточно прав для решения запроса на этой стадии")
+	ErrAlreadyResolved = errors.New("запрос уже решён")
+	ErrEmptyComment    = errors.New("комментарий при отклонении обязателен")
 )
 
 type ItemPatch struct {

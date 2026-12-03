@@ -38,11 +38,11 @@ type StudentRow struct {
 
 // PreviewResult — результат шага проверки (до записи в базу).
 type PreviewResult struct {
-	Kind       Kind       `json:"kind"`
-	TotalRows  int        `json:"total_rows"`
-	ValidRows  int        `json:"valid_rows"`
-	Errors     []RowError `json:"errors"`
-	Students   []StudentRow `json:"-"`
+	Kind      Kind         `json:"kind"`
+	TotalRows int          `json:"total_rows"`
+	ValidRows int          `json:"valid_rows"`
+	Errors    []RowError   `json:"errors"`
+	Students  []StudentRow `json:"-"`
 }
 
 // Source — единый интерфейс источника импорта (CSV/Excel, ручной ввод, будущий Moodle).
