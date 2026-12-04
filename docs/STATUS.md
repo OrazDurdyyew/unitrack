@@ -1,49 +1,44 @@
 # Состояние работ
 
-Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-02.
+Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-04.
 
 ## Сделано
 
 - Проектный документ утверждён заказчиком 2026-11-06: `docs/superpowers/specs/2026-11-06-unitrack-design.md`.
 - **Этап 0 — каркас (2026-11-06)**, план `docs/superpowers/plans/2026-11-06-stage-0-scaffold.md`, 14 задач:
-  - репозиторий, `README`, `CLAUDE.md` (корневой и для `backend/`, `web/`, `infra/`), `.claude/settings.json`;
-  - ТЗ в Markdown с картой пробелов (`docs/spec/requirements.md`), 12 ADR (`docs/decisions/`);
-  - дизайн-токены `design/tokens.json` → `web/src/shared/ui/tokens.css`, принципы стиля «тихий премиум»;
-  - контракт `api/openapi.yaml` (health, ready, Problem) + бандл для генерации;
-  - Go: конфигурация из окружения, пул pgx, миграции goose, тестовая PostgreSQL (`TESTDB_URL` или testcontainers), chi-роутер с request id / recover / лог, ошибки RFC 9457, health/ready, graceful shutdown, флаг `-healthcheck`, Dockerfile distroless;
-  - веб: Vite 8 + TS 6 strict, FSD с линтером границ (`boundaries/dependencies`), stylelint на токены и БЭМ, Reka UI, 10 компонентов `shared/ui` с тестами, `entities/system`, главная страница со статусом сервера, TS-клиент из контракта;
-  - инфраструктура: docker compose (postgres 17, api, nginx со статикой и `/apk/`), `infra/.env.example`, README для администратора;
-  - lefthook (pre-commit: gofumpt, golangci-lint, prettier, eslint, stylelint, синхронность токенов и контракта; commit-msg: conventional commits; pre-push: тесты), CI: `backend.yml`, `web.yml`, `contract.yml`.
+  - репозиторий, `README`, `CLAUDE.md` (корневой и для `backend/`, `web/`, `infra/`), `.claude/settings.json`, хуки `lefthook`, CI-воркфлоу `backend.yml`, `web.yml`, `contract.yml`;
+  - ТЗ в Markdown (`docs/spec/requirements.md`), дизайн-токены `design/tokens.json` → `web/src/shared/ui/tokens.css`, контракт OpenAPI, базовый сервер Go, Vue 3 + Vite FSD SPA и `infra/docker-compose.yml`.
+- **Единая роль `admin` и универсальная настройка вуза (2026-12-02)**, ADR 0014 (`c85fdc0`), ADR 0015 (`c6b6c18`), `fix: go.mod` (`e855431`).
 
-## В работе
+## В работе — исправление замечаний ревизии этапов 1–6
 
-- **Универсальная настройка вуза и единая роль `admin` (2026-12-02, написано, веб и контракт проверены, Go-тесты ожидают окружение с Go/PostgreSQL):**
-  - ADR 0014 (`docs/decisions/0014-peer-admin-role-without-super-admin.md`, заменяет ADR 0013) и миграция `00011_single_admin_role.sql`: убрана роль `super_admin`, оставлена единая роль `admin` с взаимным управлением (`admins:manage`), защитой от отключения последнего активного администратора (`ErrLastActiveAdmin`), bootstrap создаёт `admin`, разрешена самостоятельная смена пароля.
-  - ADR 0015 (`docs/decisions/0015-configurable-university-platform.md`) и миграция `00012_institution_and_dynamic_config.sql`:
-    - `institution_settings` (название, краткое название, язык `tk`/`ru`, часовой пояс, глубина правки задним числом, порог риска, внеплановые проверки);
-    - `custom_field_definitions` + `custom_fields` (JSONB) для студентов и учебных групп;
-    - расширенные `report_types` (`faculty_id` для правил по факультетам, `weekdays`, `sort_order`, `allow_multiple_per_day`) и снятие жёсткого ограничения двух смен;
-    - `role_permissions_override` + runtime-матрица прав ролей;
-    - передача дел при замене сотрудника (`POST /api/v1/users/{id}/handover`);
-    - закрыты 8 ранее возвращавших 501 обработчиков (`UpdateFaculty`, `UpdateDormitory`, `GetStudyGroup`, `UpdateAcademicYear`, `UpsertAcademicCalendarDay`, `DeleteAcademicCalendarDay`, `ListStudentGroupHistory`, `CreateReportType`);
-    - `backend/go.mod` очищен от `// indirect` на прямых зависимостях, исправлен exhaustive `switch` в `reports/service.go`.
-  - Веб-панель: новая сущность `entities/settings`, диалог замены сотрудника `features/handover-user`, 4 новые вкладки в `SettingsPage` (`Университет`, `Проверки и расписание`, `Доп. поля`, `Права ролей`), переводы `ru.json` / `tk.json`. `pnpm lint`, `pnpm test` (27/27), `pnpm build` и `redocly lint` зелёные.
-- **Коммит c4214d3 (2026-11-29) с кодом этапов 1–6 — принят в `main`, но не проверен и не соответствует ТЗ в ключевых местах.** Ревизия двумя независимыми проверяющими 2026-12-01: `docs/reviews/2026-12-01-review-stages-1-6.md`. Кратко:
-  - CI `backend` красный: `go.mod` не tidy, 6 замечаний линтера (в том числе необработанные роли в `reports/service.go`). Хуки pre-commit при коммите не работали.
-  - Нет области доступа «свой факультет / свои группы» ни в одном обработчике; телефон студента виден всем с правом чтения; история правок без поля/старого/нового; «Другое» без комментария принимается сервером; утверждающий запроса фиксируется при подаче; видимость запросов не ограничена; состав запроса не виден утверждающему; `unmarked` не дописывается и не показывается; нет лимита входа 10/мин и смены собственного пароля; импорт/экспорт — CSV вместо Excel, импорт мимо контракта; роли `super_admin`/`admin` (ADR 0013) не согласованы с заказчиком.
-  - Ноль тестов на бизнес-логику (reports, changerequests, auth, users, students, structure, analytics, notifications); 8 операций контракта отдают 501; 8 компонентов веба длиннее 200 строк; SQL строками вместо sqlc.
-  - Реально закрыто по документам: этапы 1 и 2 целиком, этап 3 частично, от этапов 4–6 — фрагменты.
-- Решение заказчика 2026-12-01: сначала разобраться с процессом (почему обойдены хуки и тесты), затем работать строго по плану этапами с ревизией каждого.
+- **Статус верификации (честно по `CLAUDE.md`):** исправления критических замечаний ревизии `docs/reviews/2026-12-01-review-stages-1-6.md` выполнены по плану `docs/superpowers/plans/2026-12-03-stage-1-6-remediation.md`. Локальные проверки (`gofmt -l .`, `go mod tidy -diff`, `go vet ./...`, `go test -count=1 ./...`, `node --test design/*.test.mjs`, `redocly lint`, `git diff --exit-code` сгенерированных файлов, `web:lint`, `web:test` 28/28, `web:build`) и ревизия `docs/reviews/2026-12-03-remediation-review.md` зелёные; **ожидает подтверждения GitHub Actions CI (`golangci-lint`, `go test -race`) после `git push`**.
+- **Коммиты плана исправлений на `main`:**
+  - `76e9228` `fix: привести go.sum, форматирование и замечания линтера в порядок для CI` (установлены `lefthook`-хуки).
+  - `b78a66a` `docs: добавить план исправления замечаний ревизии этапов 1–6`.
+  - `8a4a62b` `feat: добавить проверку области доступа, защиту телефона студентов и область аудита` (тесты: `api/scope_test.go`, `structure/service_test.go`, `students/service_test.go`).
+  - `b14dabb` `api: добавить поля diff в историю отчёта и значения в журнал аудита`.
+  - `c745f4b` `feat: сохранять и отображать diff правок отчёта и писать правки в аудит` (`reports/service_test.go`, `ReportDetailPage.vue`).
+  - `623a07d` `fix: добавить серверную валидацию причин отсутствия и комментария для «Другое»` (`reports/service_test.go`, `changerequests/service_test.go`).
+  - `7ad75d1` `api: добавить состав правок в схему ChangeRequest`.
+  - `4f7b16f` `feat: исправить стадию, видимость, состав и уведомления запросов на изменение` (`changerequests/service_test.go`, `notifications/service_test.go`).
+  - `dd2b954` `feat: реализовать дописывание unmarked, 409 с id отчёта и учёт настроек вуза` (`reports/service_test.go`, `analytics/service_test.go`, `Asia/Ashgabat`, `ReportDetailPage.vue`, `CreateReportDialog.vue`).
+  - `ada9d93` `feat: добавить лимит входа, смену пароля, защиту Idempotency-Key и тесты auth/users` (`auth/service_test.go`, `users/service_test.go`, `api/security_test.go`, `idempotency/middleware_test.go`, `guard.test.ts`).
+  - `fdfaba7` `feat: реализовать курсорную пагинацию и серверные фильтры списков` (`students/service_test.go`, `reports/service_test.go`, `api/pagination_test.go`, `StudentsPage.vue`, `ReportsPage.vue`, `AuditLogPanel.vue`).
+  - ADR 0016 (`docs/decisions/0016-stdlib-hs256-jwt-and-bootstrap-env.md`) и независимая ревизия (`docs/reviews/2026-12-03-remediation-review.md`).
 
-## Следующее
+## Следующее (по отдельным планам этапов)
 
-1. **Починить CI `backend`** отдельным коммитом `fix:`: `go mod tidy`, 6 замечаний линтера. Пока CI красный, никакой новой функциональности.
-2. **План исправления критических расхождений с ТЗ** (`docs/superpowers/plans/<дата>-stage-1-6-remediation.md`) по разделу «Противоречия» ревизии: область доступа и телефон; `diff_json` и аудит правок; серверная валидация строк; стадия и видимость запросов, состав запроса в контракте; дописывание и показ `unmarked`; лимит входа и смена пароля; закрыть 501-операции; пересмотреть ADR 0013 с заказчиком. Каждый пункт — с тестом на настоящей PostgreSQL.
-3. Только после этого — недостающее из этапов 4–6 (главный экран, вечерняя проверка, кураторы, сводки, Excel-импорт/экспорт, календарь) по отдельным планам.
-4. Отложенные мелкие замечания ревизии этапа 0 — по пути (список в ревизии этапа 0 в истории STATUS, коммит 3c549f1).
-5. Открытые вопросы к заказчику — проектный документ §14.
+1. Отправить ветку `main` в GitHub (`git push`) по согласованию с пользователем и подтвердить прохождение CI (`golangci-lint`, `go test -race`).
+2. Отдельным планом довести функциональность этапов 4–6 (черновые наработки сохранены локально на ветке `wip/features-backup`, коммит `a18de00`):
+   - главный экран (`HomePage.vue`), вечерняя проверка общежития и поля общежития у студента;
+   - UI учебного календаря, просрочки по `due_time`, перевод на новый учебный год (rollover);
+   - расширенная аналитика §4.7 (динамика, топ причин, карточка студента, сводка «Другое»);
+   - импорт и экспорт в `.xlsx` строго через OpenAPI-контракт (три шаблона).
+3. Технический долг: `sqlc` (ADR 0003), тест-файлы для `audit`, `calendar`, `reasons`, `settings`, Playwright E2E, декомпозиция Vue-компонентов >200 строк.
+4. Открытые вопросы к заказчику — проектный документ §14.
 
 ## Особенности локальной среды (не правила проекта)
 
-- Docker Hub из этой сети отдаёт образы медленно; локальные тесты бэкенда идут через `TESTDB_URL` на установленной PostgreSQL 16 (`backend/.env`), путь через testcontainers проверен.
-- GitHub доступен только через локальный прокси `127.0.0.1:8899`; для репозитория задано `http.https://github.com.proxy`.
+- Локальные тесты Go выполняются в контейнере `golang:1.26-alpine` в сети `unitrack-net` с `TESTDB_URL=postgres://unitrack:unitrack_local_dev_2026@unitrack-postgres:5432/unitrack?sslmode=disable`.
+- Контейнеры `unitrack-api` (бинарник `backend/bin/api-linux`) и `unitrack-web` (`web/dist`, порт `8090:80`) поднимаются локально поверх Docker Desktop.
