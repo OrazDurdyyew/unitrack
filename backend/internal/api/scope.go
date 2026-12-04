@@ -39,9 +39,10 @@ func canAccessFaculty(claims platformauth.Claims, facultyID uuid.UUID) bool {
 	case platformauth.ScopeFaculty:
 		fid := claimsFacultyID(claims)
 		return fid != nil && *fid == facultyID
-	default:
+	case platformauth.ScopeOwnGroups:
 		return false
 	}
+	return false
 }
 
 // allowedGroupIDs возвращает множество и список идентификаторов групп в области видимости пользователя.
@@ -161,9 +162,9 @@ func requestDeviceInfo(r *http.Request) *string {
 	return &ua
 }
 
-func (s *Server) recordAudit(r *http.Request, actorID uuid.UUID, action, entityType string, entityID *uuid.UUID, oldVal, newVal any) {
+func (s *Server) recordAudit(r *http.Request, actorID uuid.UUID, action, entityType string, entityID *uuid.UUID, newVal any) {
 	// Ошибка записи аудита не прерывает основную операцию, но device_info сохраняется единообразно.
-	_ = s.audit.RecordWithDevice(r.Context(), actorID, requestDeviceInfo(r), action, entityType, entityID, oldVal, newVal)
+	_ = s.audit.RecordWithDevice(r.Context(), actorID, requestDeviceInfo(r), action, entityType, entityID, nil, newVal)
 }
 
 func normalizePageLimit(limit *int) int {

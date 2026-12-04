@@ -72,7 +72,10 @@ func VerifyPassword(password, encodedHash string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("декодирование хеша: %w", err)
 	}
+	if len(expected) != int(argonKeyLen) {
+		return false, ErrInvalidHashFormat
+	}
 
-	actual := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, uint32(len(expected)))
+	actual := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, argonKeyLen)
 	return subtle.ConstantTimeCompare(actual, expected) == 1, nil
 }

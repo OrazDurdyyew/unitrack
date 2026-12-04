@@ -210,7 +210,7 @@ func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id o
 		return
 	}
 	if actorID := claimsUserID(claims); actorID != uuid.Nil {
-		s.recordAudit(r, actorID, "password_changed", "user", &id, nil, map[string]bool{"self": isSelf})
+		s.recordAudit(r, actorID, "password_changed", "user", &id, map[string]bool{"self": isSelf})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -445,7 +445,7 @@ func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.Cre
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания студента", "")
 		return
 	}
-	s.recordAudit(r, actorID, "created", "student", &st.ID, nil, map[string]string{"full_name": st.FullName})
+	s.recordAudit(r, actorID, "created", "student", &st.ID, map[string]string{"full_name": st.FullName})
 	httpserver.WriteJSON(w, http.StatusCreated, mapStudentScoped(st, allowedMap))
 }
 
@@ -477,7 +477,7 @@ func (s *Server) GetStudent(w http.ResponseWriter, r *http.Request, id openapi_t
 	// Просмотр карточки студента фиксируется в аудите (§4.1, §4.9).
 	if actorID, err := uuid.Parse(claims.Subject); err == nil {
 		entID := st.ID
-		s.recordAudit(r, actorID, "student_viewed", "student", &entID, nil, nil)
+		s.recordAudit(r, actorID, "student_viewed", "student", &entID, nil)
 	}
 	httpserver.WriteJSON(w, http.StatusOK, mapStudentScoped(st, allowedMap))
 }

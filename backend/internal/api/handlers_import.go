@@ -108,7 +108,7 @@ func (s *Server) ApplyStudentImport(w http.ResponseWriter, r *http.Request) {
 		}
 		created++
 	}
-	s.recordAudit(r, actorID, "created", "student_import", nil, nil, map[string]int{"created": created, "skipped": skipped})
+	s.recordAudit(r, actorID, "created", "student_import", nil, map[string]int{"created": created, "skipped": skipped})
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{
 		"created_count": created,
 		"skipped_count": skipped,

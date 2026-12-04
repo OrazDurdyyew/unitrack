@@ -32,7 +32,7 @@ func TestStructure_FacultiesGroupsCuratorClearAndHistory(t *testing.T) {
 		t.Fatalf("CreateAcademicYear: %v", err)
 	}
 
-	var curatorID = fac.ID
+	curatorID := fac.ID
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO users (username, full_name, password_hash, role, faculty_id)
 		VALUES ('teacher1', 'Преподаватель 1', 'hash', 'teacher', $1)

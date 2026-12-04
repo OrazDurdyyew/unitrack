@@ -194,7 +194,7 @@ func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.Crea
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения созданного отчёта", "")
 		return
 	}
-	s.recordAudit(r, authorID, "created", "report", &id, nil, map[string]any{
+	s.recordAudit(r, authorID, "created", "report", &id, map[string]any{
 		"report_type_id": body.ReportTypeId,
 		"group_id":       body.GroupId,
 		"report_date":    body.ReportDate.String(),
@@ -271,7 +271,7 @@ func (s *Server) UpdateReportItems(w http.ResponseWriter, r *http.Request, id op
 		return
 	}
 	if len(diffs) > 0 {
-		s.recordAudit(r, actorID, "items_updated", "report", &id, nil, diffs)
+		s.recordAudit(r, actorID, "items_updated", "report", &id, diffs)
 	}
 	detail, err := s.reports.GetDetail(r.Context(), id)
 	if err != nil {
@@ -301,10 +301,11 @@ func (s *Server) SubmitReport(w http.ResponseWriter, r *http.Request, id openapi
 	}
 	detail, _ := s.reports.GetDetail(r.Context(), id)
 	entityType := "report"
-	s.recordAudit(r, actorID, "submitted", entityType, &id, nil, map[string]string{"status": nextStatus})
-	if nextStatus == reports.StatusAtDean {
+	s.recordAudit(r, actorID, "submitted", entityType, &id, map[string]string{"status": nextStatus})
+	switch nextStatus {
+	case reports.StatusAtDean:
 		_ = s.notifications.NotifyRoles(r.Context(), []string{"dean"}, &detail.Report.FacultyID, "report_submitted", "Новый отчёт на утверждение", detail.Report.GroupName+" — "+detail.Report.ReportTypeName, &entityType, &id)
-	} else if nextStatus == reports.StatusAtRectorate {
+	case reports.StatusAtRectorate:
 		_ = s.notifications.NotifyRoles(r.Context(), []string{"rector", "prorector", "rectorate_staff", "admin"}, nil, "report_submitted", "Отчёт поступил в ректорат", detail.Report.GroupName+" — "+detail.Report.ReportTypeName, &entityType, &id)
 	}
 	httpserver.WriteJSON(w, http.StatusOK, mapReportDetail(detail))
@@ -334,10 +335,11 @@ func (s *Server) ApproveReport(w http.ResponseWriter, r *http.Request, id openap
 	}
 	detail, _ := s.reports.GetDetail(r.Context(), id)
 	entityType := "report"
-	s.recordAudit(r, actorID, "approved", entityType, &id, nil, map[string]string{"status": nextStatus})
-	if nextStatus == reports.StatusAtRectorate {
+	s.recordAudit(r, actorID, "approved", entityType, &id, map[string]string{"status": nextStatus})
+	switch nextStatus {
+	case reports.StatusAtRectorate:
 		_ = s.notifications.NotifyRoles(r.Context(), []string{"rector", "prorector", "rectorate_staff", "admin"}, nil, "report_approved_dean", "Отчёт утверждён деканатом", detail.Report.GroupName+" — "+detail.Report.ReportTypeName, &entityType, &id)
-	} else if nextStatus == reports.StatusApproved {
+	case reports.StatusApproved:
 		_ = s.notifications.Create(r.Context(), detail.Report.AuthorID, "report_approved", "Отчёт утверждён", detail.Report.GroupName+" — "+detail.Report.ReportTypeName, &entityType, &id)
 	}
 	httpserver.WriteJSON(w, http.StatusOK, mapReportDetail(detail))
@@ -371,7 +373,7 @@ func (s *Server) ReturnReport(w http.ResponseWriter, r *http.Request, id openapi
 	}
 	detail, _ := s.reports.GetDetail(r.Context(), id)
 	entityType := "report"
-	s.recordAudit(r, actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
+	s.recordAudit(r, actorID, "returned", entityType, &id, map[string]string{"comment": body.Comment})
 	_ = s.notifications.Create(r.Context(), detail.Report.AuthorID, "report_returned", "Отчёт возвращён на доработку", detail.Report.GroupName+": "+body.Comment, &entityType, &id)
 	httpserver.WriteJSON(w, http.StatusOK, mapReportDetail(detail))
 }
@@ -501,7 +503,7 @@ func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ g
 		return
 	}
 	entityType := "change_request"
-	s.recordAudit(r, actorID, "created", entityType, &res.ID, nil, map[string]any{"report_id": body.ReportId, "reason": body.Reason})
+	s.recordAudit(r, actorID, "created", entityType, &res.ID, map[string]any{"report_id": body.ReportId, "reason": body.Reason})
 	if res.TargetStage == "dean" {
 		_ = s.notifications.NotifyRoles(r.Context(), []string{"dean"}, &res.FacultyID, "change_request_created", "Новый запрос на изменение", body.Reason, &entityType, &res.ID)
 	} else {
@@ -547,7 +549,7 @@ func (s *Server) ApproveChangeRequest(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	entityType := "change_request"
-	s.recordAudit(r, actorID, "approved", entityType, &id, nil, nil)
+	s.recordAudit(r, actorID, "approved", entityType, &id, nil)
 	_ = s.notifications.Create(r.Context(), res.AuthorID, "change_request_resolved", "Запрос на изменение утверждён", "Изменения применены к отчёту", &entityType, &id)
 	sm, err := s.changeRequests.GetSummary(r.Context(), id)
 	if err != nil {
@@ -590,7 +592,7 @@ func (s *Server) RejectChangeRequest(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	entityType := "change_request"
-	s.recordAudit(r, actorID, "returned", entityType, &id, nil, map[string]string{"comment": body.Comment})
+	s.recordAudit(r, actorID, "returned", entityType, &id, map[string]string{"comment": body.Comment})
 	_ = s.notifications.Create(r.Context(), res.AuthorID, "change_request_resolved", "Запрос на изменение отклонён", body.Comment, &entityType, &id)
 	sm, err := s.changeRequests.GetSummary(r.Context(), id)
 	if err != nil {

@@ -69,7 +69,7 @@ func (s *Server) CreateStudyGroup(w http.ResponseWriter, r *http.Request, _ gen.
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания группы", "")
 		return
 	}
-	s.recordAudit(r, actorID, "created", "study_group", &g.ID, nil, map[string]string{"name": g.Name})
+	s.recordAudit(r, actorID, "created", "study_group", &g.ID, map[string]string{"name": g.Name})
 	httpserver.WriteJSON(w, http.StatusCreated, mapStudyGroup(g))
 }
 
@@ -144,7 +144,7 @@ func (s *Server) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id ope
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления группы", "")
 		return
 	}
-	s.recordAudit(r, actorID, "updated", "study_group", &g.ID, nil, map[string]string{"name": g.Name, "status": g.Status})
+	s.recordAudit(r, actorID, "updated", "study_group", &g.ID, map[string]string{"name": g.Name, "status": g.Status})
 	httpserver.WriteJSON(w, http.StatusOK, mapStudyGroup(g))
 }
 
@@ -211,7 +211,7 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления студента", "")
 		return
 	}
-	s.recordAudit(r, actorID, "updated", "student", &st.ID, nil, map[string]string{"full_name": st.FullName, "status": st.Status})
+	s.recordAudit(r, actorID, "updated", "student", &st.ID, map[string]string{"full_name": st.FullName, "status": st.Status})
 	httpserver.WriteJSON(w, http.StatusOK, mapStudentScoped(st, allowedMap))
 }
 
@@ -583,7 +583,7 @@ func (s *Server) DeleteAcademicCalendarDay(w http.ResponseWriter, r *http.Reques
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления дня календаря", "")
 		return
 	}
-	_ = s.audit.Record(r.Context(), actorID, "deleted", "academic_calendar", nil, nil, map[string]string{"date": date.Time.Format("2006-01-02")})
+	s.recordAudit(r, actorID, "deleted", "academic_calendar", nil, map[string]string{"date": date.Format("2006-01-02")})
 	w.WriteHeader(http.StatusNoContent)
 }
 
