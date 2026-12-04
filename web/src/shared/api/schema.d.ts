@@ -1063,6 +1063,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/templates/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["ImportKind"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Скачать шаблон импорта (.xlsx)
+         * @description Возвращает готовый шаблон Excel (.xlsx) с примером строки для студентов, групп или пользователей.
+         */
+        get: operations["downloadImportTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{kind}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["ImportKind"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Предпросмотр и валидация импорта
+         * @description Разбирает загруженный .xlsx или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+         */
+        post: operations["previewImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{kind}/apply": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                kind: components["schemas"]["ImportKind"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Применить импорт данных
+         * @description Создаёт корректные записи студентов, групп или пользователей из проверенного файла .xlsx или CSV.
+         */
+        post: operations["applyImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1773,6 +1845,31 @@ export interface components {
         AuditLogListResponse: {
             items: components["schemas"]["AuditLogEntry"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description Вид импортируемых записей.
+         * @enum {string}
+         */
+        ImportKind: "students" | "groups" | "users";
+        ImportPayload: {
+            csv?: string;
+            xlsx_base64?: string;
+        };
+        ImportRowError: {
+            row: number;
+            field: string;
+            message: string;
+        };
+        ImportPreviewResponse: {
+            kind: components["schemas"]["ImportKind"];
+            total_rows: number;
+            valid_rows: number;
+            errors: components["schemas"]["ImportRowError"][];
+        };
+        ImportApplyResponse: {
+            created_count: number;
+            skipped_count: number;
+            errors: components["schemas"]["ImportRowError"][];
         };
         RolloverAcademicYearRequest: {
             /** Format: uuid */
@@ -4703,6 +4800,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditLogListResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadImportTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["ImportKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл шаблона Excel (.xlsx). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Неизвестный шаблон импорта. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["ImportKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+                "application/json": components["schemas"]["ImportPayload"];
+            };
+        };
+        responses: {
+            /** @description Результат проверки файла. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewResponse"];
+                };
+            };
+            /** @description Некорректный файл или таблица. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyImport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                kind: components["schemas"]["ImportKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+                "application/json": components["schemas"]["ImportPayload"];
+            };
+        };
+        responses: {
+            /** @description Итоги импорта. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportApplyResponse"];
+                };
+            };
+            /** @description Некорректный файл или таблица. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Не авторизован. */

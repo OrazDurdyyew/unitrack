@@ -38,6 +38,8 @@ tags:
     description: Внутренние уведомления о событиях цепочки утверждения и напоминания.
   - name: analytics
     description: Оперативные и аналитические сводки, студенты риска и журнал аудита.
+  - name: imports
+    description: Шаблоны и двухэтапный импорт студентов, учебных групп и пользователей (.xlsx / CSV).
 paths:
   /health:
     get:
@@ -2429,6 +2431,146 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /imports/templates/{kind}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ImportKind'
+    get:
+      operationId: downloadImportTemplate
+      tags:
+        - imports
+      summary: Скачать шаблон импорта (.xlsx)
+      description: Возвращает готовый шаблон Excel (.xlsx) с примером строки для студентов, групп или пользователей.
+      responses:
+        '200':
+          description: Файл шаблона Excel (.xlsx).
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Неизвестный шаблон импорта.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /imports/{kind}/preview:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ImportKind'
+    post:
+      operationId: previewImport
+      tags:
+        - imports
+      summary: Предпросмотр и валидация импорта
+      description: Разбирает загруженный .xlsx или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportPayload'
+      responses:
+        '200':
+          description: Результат проверки файла.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportPreviewResponse'
+        '400':
+          description: Некорректный файл или таблица.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /imports/{kind}/apply:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ImportKind'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+    post:
+      operationId: applyImport
+      tags:
+        - imports
+      summary: Применить импорт данных
+      description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла .xlsx или CSV.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportPayload'
+      responses:
+        '200':
+          description: Итоги импорта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportApplyResponse'
+        '400':
+          description: Некорректный файл или таблица.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
@@ -4129,6 +4271,66 @@ components:
             $ref: '#/components/schemas/AuditLogEntry'
         page:
           $ref: '#/components/schemas/PageInfo'
+    ImportKind:
+      type: string
+      enum:
+        - students
+        - groups
+        - users
+      description: Вид импортируемых записей.
+    ImportPayload:
+      type: object
+      properties:
+        csv:
+          type: string
+        xlsx_base64:
+          type: string
+    ImportRowError:
+      type: object
+      required:
+        - row
+        - field
+        - message
+      properties:
+        row:
+          type: integer
+        field:
+          type: string
+        message:
+          type: string
+    ImportPreviewResponse:
+      type: object
+      required:
+        - kind
+        - total_rows
+        - valid_rows
+        - errors
+      properties:
+        kind:
+          $ref: '#/components/schemas/ImportKind'
+        total_rows:
+          type: integer
+        valid_rows:
+          type: integer
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRowError'
+    ImportApplyResponse:
+      type: object
+      required:
+        - created_count
+        - skipped_count
+        - errors
+      properties:
+        created_count:
+          type: integer
+        skipped_count:
+          type: integer
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRowError'
     RolloverAcademicYearRequest:
       type: object
       required:

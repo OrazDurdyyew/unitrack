@@ -38,6 +38,8 @@ tags:
     description: Внутренние уведомления о событиях цепочки утверждения и напоминания.
   - name: analytics
     description: Оперативные и аналитические сводки, студенты риска и журнал аудита.
+  - name: imports
+    description: Шаблоны и двухэтапный импорт студентов, учебных групп и пользователей (.xlsx / CSV).
 
 paths:
   /health:
@@ -136,6 +138,12 @@ paths:
     $ref: ./paths/analytics.yaml#/analyticsExportXlsx
   /audit:
     $ref: ./paths/analytics.yaml#/auditLog
+  /imports/templates/{kind}:
+    $ref: ./paths/imports.yaml#/importTemplate
+  /imports/{kind}/preview:
+    $ref: ./paths/imports.yaml#/importPreview
+  /imports/{kind}/apply:
+    $ref: ./paths/imports.yaml#/importApply
 
 components:
   securitySchemes:
@@ -326,3 +334,13 @@ components:
       $ref: ./paths/analytics.yaml#/AuditLogEntry
     AuditLogListResponse:
       $ref: ./paths/analytics.yaml#/AuditLogListResponse
+    ImportKind:
+      $ref: ./paths/imports.yaml#/ImportKind
+    ImportPayload:
+      $ref: ./paths/imports.yaml#/ImportPayload
+    ImportRowError:
+      $ref: ./paths/imports.yaml#/ImportRowError
+    ImportPreviewResponse:
+      $ref: ./paths/imports.yaml#/ImportPreviewResponse
+    ImportApplyResponse:
+      $ref: ./paths/imports.yaml#/ImportApplyResponse

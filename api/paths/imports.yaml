@@ -1,0 +1,191 @@
+# Операции и схемы импорта и шаблонов Excel/CSV (§4.6).
+
+importTemplate:
+  parameters:
+    - name: kind
+      in: path
+      required: true
+      schema:
+        $ref: "#/ImportKind"
+  get:
+    operationId: downloadImportTemplate
+    tags: [imports]
+    summary: Скачать шаблон импорта (.xlsx)
+    description: Возвращает готовый шаблон Excel (.xlsx) с примером строки для студентов, групп или пользователей.
+    responses:
+      "200":
+        description: Файл шаблона Excel (.xlsx).
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Неизвестный шаблон импорта.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+importPreview:
+  parameters:
+    - name: kind
+      in: path
+      required: true
+      schema:
+        $ref: "#/ImportKind"
+  post:
+    operationId: previewImport
+    tags: [imports]
+    summary: Предпросмотр и валидация импорта
+    description: Разбирает загруженный .xlsx или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            properties:
+              file:
+                type: string
+                format: binary
+        application/json:
+          schema:
+            $ref: "#/ImportPayload"
+    responses:
+      "200":
+        description: Результат проверки файла.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ImportPreviewResponse"
+      "400":
+        description: Некорректный файл или таблица.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+importApply:
+  parameters:
+    - name: kind
+      in: path
+      required: true
+      schema:
+        $ref: "#/ImportKind"
+    - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+  post:
+    operationId: applyImport
+    tags: [imports]
+    summary: Применить импорт данных
+    description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла .xlsx или CSV.
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            properties:
+              file:
+                type: string
+                format: binary
+        application/json:
+          schema:
+            $ref: "#/ImportPayload"
+    responses:
+      "200":
+        description: Итоги импорта.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ImportApplyResponse"
+      "400":
+        description: Некорректный файл или таблица.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+ImportKind:
+  type: string
+  enum: [students, groups, users]
+  description: Вид импортируемых записей.
+
+ImportPayload:
+  type: object
+  properties:
+    csv:
+      type: string
+    xlsx_base64:
+      type: string
+
+ImportRowError:
+  type: object
+  required: [row, field, message]
+  properties:
+    row:
+      type: integer
+    field:
+      type: string
+    message:
+      type: string
+
+ImportPreviewResponse:
+  type: object
+  required: [kind, total_rows, valid_rows, errors]
+  properties:
+    kind:
+      $ref: "#/ImportKind"
+    total_rows:
+      type: integer
+    valid_rows:
+      type: integer
+    errors:
+      type: array
+      items:
+        $ref: "#/ImportRowError"
+
+ImportApplyResponse:
+  type: object
+  required: [created_count, skipped_count, errors]
+  properties:
+    created_count:
+      type: integer
+    skipped_count:
+      type: integer
+    errors:
+      type: array
+      items:
+        $ref: "#/ImportRowError"
