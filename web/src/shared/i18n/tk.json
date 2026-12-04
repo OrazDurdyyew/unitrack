@@ -105,7 +105,11 @@
       "serverOk": "Serwer elýeterli, wersiýa {version}",
       "serverDown": "Serwer elýetersiz",
       "welcome": "Hoş geldiňiz, {name}",
-      "permissionsCount": "Işjeň rugsatlar: {count}"
+      "permissionsCount": "Işjeň rugsatlar: {count}",
+      "queueTitle": "Häzirki hasabatlar we barlag",
+      "openAllReports": "Ähli hasabatlar",
+      "openDormitoryCheck": "Agşamky barlag",
+      "openAnalytics": "Jemler"
     },
     "login": {
       "title": "UniTrack ulgamyna giriş",

@@ -25,10 +25,14 @@ export function useReportTypesQuery() {
   });
 }
 
-export function useReportsPageQuery(params: MaybeRefOrGetter<ListReportsParams>) {
+export function useReportsPageQuery(
+  params: MaybeRefOrGetter<ListReportsParams>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   return useQuery({
     queryKey: ['reports', 'page', () => toValue(params)],
     queryFn: () => listReportsPage(toValue(params)),
+    enabled,
   });
 }
 

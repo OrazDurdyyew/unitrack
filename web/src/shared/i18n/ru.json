@@ -105,7 +105,11 @@
       "serverOk": "Сервер доступен, версия {version}",
       "serverDown": "Сервер недоступен",
       "welcome": "Добро пожаловать, {name}",
-      "permissionsCount": "Активных разрешений: {count}"
+      "permissionsCount": "Активных разрешений: {count}",
+      "queueTitle": "Текущие отчёты и проверка",
+      "openAllReports": "Все отчёты",
+      "openDormitoryCheck": "Вечерняя проверка",
+      "openAnalytics": "Сводки"
     },
     "login": {
       "title": "Вход в UniTrack",

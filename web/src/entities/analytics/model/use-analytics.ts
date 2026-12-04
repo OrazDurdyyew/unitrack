@@ -9,10 +9,14 @@ import {
   type ListAuditLogParams,
 } from '../api/analytics';
 
-export function useTodayAnalyticsQuery(date?: MaybeRefOrGetter<string | undefined>) {
+export function useTodayAnalyticsQuery(
+  date?: MaybeRefOrGetter<string | undefined>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   return useQuery({
     queryKey: ['analytics', 'today', () => toValue(date) ?? ''],
     queryFn: () => getTodayAnalytics(toValue(date)),
+    enabled,
   });
 }
 
