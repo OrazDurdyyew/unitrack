@@ -6,6 +6,7 @@ import { useSessionStore } from '@/entities/session';
 import { useUpdateUserMutation, useUsersQuery, type User } from '@/entities/user';
 import { CreateUserDialog } from '@/features/create-user';
 import { EditUserDialog, HandoverUserDialog } from '@/features/handover-user';
+import { ImportStudentsDialog } from '@/features/import-students';
 import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
 import {
@@ -23,6 +24,7 @@ const { localizeUserName } = useLocalizer();
 const session = useSessionStore();
 const search = ref('');
 const createOpen = ref(false);
+const importUsersOpen = ref(false);
 const editOpen = ref(false);
 const editTarget = ref<User | null>(null);
 const handoverOpen = ref(false);
@@ -69,12 +71,16 @@ function toggleActive(u: User): void {
   <main class="users-page">
     <UiPageHeader :title="t('pages.users.title')" :subtitle="t('pages.users.subtitle')">
       <template #actions>
+        <UiButton v-if="can('users:write')" variant="ghost" @click="importUsersOpen = true">
+          {{ t('pages.students.importButton') }}
+        </UiButton>
         <UiButton v-if="can('users:write')" @click="createOpen = true">
           {{ t('pages.users.createButton') }}
         </UiButton>
       </template>
     </UiPageHeader>
     <CreateUserDialog v-model:open="createOpen" />
+    <ImportStudentsDialog v-model:open="importUsersOpen" kind="users" />
     <EditUserDialog v-model:open="editOpen" :user="editTarget" />
     <HandoverUserDialog v-model:open="handoverOpen" :user="handoverTarget" />
 

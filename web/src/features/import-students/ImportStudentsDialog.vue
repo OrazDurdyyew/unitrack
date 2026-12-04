@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useSessionStore } from '@/entities/session';
-import { env } from '@/shared/config';
-import { downloadCSV } from '@/shared/lib/export';
+import { downloadBinary, postFormData } from '@/shared/api';
 import { UiButton, UiDialog, UiStatus } from '@/shared/ui';
+
+type ImportKind = 'students' | 'groups' | 'users';
 
 interface ImportRowError {
   row: number;
@@ -20,58 +20,80 @@ interface PreviewResponse {
   errors: ImportRowError[] | null;
 }
 
+const props = withDefaults(
+  defineProps<{
+    kind?: ImportKind;
+  }>(),
+  { kind: 'students' },
+);
+
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
-const session = useSessionStore();
 const qc = useQueryClient();
 
-const csvText = ref('');
+const selectedFile = ref<File | null>(null);
 const preview = ref<PreviewResponse | null>(null);
 const loading = ref(false);
 const errorMsg = ref('');
 
-function onDownloadTemplate(): void {
-  const sample =
-    'full_name,student_card_number,group_name,phone\nAmanow Aman,2026-001,EK-101,+99365000001\n';
-  downloadCSV('unitrack-students-template.csv', sample);
+const dialogTitle = computed(() => {
+  if (props.kind === 'groups') return t('pages.groups.importTitle');
+  if (props.kind === 'users') return t('pages.users.importTitle');
+  return t('pages.students.importTitle');
+});
+
+watch(open, (isOpen) => {
+  if (isOpen) {
+    selectedFile.value = null;
+    preview.value = null;
+    errorMsg.value = '';
+  }
+});
+
+async function onDownloadTemplate(): Promise<void> {
+  errorMsg.value = '';
+  try {
+    await downloadBinary(
+      `/imports/templates/${props.kind}`,
+      `unitrack-${props.kind}-template.xlsx`,
+    );
+  } catch {
+    errorMsg.value = t('common.loadError');
+  }
 }
 
-async function onFileChange(ev: Event): Promise<void> {
+function onFileChange(ev: Event): void {
   const input = ev.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  csvText.value = await file.text();
+  selectedFile.value = input.files?.[0] ?? null;
   preview.value = null;
   errorMsg.value = '';
 }
 
 async function callImport(step: 'preview' | 'apply'): Promise<void> {
-  if (!csvText.value.trim()) return;
+  if (!selectedFile.value) return;
   loading.value = true;
   errorMsg.value = '';
   try {
-    const res = await globalThis.fetch(`${env.apiBaseUrl}/imports/students/${step}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(session.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : {}),
-      },
-      credentials: 'include',
-      body: JSON.stringify({ csv: csvText.value }),
-    });
-    if (!res.ok) {
-      errorMsg.value = t('common.loadError');
-      return;
-    }
+    const fd = new FormData();
+    fd.append('file', selectedFile.value);
+    const data = await postFormData<PreviewResponse>(`/imports/${props.kind}/${step}`, fd);
     if (step === 'preview') {
-      preview.value = (await res.json()) as PreviewResponse;
+      preview.value = data;
     } else {
-      await qc.invalidateQueries({ queryKey: ['students'] });
-      csvText.value = '';
+      if (props.kind === 'students') {
+        await qc.invalidateQueries({ queryKey: ['students'] });
+      } else if (props.kind === 'groups') {
+        await qc.invalidateQueries({ queryKey: ['structure'] });
+      } else {
+        await qc.invalidateQueries({ queryKey: ['users'] });
+      }
+      selectedFile.value = null;
       preview.value = null;
       open.value = false;
     }
+  } catch {
+    errorMsg.value = t('common.loadError');
   } finally {
     loading.value = false;
   }
@@ -79,15 +101,19 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="t('pages.students.importTitle')">
+  <UiDialog v-model:open="open" :title="dialogTitle">
     <div class="import-form">
       <UiButton variant="ghost" size="sm" @click="onDownloadTemplate">
-        {{ t('pages.students.downloadTemplate') }}
+        {{ t('pages.students.downloadTemplateXlsx') }}
       </UiButton>
 
       <label class="import-form__label">
-        <span>{{ t('pages.students.uploadCsvLabel') }}</span>
-        <input type="file" accept=".csv,text/csv" @change="onFileChange" />
+        <span>{{ t('pages.students.uploadExcelLabel') }}</span>
+        <input
+          type="file"
+          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+          @change="onFileChange"
+        />
       </label>
 
       <UiStatus v-if="errorMsg" tone="danger" :label="errorMsg" />
@@ -119,7 +145,7 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
       <UiButton
         v-if="!preview"
         :loading="loading"
-        :disabled="!csvText.trim()"
+        :disabled="!selectedFile"
         @click="callImport('preview')"
       >
         {{ t('pages.students.previewButton') }}

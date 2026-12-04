@@ -150,7 +150,8 @@
       "editTitle": "Topary üýtgetmek",
       "statusLabel": "Toparyň ýagdaýy",
       "curatorLabel": "Toparyň kuratory",
-      "curatorNone": "Bellenmedik"
+      "curatorNone": "Bellenmedik",
+      "importTitle": "Toparlary kuratorlar bilen ýüklemek (Excel / CSV)"
     },
     "students": {
       "title": "Talyplar",
@@ -160,7 +161,9 @@
       "importButton": "Excel / CSV import",
       "importTitle": "Talyplary Excel / CSV arkaly ýüklemek",
       "downloadTemplate": "CSV nusgasyny ýükle",
+      "downloadTemplateXlsx": "Excel nusgasyny ýükle (.xlsx)",
       "uploadCsvLabel": "CSV faýlyny saýlaň (UTF-8)",
+      "uploadExcelLabel": "Excel (.xlsx) ýa-da CSV faýlyny saýlaň",
       "previewButton": "Faýly barla",
       "applyButton": "Ýükle ({count})",
       "previewStats": "Jemi setir: {total} · Dogry: {valid} · Ýalňyş: {errors}",
@@ -192,6 +195,7 @@
       "subtitle": "Institutyň işgärleriniň hasaplary we rollary",
       "createButton": "Ulanyjy goşmak",
       "createTitle": "Täze ulanyjy",
+      "importTitle": "Işgärleri ýüklemek (Excel / CSV)",
       "passwordLabel": "Wagtlaýyn parol (az. 10 nyşan)",
       "searchPlaceholder": "F.A.A. ýa-da ulanyjy ady boýunça gözleg",
       "colName": "F.A.A.",

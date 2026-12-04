@@ -6,6 +6,7 @@ import { useStudyGroupsQuery, type StudyGroup } from '@/entities/structure';
 import { CreateFacultyDialog } from '@/features/create-faculty';
 import { CreateGroupDialog } from '@/features/create-group';
 import { EditGroupDialog } from '@/features/edit-group';
+import { ImportStudentsDialog } from '@/features/import-students';
 import { useAccess } from '@/shared/lib/access';
 import {
   UiButton,
@@ -21,6 +22,7 @@ const { can } = useAccess();
 const search = ref('');
 const createGroupOpen = ref(false);
 const createFacultyOpen = ref(false);
+const importGroupsOpen = ref(false);
 const editGroupOpen = ref(false);
 const editingGroup = ref<StudyGroup | null>(null);
 const groups = useStudyGroupsQuery(undefined, search);
@@ -44,6 +46,9 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
         <UiButton v-if="can('structure:write')" variant="ghost" @click="createFacultyOpen = true">
           {{ t('pages.groups.createFacultyButton') }}
         </UiButton>
+        <UiButton v-if="can('groups:write')" variant="ghost" @click="importGroupsOpen = true">
+          {{ t('pages.students.importButton') }}
+        </UiButton>
         <UiButton v-if="can('groups:write')" @click="createGroupOpen = true">
           {{ t('pages.groups.createButton') }}
         </UiButton>
@@ -51,6 +56,7 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
     </UiPageHeader>
     <CreateFacultyDialog v-model:open="createFacultyOpen" />
     <CreateGroupDialog v-model:open="createGroupOpen" />
+    <ImportStudentsDialog v-model:open="importGroupsOpen" kind="groups" />
     <EditGroupDialog v-model:open="editGroupOpen" :group="editingGroup" />
 
     <section class="groups-page__panel">

@@ -150,7 +150,8 @@
       "editTitle": "Редактировать группу",
       "statusLabel": "Статус группы",
       "curatorLabel": "Куратор группы",
-      "curatorNone": "Не назначен"
+      "curatorNone": "Не назначен",
+      "importTitle": "Импорт групп с кураторами (Excel / CSV)"
     },
     "students": {
       "title": "Студенты",
@@ -160,7 +161,9 @@
       "importButton": "Импорт Excel / CSV",
       "importTitle": "Импорт студентов из Excel / CSV",
       "downloadTemplate": "Скачать шаблон CSV",
+      "downloadTemplateXlsx": "Скачать шаблон Excel (.xlsx)",
       "uploadCsvLabel": "Выберите CSV-файл (UTF-8)",
+      "uploadExcelLabel": "Выберите файл Excel (.xlsx) или CSV",
       "previewButton": "Проверить файл",
       "applyButton": "Импортировать ({count})",
       "previewStats": "Всего строк: {total} · Корректных: {valid} · Ошибок: {errors}",
@@ -192,6 +195,7 @@
       "subtitle": "Учётные записи сотрудников института и роли",
       "createButton": "Добавить пользователя",
       "createTitle": "Новый пользователь",
+      "importTitle": "Импорт сотрудников (Excel / CSV)",
       "passwordLabel": "Временный пароль (мин. 10 символов)",
       "searchPlaceholder": "Поиск по ФИО или логину",
       "colName": "ФИО",
