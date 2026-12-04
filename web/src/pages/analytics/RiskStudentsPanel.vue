@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 
-import { useRiskStudentsQuery } from '@/entities/analytics';
+import { exportAnalyticsXLSX, useRiskStudentsQuery } from '@/entities/analytics';
 import { todayAshgabatISO } from '@/shared/lib/date';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
 import { UiButton, UiEmptyState, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
@@ -22,6 +23,7 @@ const minAbsences = computed(() => {
   const n = Number(minAbsencesText.value);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
 });
+const exporting = ref(false);
 
 const risk = useRiskStudentsQuery(dateFrom, dateTo, minAbsences);
 
@@ -39,14 +41,35 @@ function onExportCSV(): void {
   );
   downloadCSV(`unitrack-risk-students-${dateFrom.value}-${dateTo.value}.csv`, csv);
 }
+
+async function onExportXLSX(): Promise<void> {
+  exporting.value = true;
+  try {
+    await exportAnalyticsXLSX({
+      kind: 'risk',
+      dateFrom: dateFrom.value,
+      dateTo: dateTo.value,
+    });
+  } finally {
+    exporting.value = false;
+  }
+}
 </script>
 
 <template>
   <section class="risk-panel">
     <div class="risk-panel__toolbar">
-      <UiTextField v-model="dateFrom" :label="t('pages.analytics.dateFrom')" />
-      <UiTextField v-model="dateTo" :label="t('pages.analytics.dateTo')" />
+      <UiTextField v-model="dateFrom" type="date" :label="t('pages.analytics.dateFrom')" />
+      <UiTextField v-model="dateTo" type="date" :label="t('pages.analytics.dateTo')" />
       <UiTextField v-model="minAbsencesText" :label="t('pages.analytics.minAbsences')" />
+      <UiButton
+        v-if="risk.data.value?.length"
+        variant="ghost"
+        :loading="exporting"
+        @click="onExportXLSX"
+      >
+        {{ t('pages.analytics.exportExcel') }}
+      </UiButton>
       <UiButton v-if="risk.data.value?.length" variant="ghost" @click="onExportCSV">
         {{ t('common.exportCsv') }}
       </UiButton>
@@ -73,7 +96,11 @@ function onExportCSV(): void {
       </thead>
       <tbody>
         <tr v-for="row in risk.data.value" :key="row.student_id" class="risk-panel__row">
-          <td class="risk-panel__td risk-panel__td--strong">{{ row.full_name }}</td>
+          <td class="risk-panel__td risk-panel__td--strong">
+            <RouterLink class="risk-panel__link" :to="`/students/${row.student_id}`">
+              {{ row.full_name }}
+            </RouterLink>
+          </td>
           <td class="risk-panel__td">{{ row.group_name }}</td>
           <td class="risk-panel__td risk-panel__td--num">{{ row.absences_total }}</td>
           <td class="risk-panel__td risk-panel__td--num">{{ row.absences_undocumented }}</td>
@@ -144,5 +171,14 @@ function onExportCSV(): void {
 
 .risk-panel__td--num {
   font-variant-numeric: tabular-nums;
+}
+
+.risk-panel__link {
+  color: var(--color-green-700);
+  text-decoration: none;
+}
+
+.risk-panel__link:hover {
+  text-decoration: underline;
 }
 </style>

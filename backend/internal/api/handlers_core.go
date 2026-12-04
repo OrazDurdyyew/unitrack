@@ -586,42 +586,21 @@ func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, param
 	nowAsh := time.Now().In(ashgabatTZ)
 	date := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
 	if params.Date != nil {
-		date = params.Date.Time
+		date = time.Date(params.Date.Year(), params.Date.Month(), params.Date.Day(), 0, 0, 0, 0, time.UTC)
 	}
 
-	facultyID := params.FacultyId
-	var groupIDs []uuid.UUID
-	scope := platformauth.ScopeForRole(claims.Role)
-	switch scope {
-	case platformauth.ScopeFaculty:
-		fid := claimsFacultyID(claims)
-		if fid == nil {
-			httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{Date: toOpenAPIDate(date), ByFaculty: []gen.FacultyAttendanceRow{}})
-			return
-		}
-		if facultyID != nil && *facultyID != *fid {
-			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к сводке другого факультета", "")
-			return
-		}
-		facultyID = fid
-	case platformauth.ScopeOwnGroups:
-		_, ids, err := s.allowedGroupIDs(r.Context(), claims)
-		if err != nil {
-			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
-			return
-		}
-		if len(ids) == 0 {
-			httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{Date: toOpenAPIDate(date), ByFaculty: []gen.FacultyAttendanceRow{}})
-			return
-		}
-		groupIDs = ids
-		fid := claimsFacultyID(claims)
-		if facultyID != nil && (fid == nil || *facultyID != *fid) {
-			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к сводке другого факультета", "")
-			return
-		}
-		facultyID = fid
-	case platformauth.ScopeAll:
+	facultyID, groupIDs, empty, ok := s.resolveAnalyticsScope(w, r, claims, params.FacultyId)
+	if !ok {
+		return
+	}
+	if empty {
+		httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{
+			Date:         toOpenAPIDate(date),
+			IsWorkingDay: date.Weekday() != time.Sunday,
+			DayType:      "working",
+			ByFaculty:    []gen.FacultyAttendanceRow{},
+		})
+		return
 	}
 
 	summary, err := s.analytics.Today(r.Context(), date, facultyID, groupIDs...)
@@ -645,6 +624,8 @@ func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, param
 	}
 	httpserver.WriteJSON(w, http.StatusOK, gen.TodayAnalyticsResponse{
 		Date:                 toOpenAPIDate(summary.Date),
+		IsWorkingDay:         summary.IsWorkingDay,
+		DayType:              summary.DayType,
 		IsPreliminary:        summary.IsPreliminary,
 		AttendancePercent:    float32(summary.AttendancePercent),
 		TotalStudents:        summary.TotalStudents,

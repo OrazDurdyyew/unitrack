@@ -64,6 +64,12 @@ export const router = createRouter({
       component: () => import('@/pages/students'),
     },
     {
+      path: '/students/:id',
+      name: 'student-detail',
+      meta: { permission: 'students:read' },
+      component: () => import('@/pages/student-detail'),
+    },
+    {
       path: '/users',
       name: 'users',
       meta: { permission: 'users:read' },

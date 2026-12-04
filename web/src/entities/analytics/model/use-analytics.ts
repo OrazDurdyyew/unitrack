@@ -2,6 +2,9 @@ import { useQuery } from '@tanstack/vue-query';
 import { toValue, type MaybeRefOrGetter } from 'vue';
 
 import {
+  getAnalyticsDiscipline,
+  getAnalyticsDynamics,
+  getAnalyticsReasons,
   getTodayAnalytics,
   listAuditLog,
   listAuditLogPage,
@@ -39,6 +42,33 @@ export function useRiskStudentsQuery(
         date_to: toValue(dateTo),
         min_absences: toValue(minAbsences),
       }),
+  });
+}
+
+export function useAnalyticsDynamicsQuery(
+  dateFrom: MaybeRefOrGetter<string>,
+  dateTo: MaybeRefOrGetter<string>,
+) {
+  return useQuery({
+    queryKey: ['analytics', 'dynamics', () => toValue(dateFrom), () => toValue(dateTo)],
+    queryFn: () => getAnalyticsDynamics(toValue(dateFrom), toValue(dateTo)),
+  });
+}
+
+export function useAnalyticsReasonsQuery(
+  dateFrom: MaybeRefOrGetter<string>,
+  dateTo: MaybeRefOrGetter<string>,
+) {
+  return useQuery({
+    queryKey: ['analytics', 'reasons', () => toValue(dateFrom), () => toValue(dateTo)],
+    queryFn: () => getAnalyticsReasons(toValue(dateFrom), toValue(dateTo)),
+  });
+}
+
+export function useAnalyticsDisciplineQuery(date?: MaybeRefOrGetter<string | undefined>) {
+  return useQuery({
+    queryKey: ['analytics', 'discipline', () => toValue(date) ?? ''],
+    queryFn: () => getAnalyticsDiscipline(toValue(date)),
   });
 }
 

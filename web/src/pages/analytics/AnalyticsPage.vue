@@ -2,20 +2,23 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useTodayAnalyticsQuery } from '@/entities/analytics';
+import { exportAnalyticsXLSX, useTodayAnalyticsQuery } from '@/entities/analytics';
 import { useAccess } from '@/shared/lib/access';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
 
 import AuditLogPanel from './AuditLogPanel.vue';
+import DisciplinePanel from './DisciplinePanel.vue';
+import DynamicsReasonsPanel from './DynamicsReasonsPanel.vue';
 import RiskStudentsPanel from './RiskStudentsPanel.vue';
 
 const { t } = useI18n();
 const { can } = useAccess();
 const { localizeFaculty } = useLocalizer();
-const activeTab = ref<'today' | 'risk' | 'audit'>('today');
+const activeTab = ref<'today' | 'discipline' | 'dynamics' | 'risk' | 'audit'>('today');
 const summary = useTodayAnalyticsQuery();
+const exporting = ref(false);
 
 function formatPct(value: number): string {
   return `${value.toFixed(1)}%`;
@@ -42,19 +45,31 @@ function onExportCSV(): void {
   );
   downloadCSV(`unitrack-summary-${data.date}.csv`, csv);
 }
+
+async function onExportXLSX(): Promise<void> {
+  const data = summary.data.value;
+  if (!data) return;
+  exporting.value = true;
+  try {
+    await exportAnalyticsXLSX({ kind: 'today', dateTo: data.date });
+  } finally {
+    exporting.value = false;
+  }
+}
 </script>
 
 <template>
   <main class="analytics-page">
     <UiPageHeader :title="t('pages.analytics.title')" :subtitle="t('pages.analytics.subtitle')">
       <template #actions>
-        <UiButton
-          v-if="activeTab === 'today' && summary.data.value"
-          variant="ghost"
-          @click="onExportCSV"
-        >
-          {{ t('common.exportCsv') }}
-        </UiButton>
+        <template v-if="activeTab === 'today' && summary.data.value">
+          <UiButton variant="ghost" :loading="exporting" @click="onExportXLSX">
+            {{ t('pages.analytics.exportExcel') }}
+          </UiButton>
+          <UiButton variant="ghost" @click="onExportCSV">
+            {{ t('common.exportCsv') }}
+          </UiButton>
+        </template>
       </template>
     </UiPageHeader>
 
@@ -66,6 +81,22 @@ function onExportCSV(): void {
         @click="activeTab = 'today'"
       >
         {{ t('pages.analytics.tabToday') }}
+      </button>
+      <button
+        type="button"
+        class="analytics-page__tab"
+        :class="{ 'analytics-page__tab--active': activeTab === 'discipline' }"
+        @click="activeTab = 'discipline'"
+      >
+        {{ t('pages.analytics.tabDiscipline') }}
+      </button>
+      <button
+        type="button"
+        class="analytics-page__tab"
+        :class="{ 'analytics-page__tab--active': activeTab === 'dynamics' }"
+        @click="activeTab = 'dynamics'"
+      >
+        {{ t('pages.analytics.tabDynamics') }}
       </button>
       <button
         type="button"
@@ -86,7 +117,9 @@ function onExportCSV(): void {
       </button>
     </div>
 
-    <RiskStudentsPanel v-if="activeTab === 'risk'" />
+    <DisciplinePanel v-if="activeTab === 'discipline'" />
+    <DynamicsReasonsPanel v-else-if="activeTab === 'dynamics'" />
+    <RiskStudentsPanel v-else-if="activeTab === 'risk'" />
     <AuditLogPanel v-else-if="activeTab === 'audit'" />
     <template v-else>
       <div v-if="summary.isPending.value" class="analytics-page__state">
@@ -96,85 +129,85 @@ function onExportCSV(): void {
         <UiStatus tone="danger" :label="t('common.loadError')" />
       </div>
       <template v-else>
-        <div v-if="summary.isPending.value" class="analytics-page__state">
-          <UiSpinner />
+        <div class="analytics-page__notice">
+          <UiStatus
+            :tone="summary.data.value.is_working_day ? 'ok' : 'wait'"
+            :label="
+              summary.data.value.is_working_day
+                ? t('pages.analytics.workingDay')
+                : t('pages.analytics.nonWorkingDay')
+            "
+          />
+          <UiStatus
+            v-if="summary.data.value.is_preliminary"
+            tone="wait"
+            :label="t('pages.analytics.preliminary')"
+          />
         </div>
-        <div v-else-if="summary.isError.value || !summary.data.value" class="analytics-page__state">
-          <UiStatus tone="danger" :label="t('common.loadError')" />
-        </div>
-        <template v-else>
-          <div v-if="summary.data.value.is_preliminary" class="analytics-page__notice">
-            <UiStatus tone="wait" :label="t('pages.analytics.preliminary')" />
-          </div>
 
-          <section class="analytics-page__kpis">
-            <article class="analytics-page__kpi">
-              <span class="analytics-page__kpi-label">{{
-                t('pages.analytics.kpiAttendance')
-              }}</span>
-              <strong class="analytics-page__kpi-value">
-                {{ formatPct(summary.data.value.attendance_percent) }}
-              </strong>
-            </article>
-            <article class="analytics-page__kpi">
-              <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiAbsent') }}</span>
-              <strong class="analytics-page__kpi-value">{{
-                summary.data.value.absent_count
-              }}</strong>
-            </article>
-            <article class="analytics-page__kpi">
-              <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiPending') }}</span>
-              <strong class="analytics-page__kpi-value">
-                {{ summary.data.value.pending_approval_count }}
-              </strong>
-            </article>
-            <article class="analytics-page__kpi">
-              <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiMissing') }}</span>
-              <strong class="analytics-page__kpi-value">
-                {{ summary.data.value.missing_reports_count }}
-              </strong>
-            </article>
-          </section>
+        <section class="analytics-page__kpis">
+          <article class="analytics-page__kpi">
+            <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiAttendance') }}</span>
+            <strong class="analytics-page__kpi-value">
+              {{ formatPct(summary.data.value.attendance_percent) }}
+            </strong>
+          </article>
+          <article class="analytics-page__kpi">
+            <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiAbsent') }}</span>
+            <strong class="analytics-page__kpi-value">{{ summary.data.value.absent_count }}</strong>
+          </article>
+          <article class="analytics-page__kpi">
+            <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiPending') }}</span>
+            <strong class="analytics-page__kpi-value">
+              {{ summary.data.value.pending_approval_count }}
+            </strong>
+          </article>
+          <article class="analytics-page__kpi">
+            <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiMissing') }}</span>
+            <strong class="analytics-page__kpi-value">
+              {{ summary.data.value.missing_reports_count }}
+            </strong>
+          </article>
+        </section>
 
-          <section class="analytics-page__panel">
-            <UiEmptyState
-              v-if="summary.data.value.by_faculty.length === 0"
-              :title="t('common.empty')"
-            />
-            <table v-else class="analytics-page__table">
-              <thead>
-                <tr>
-                  <th class="analytics-page__th">{{ t('pages.analytics.colFaculty') }}</th>
-                  <th class="analytics-page__th">{{ t('pages.analytics.colPresent') }}</th>
-                  <th class="analytics-page__th">{{ t('pages.analytics.colAbsent') }}</th>
-                  <th class="analytics-page__th">{{ t('pages.analytics.colPercent') }}</th>
-                  <th class="analytics-page__th">{{ t('pages.analytics.colReports') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in summary.data.value.by_faculty"
-                  :key="row.faculty_id"
-                  class="analytics-page__row"
-                >
-                  <td class="analytics-page__td analytics-page__td--strong">
-                    {{ localizeFaculty(row.faculty_name) }}
-                  </td>
-                  <td class="analytics-page__td analytics-page__td--num">
-                    {{ row.present_count }}
-                  </td>
-                  <td class="analytics-page__td analytics-page__td--num">{{ row.absent_count }}</td>
-                  <td class="analytics-page__td analytics-page__td--num">
-                    {{ formatPct(row.attendance_percent) }}
-                  </td>
-                  <td class="analytics-page__td analytics-page__td--num">
-                    {{ row.reports_approved }}/{{ row.reports_expected }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
-        </template>
+        <section class="analytics-page__panel">
+          <UiEmptyState
+            v-if="summary.data.value.by_faculty.length === 0"
+            :title="t('common.empty')"
+          />
+          <table v-else class="analytics-page__table">
+            <thead>
+              <tr>
+                <th class="analytics-page__th">{{ t('pages.analytics.colFaculty') }}</th>
+                <th class="analytics-page__th">{{ t('pages.analytics.colPresent') }}</th>
+                <th class="analytics-page__th">{{ t('pages.analytics.colAbsent') }}</th>
+                <th class="analytics-page__th">{{ t('pages.analytics.colPercent') }}</th>
+                <th class="analytics-page__th">{{ t('pages.analytics.colReports') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in summary.data.value.by_faculty"
+                :key="row.faculty_id"
+                class="analytics-page__row"
+              >
+                <td class="analytics-page__td analytics-page__td--strong">
+                  {{ localizeFaculty(row.faculty_name) }}
+                </td>
+                <td class="analytics-page__td analytics-page__td--num">
+                  {{ row.present_count }}
+                </td>
+                <td class="analytics-page__td analytics-page__td--num">{{ row.absent_count }}</td>
+                <td class="analytics-page__td analytics-page__td--num">
+                  {{ formatPct(row.attendance_percent) }}
+                </td>
+                <td class="analytics-page__td analytics-page__td--num">
+                  {{ row.reports_approved }}/{{ row.reports_expected }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
       </template>
     </template>
   </main>
@@ -218,6 +251,9 @@ function onExportCSV(): void {
 }
 
 .analytics-page__notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin-bottom: var(--space-4);
 }
 
@@ -226,18 +262,6 @@ function onExportCSV(): void {
   grid-template-columns: repeat(4, 1fr);
   gap: var(--space-4);
   margin-bottom: var(--space-5);
-}
-
-@media (width <= 900px) {
-  .analytics-page__kpis {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (width <= 480px) {
-  .analytics-page__kpis {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (width <= 900px) {

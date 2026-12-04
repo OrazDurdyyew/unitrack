@@ -2,12 +2,17 @@ export type {
   CreateStudentRequest,
   ListStudentsParams,
   Student,
+  StudentAttendanceEntry,
+  StudentGroupHistoryEntry,
   StudentListResponse,
   StudentStatus,
   UpdateStudentRequest,
 } from './api/students';
 export {
   useCreateStudentMutation,
+  useStudentAttendanceQuery,
+  useStudentDetailQuery,
+  useStudentGroupHistoryQuery,
   useStudentsPageQuery,
   useStudentsQuery,
   useUpdateStudentMutation,

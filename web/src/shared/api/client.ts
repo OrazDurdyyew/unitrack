@@ -46,3 +46,44 @@ export async function requestJson<T>(
   }
   return (await res.json()) as T;
 }
+
+export async function downloadBinary(path: string, filename: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  const token = tokenGetter?.();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${env.apiBaseUrl}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`download_failed:${String(res.status)}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function postFormData<T>(path: string, formData: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = tokenGetter?.();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${env.apiBaseUrl}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: formData,
+  });
+  if (!res.ok) {
+    throw new Error(`upload_failed:${String(res.status)}`);
+  }
+  return (await res.json()) as T;
+}

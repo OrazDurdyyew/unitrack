@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 
 import { useSessionStore } from '@/entities/session';
 import { useFacultiesQuery, useStudyGroupsQuery } from '@/entities/structure';
@@ -199,7 +200,11 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
         </thead>
         <tbody>
           <tr v-for="st in studentItems" :key="st.id" class="students-page__row">
-            <td class="students-page__td students-page__td--strong">{{ st.full_name }}</td>
+            <td class="students-page__td students-page__td--strong">
+              <RouterLink class="students-page__link" :to="`/students/${st.id}`">
+                {{ st.full_name }}
+              </RouterLink>
+            </td>
             <td class="students-page__td students-page__td--num">{{ st.student_card_number }}</td>
             <td class="students-page__td">
               <span v-if="st.is_group_leader" class="students-page__leader">
@@ -296,6 +301,15 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
 .students-page__td--strong {
   font-weight: 600;
   color: var(--color-ink-900);
+}
+
+.students-page__link {
+  color: var(--color-green-700);
+  text-decoration: none;
+}
+
+.students-page__link:hover {
+  text-decoration: underline;
 }
 
 .students-page__td--num {

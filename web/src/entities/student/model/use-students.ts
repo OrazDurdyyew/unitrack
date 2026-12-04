@@ -3,6 +3,9 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 
 import {
   createStudent,
+  getStudent,
+  listStudentAttendance,
+  listStudentGroupHistory,
   listStudents,
   listStudentsPage,
   updateStudent,
@@ -32,6 +35,30 @@ export function useStudentsQuery(
       if (search) params.q = search;
       return listStudents(params);
     },
+  });
+}
+
+export function useStudentDetailQuery(id: MaybeRefOrGetter<string>) {
+  return useQuery({
+    queryKey: ['students', 'detail', () => toValue(id)],
+    queryFn: () => getStudent(toValue(id)),
+    enabled: () => Boolean(toValue(id)),
+  });
+}
+
+export function useStudentGroupHistoryQuery(id: MaybeRefOrGetter<string>) {
+  return useQuery({
+    queryKey: ['students', 'group-history', () => toValue(id)],
+    queryFn: () => listStudentGroupHistory(toValue(id)),
+    enabled: () => Boolean(toValue(id)),
+  });
+}
+
+export function useStudentAttendanceQuery(id: MaybeRefOrGetter<string>) {
+  return useQuery({
+    queryKey: ['students', 'attendance', () => toValue(id)],
+    queryFn: () => listStudentAttendance(toValue(id)),
+    enabled: () => Boolean(toValue(id)),
   });
 }
 

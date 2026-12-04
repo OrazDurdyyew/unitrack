@@ -6,7 +6,7 @@ const props = withDefaults(
     label: string;
     error?: string;
     hint?: string;
-    type?: 'text' | 'password' | 'email' | 'tel' | 'search';
+    type?: 'text' | 'password' | 'email' | 'tel' | 'search' | 'date';
     placeholder?: string;
     disabled?: boolean;
     autocomplete?: string;
