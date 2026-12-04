@@ -1,1 +1,1 @@
-export { default as DormitoryCheckPage } from './DormitoryCheckPage.vue';
+export { default } from './DormitoryCheckPage.vue';

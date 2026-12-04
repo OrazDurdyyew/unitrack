@@ -4,7 +4,7 @@ import type { RouteLocationNormalized } from 'vue-router';
 
 import { useSessionStore } from '@/entities/session';
 
-import { authGuard } from './index';
+import { authGuard, router } from './index';
 
 function makeRoute(overrides: Partial<RouteLocationNormalized>): RouteLocationNormalized {
   return {
@@ -91,4 +91,19 @@ describe('authGuard', () => {
     );
     expect(result).toEqual({ name: 'home' });
   });
+
+  it('все ленивые маршруты возвращают компонент со свойством default', async () => {
+    const loaders = router.getRoutes().flatMap((record) => {
+      const comp = record.components?.default;
+      return typeof comp === 'function'
+        ? [{ path: record.path, loader: comp as () => Promise<{ default?: unknown }> }]
+        : [];
+    });
+    const modules = await Promise.all(
+      loaders.map(async ({ path, loader }) => ({ path, mod: await loader() })),
+    );
+    for (const { path, mod } of modules) {
+      expect(mod.default, `route ${path} missing default export`).toBeTruthy();
+    }
+  }, 15_000);
 });
