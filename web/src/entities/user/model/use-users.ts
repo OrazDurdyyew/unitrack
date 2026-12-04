@@ -12,13 +12,17 @@ import {
   type UpdateUserRequest,
 } from '../api/users';
 
-export function useUsersQuery(q?: MaybeRefOrGetter<string | undefined>) {
+export function useUsersQuery(
+  q?: MaybeRefOrGetter<string | undefined>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   return useQuery({
     queryKey: ['users', () => toValue(q) ?? ''],
     queryFn: () => {
       const search = toValue(q);
       return listUsers(search ? { q: search } : undefined);
     },
+    enabled,
   });
 }
 

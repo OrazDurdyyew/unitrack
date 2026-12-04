@@ -21,6 +21,7 @@ import {
 } from '@/shared/ui';
 
 import CustomFieldsTab from './CustomFieldsTab.vue';
+import FacultiesTab from './FacultiesTab.vue';
 import InstitutionTab from './InstitutionTab.vue';
 import ReportTypesTab from './ReportTypesTab.vue';
 import RolePermissionsTab from './RolePermissionsTab.vue';
@@ -28,7 +29,13 @@ import RolePermissionsTab from './RolePermissionsTab.vue';
 const { t } = useI18n();
 const { can } = useAccess();
 type SettingsTab =
-  'institution' | 'report_types' | 'custom_fields' | 'role_permissions' | 'years' | 'dormitories';
+  | 'institution'
+  | 'faculties'
+  | 'report_types'
+  | 'custom_fields'
+  | 'role_permissions'
+  | 'years'
+  | 'dormitories';
 const activeTab = ref<SettingsTab>('institution');
 const years = useAcademicYearsQuery();
 const dormitories = useDormitoriesQuery();
@@ -99,6 +106,14 @@ function onCreateDorm(): void {
         @click="activeTab = 'institution'"
       >
         {{ t('pages.settings.tabInstitution') }}
+      </button>
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'faculties' }"
+        @click="activeTab = 'faculties'"
+      >
+        {{ t('pages.settings.tabFaculties') }}
       </button>
       <button
         type="button"
@@ -183,6 +198,7 @@ function onCreateDorm(): void {
     </UiDialog>
 
     <InstitutionTab v-if="activeTab === 'institution'" />
+    <FacultiesTab v-else-if="activeTab === 'faculties'" />
     <ReportTypesTab v-else-if="activeTab === 'report_types'" />
     <CustomFieldsTab v-else-if="activeTab === 'custom_fields'" />
     <RolePermissionsTab v-else-if="activeTab === 'role_permissions'" />

@@ -143,7 +143,9 @@
       "colActions": "Dolandyryş",
       "editButton": "Üýtget",
       "editTitle": "Topary üýtgetmek",
-      "statusLabel": "Toparyň ýagdaýy"
+      "statusLabel": "Toparyň ýagdaýy",
+      "curatorLabel": "Toparyň kuratory",
+      "curatorNone": "Bellenmedik"
     },
     "students": {
       "title": "Talyplar",
@@ -189,6 +191,8 @@
       "colActions": "Dolandyryş",
       "makeAdmin": "Admin belle",
       "removeAdmin": "Admini aýyr",
+      "editButton": "Üýtget",
+      "editTitle": "Işgäri üýtgetmek",
       "deactivate": "Öçür",
       "activate": "Işjeňleşdir",
       "handoverButton": "Çalyş",
@@ -321,6 +325,9 @@
       "title": "Uniwersitetiň sazlamalary",
       "subtitle": "Uniwersitet profili, barlaglar, goşmaça meýdanlar, rol hukuklary, okuw ýyllary we ýatakhanalar",
       "tabInstitution": "Uniwersitet",
+      "tabFaculties": "Fakultetler",
+      "facultiesDesc": "Institutyň fakultetlerini dolandyrmak (döretmek, adyny üýtgetmek we öçürmek).",
+      "editFacultyTitle": "Fakulteti üýtgetmek",
       "tabReportTypes": "Barlaglar we tertip",
       "tabCustomFields": "Goşmaça meýdanlar",
       "tabRolePermissions": "Rol hukuklary",

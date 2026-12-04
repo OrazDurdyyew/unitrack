@@ -9,6 +9,7 @@ export type {
   StudyGroup,
   StudyGroupStatus,
   StudyShift,
+  UpdateFacultyRequest,
   UpdateStudyGroupRequest,
 } from './api/structure';
 export {
@@ -21,5 +22,6 @@ export {
   useDormitoriesQuery,
   useFacultiesQuery,
   useStudyGroupsQuery,
+  useUpdateFacultyMutation,
   useUpdateStudyGroupMutation,
 } from './model/use-structure';

@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useSessionStore } from '@/entities/session';
 import { useUpdateUserMutation, useUsersQuery, type User } from '@/entities/user';
 import { CreateUserDialog } from '@/features/create-user';
-import { HandoverUserDialog } from '@/features/handover-user';
+import { EditUserDialog, HandoverUserDialog } from '@/features/handover-user';
 import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
 import {
@@ -23,10 +23,22 @@ const { localizeUserName } = useLocalizer();
 const session = useSessionStore();
 const search = ref('');
 const createOpen = ref(false);
+const editOpen = ref(false);
+const editTarget = ref<User | null>(null);
 const handoverOpen = ref(false);
 const handoverTarget = ref<User | null>(null);
 const users = useUsersQuery(search);
 const updateMut = useUpdateUserMutation();
+
+function openEdit(u: User): void {
+  editTarget.value = u;
+  editOpen.value = true;
+}
+
+function canEditUser(u: User): boolean {
+  if (u.role === 'admin') return can('admins:manage');
+  return can('users:write');
+}
 
 function openHandover(u: User): void {
   handoverTarget.value = u;
@@ -63,6 +75,7 @@ function toggleActive(u: User): void {
       </template>
     </UiPageHeader>
     <CreateUserDialog v-model:open="createOpen" />
+    <EditUserDialog v-model:open="editOpen" :user="editTarget" />
     <HandoverUserDialog v-model:open="handoverOpen" :user="handoverTarget" />
 
     <section class="users-page__panel">
@@ -112,6 +125,15 @@ function toggleActive(u: User): void {
             </td>
             <td v-if="can('users:write')" class="users-page__td">
               <div class="users-page__actions">
+                <UiButton
+                  v-if="canEditUser(u)"
+                  size="sm"
+                  variant="ghost"
+                  :disabled="updateMut.isPending.value"
+                  @click="openEdit(u)"
+                >
+                  {{ t('pages.users.editButton') }}
+                </UiButton>
                 <UiButton
                   v-if="canToggleAdmin(u)"
                   size="sm"

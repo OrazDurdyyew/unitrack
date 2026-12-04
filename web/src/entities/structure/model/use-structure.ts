@@ -10,11 +10,13 @@ import {
   listDormitories,
   listFaculties,
   listStudyGroups,
+  updateFaculty,
   updateStudyGroup,
   type CreateAcademicYearRequest,
   type CreateDormitoryRequest,
   type CreateFacultyRequest,
   type CreateStudyGroupRequest,
+  type UpdateFacultyRequest,
   type UpdateStudyGroupRequest,
 } from '../api/structure';
 
@@ -35,6 +37,17 @@ export function useCreateFacultyMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateFacultyRequest) => createFaculty(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: structureKeys.faculties });
+    },
+  });
+}
+
+export function useUpdateFacultyMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateFacultyRequest }) =>
+      updateFaculty(id, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: structureKeys.faculties });
     },

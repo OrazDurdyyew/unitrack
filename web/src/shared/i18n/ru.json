@@ -143,7 +143,9 @@
       "colActions": "Управление",
       "editButton": "Изменить",
       "editTitle": "Редактировать группу",
-      "statusLabel": "Статус группы"
+      "statusLabel": "Статус группы",
+      "curatorLabel": "Куратор группы",
+      "curatorNone": "Не назначен"
     },
     "students": {
       "title": "Студенты",
@@ -189,6 +191,8 @@
       "colActions": "Управление",
       "makeAdmin": "Назначить админом",
       "removeAdmin": "Снять админа",
+      "editButton": "Изменить",
+      "editTitle": "Редактирование сотрудника",
       "deactivate": "Отключить",
       "activate": "Включить",
       "handoverButton": "Заменить",
@@ -321,6 +325,9 @@
       "title": "Настройки университета",
       "subtitle": "Профиль вуза, проверки, поля карточек, права ролей, учебные годы и общежития",
       "tabInstitution": "Университет",
+      "tabFaculties": "Факультеты",
+      "facultiesDesc": "Управление факультетами института (создание, переименование и деактивация).",
+      "editFacultyTitle": "Редактировать факультет",
       "tabReportTypes": "Проверки и расписание",
       "tabCustomFields": "Доп. поля",
       "tabRolePermissions": "Права ролей",

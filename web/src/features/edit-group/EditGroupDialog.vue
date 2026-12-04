@@ -7,7 +7,11 @@ import {
   type StudyGroup,
   type StudyGroupStatus,
   type StudyShift,
+  type UpdateStudyGroupRequest,
 } from '@/entities/structure';
+import { useUsersQuery } from '@/entities/user';
+import { useAccess } from '@/shared/lib/access';
+import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiDialog, UiSelect, UiTextField } from '@/shared/ui';
 
 const props = defineProps<{
@@ -17,11 +21,16 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
+const { can } = useAccess();
+const { localizeUserName } = useLocalizer();
+const canAssignCurator = computed(() => can('curators:assign') && can('users:read'));
+const users = useUsersQuery(undefined, () => open.value && canAssignCurator.value);
 const updateMut = useUpdateStudyGroupMutation();
 
 const name = ref('');
 const shift = ref<StudyShift>('morning');
 const status = ref<StudyGroupStatus>('active');
+const curatorId = ref('');
 
 const shiftOptions = computed<{ value: StudyShift; label: string }[]>(() => [
   { value: 'morning', label: t('common.shifts.morning') },
@@ -34,6 +43,24 @@ const statusOptions = computed<{ value: StudyGroupStatus; label: string }[]>(() 
   { value: 'archived', label: t('common.groupStatuses.archived') },
 ]);
 
+const curatorOptions = computed(() => {
+  const facId = props.group?.faculty_id;
+  return [
+    { value: '', label: t('pages.groups.curatorNone') },
+    ...(users.data.value ?? [])
+      .filter(
+        (u) =>
+          u.is_active &&
+          u.role === 'teacher' &&
+          (!u.faculty_id || !facId || u.faculty_id === facId),
+      )
+      .map((u) => ({
+        value: u.id,
+        label: localizeUserName(u.full_name, u.username),
+      })),
+  ];
+});
+
 watch(
   () => [open.value, props.group] as const,
   ([isOpen, grp]) => {
@@ -41,20 +68,25 @@ watch(
     name.value = grp.name;
     shift.value = grp.shift;
     status.value = grp.status;
+    curatorId.value = grp.curator_id ?? '';
   },
   { immediate: true },
 );
 
 function onSubmit(): void {
   if (!props.group || name.value.trim().length < 2) return;
+  const body: UpdateStudyGroupRequest = {
+    name: name.value.trim(),
+    shift: shift.value,
+    status: status.value,
+  };
+  if (canAssignCurator.value) {
+    body.curator_id = curatorId.value ? curatorId.value : null;
+  }
   updateMut.mutate(
     {
       id: props.group.id,
-      body: {
-        name: name.value.trim(),
-        shift: shift.value,
-        status: status.value,
-      },
+      body,
     },
     {
       onSuccess: () => {
@@ -71,6 +103,12 @@ function onSubmit(): void {
       <UiTextField v-model="name" :label="t('pages.groups.nameLabel')" />
       <UiSelect v-model="shift" :label="t('pages.groups.shiftLabel')" :options="shiftOptions" />
       <UiSelect v-model="status" :label="t('pages.groups.statusLabel')" :options="statusOptions" />
+      <UiSelect
+        v-if="canAssignCurator"
+        v-model="curatorId"
+        :label="t('pages.groups.curatorLabel')"
+        :options="curatorOptions"
+      />
     </form>
     <template #footer>
       <UiButton variant="ghost" @click="open = false">{{ t('common.cancel') }}</UiButton>

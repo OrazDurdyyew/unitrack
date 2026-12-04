@@ -5,22 +5,29 @@ import { useI18n } from 'vue-i18n';
 import {
   useCreateStudyGroupMutation,
   useFacultiesQuery,
+  type CreateStudyGroupRequest,
   type StudyShift,
 } from '@/entities/structure';
+import { useUsersQuery } from '@/entities/user';
+import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui';
 
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
-const { localizeFaculty } = useLocalizer();
+const { can } = useAccess();
+const { localizeFaculty, localizeUserName } = useLocalizer();
+const canAssignCurator = computed(() => can('curators:assign') && can('users:read'));
 const faculties = useFacultiesQuery();
+const users = useUsersQuery(undefined, () => open.value && canAssignCurator.value);
 const createMut = useCreateStudyGroupMutation();
 
 const facultyId = ref('');
 const name = ref('');
 const admissionYear = ref(String(new Date().getFullYear()));
 const shift = ref<StudyShift>('morning');
+const curatorId = ref('');
 
 const facultyOptions = computed(() =>
   (faculties.data.value ?? []).map((f) => ({
@@ -33,6 +40,25 @@ const shiftOptions = computed<{ value: StudyShift; label: string }[]>(() => [
   { value: 'morning', label: t('common.shifts.morning') },
   { value: 'afternoon', label: t('common.shifts.afternoon') },
 ]);
+
+const curatorOptions = computed(() => [
+  { value: '', label: t('pages.groups.curatorNone') },
+  ...(users.data.value ?? [])
+    .filter(
+      (u) =>
+        u.is_active &&
+        u.role === 'teacher' &&
+        (!u.faculty_id || !facultyId.value || u.faculty_id === facultyId.value),
+    )
+    .map((u) => ({
+      value: u.id,
+      label: localizeUserName(u.full_name, u.username),
+    })),
+]);
+
+watch(facultyId, () => {
+  curatorId.value = '';
+});
 
 watch(
   () => [open.value, faculties.data.value] as const,
@@ -47,20 +73,22 @@ watch(
 function onSubmit(): void {
   const year = Number(admissionYear.value);
   if (!facultyId.value || name.value.trim().length < 1 || !Number.isInteger(year)) return;
-  createMut.mutate(
-    {
-      faculty_id: facultyId.value,
-      name: name.value.trim(),
-      admission_year: year,
-      shift: shift.value,
+  const body: CreateStudyGroupRequest = {
+    faculty_id: facultyId.value,
+    name: name.value.trim(),
+    admission_year: year,
+    shift: shift.value,
+  };
+  if (canAssignCurator.value && curatorId.value) {
+    body.curator_id = curatorId.value;
+  }
+  createMut.mutate(body, {
+    onSuccess: () => {
+      name.value = '';
+      curatorId.value = '';
+      open.value = false;
     },
-    {
-      onSuccess: () => {
-        name.value = '';
-        open.value = false;
-      },
-    },
-  );
+  });
 }
 </script>
 
@@ -75,6 +103,12 @@ function onSubmit(): void {
       <UiTextField v-model="name" :label="t('pages.groups.nameLabel')" />
       <UiTextField v-model="admissionYear" :label="t('pages.groups.admissionYearLabel')" />
       <UiSelect v-model="shift" :label="t('pages.groups.shiftLabel')" :options="shiftOptions" />
+      <UiSelect
+        v-if="canAssignCurator"
+        v-model="curatorId"
+        :label="t('pages.groups.curatorLabel')"
+        :options="curatorOptions"
+      />
       <UiStatus v-if="createMut.isError.value" tone="danger" :label="t('common.loadError')" />
     </form>
     <template #footer>

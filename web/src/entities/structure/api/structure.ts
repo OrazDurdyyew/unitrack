@@ -2,6 +2,7 @@ import { api, type components } from '@/shared/api';
 
 export type Faculty = components['schemas']['Faculty'];
 export type CreateFacultyRequest = components['schemas']['CreateFacultyRequest'];
+export type UpdateFacultyRequest = components['schemas']['UpdateFacultyRequest'];
 export type Dormitory = components['schemas']['Dormitory'];
 export type CreateDormitoryRequest = components['schemas']['CreateDormitoryRequest'];
 export type AcademicYear = components['schemas']['AcademicYear'];
@@ -24,6 +25,17 @@ export async function createFaculty(body: CreateFacultyRequest): Promise<Faculty
   const { data, response } = await api.POST('/faculties', { body });
   if (data === undefined) {
     throw new Error(`faculty_create_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
+export async function updateFaculty(id: string, body: UpdateFacultyRequest): Promise<Faculty> {
+  const { data, response } = await api.PATCH('/faculties/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) {
+    throw new Error(`faculty_update_failed:${String(response.status)}`);
   }
   return data;
 }
