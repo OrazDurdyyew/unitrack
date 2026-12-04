@@ -276,3 +276,68 @@ func TestReports_SyncUnmarkedAuthorOnlyDuplicate409AndSettings(t *testing.T) {
 		t.Fatalf("rector approve = %q err=%v", st, err)
 	}
 }
+
+func TestService_ListFilteredPaginationAndDates(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := reports.NewService(pool)
+
+	var facID, g1, g2, authorID, rtLineup, rtEvent uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('ITF', 'IT') RETURNING id`).Scan(&facID); err != nil {
+		t.Fatalf("insert fac: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'IT-1', 2026, 'morning') RETURNING id`, facID).Scan(&g1); err != nil {
+		t.Fatalf("insert g1: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'IT-2', 2026, 'morning') RETURNING id`, facID).Scan(&g2); err != nil {
+		t.Fatalf("insert g2: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('vdean_pg', 'Vice Dean', 'h', 'vice_dean', $1) RETURNING id`, facID).Scan(&authorID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	for _, g := range []uuid.UUID{g1, g2} {
+		if _, err := pool.Exec(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ($1, $2, $3)`, "Студент "+g.String()[:4], "CARD-"+g.String()[:6], g); err != nil {
+			t.Fatalf("insert student: %v", err)
+		}
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'morning_lineup'`).Scan(&rtLineup); err != nil {
+		t.Fatalf("select morning_lineup: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'event'`).Scan(&rtEvent); err != nil {
+		t.Fatalf("select event: %v", err)
+	}
+
+	ashTZ := time.FixedZone("Asia/Ashgabat", 5*3600)
+	nowAsh := time.Now().In(ashTZ)
+	today := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+	yesterday := today.AddDate(0, 0, -1)
+
+	if _, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtLineup, GroupID: g1, ReportDate: today, AuthorID: authorID}); err != nil {
+		t.Fatalf("create rep1: %v", err)
+	}
+	if _, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtLineup, GroupID: g2, ReportDate: yesterday, AuthorID: authorID}); err != nil {
+		t.Fatalf("create rep2: %v", err)
+	}
+	if _, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtEvent, GroupID: g1, ReportDate: today, Title: "Семинар", AuthorID: authorID}); err != nil {
+		t.Fatalf("create rep3: %v", err)
+	}
+
+	p1, more1, err := svc.ListFiltered(ctx, reports.ListFilter{FacultyID: &facID, Limit: 2, Offset: 0})
+	if err != nil || len(p1) != 2 || !more1 {
+		t.Fatalf("expected 2 items & hasMore=true, got len=%d more=%v err=%v", len(p1), more1, err)
+	}
+	p2, more2, err := svc.ListFiltered(ctx, reports.ListFilter{FacultyID: &facID, Limit: 2, Offset: 2})
+	if err != nil || len(p2) != 1 || more2 {
+		t.Fatalf("expected 1 item & hasMore=false, got len=%d more=%v err=%v", len(p2), more2, err)
+	}
+
+	byDate, _, err := svc.ListFiltered(ctx, reports.ListFilter{DateFrom: &yesterday, DateTo: &yesterday, Limit: 50})
+	if err != nil || len(byDate) != 1 || byDate[0].GroupID != g2 {
+		t.Fatalf("expected 1 report for yesterday g2, got %+v err=%v", byDate, err)
+	}
+
+	byTypeAndGroup, _, err := svc.ListFiltered(ctx, reports.ListFilter{GroupID: &g1, ReportTypeID: &rtEvent, Limit: 50})
+	if err != nil || len(byTypeAndGroup) != 1 || byTypeAndGroup[0].ReportTypeID != rtEvent {
+		t.Fatalf("expected 1 event report for g1, got %+v err=%v", byTypeAndGroup, err)
+	}
+}

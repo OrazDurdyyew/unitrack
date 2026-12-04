@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -48,10 +49,9 @@ func (s *Server) ListReports(w http.ResponseWriter, r *http.Request, params gen.
 	if !ok {
 		return
 	}
-	limit := 50
-	if params.Limit != nil {
-		limit = *params.Limit
-	}
+	limit := normalizePageLimit(params.Limit)
+	offset := parseOffsetCursor(params.Cursor)
+
 	var st *string
 	if params.Status != nil {
 		v := string(*params.Status)
@@ -72,16 +72,26 @@ func (s *Server) ListReports(w http.ResponseWriter, r *http.Request, params gen.
 			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчётам другого факультета", "")
 			return
 		}
+		if params.GroupId != nil && !s.canAccessGroup(r.Context(), claims, *params.GroupId) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчётам группы другого факультета", "")
+			return
+		}
 		facultyID = fid
 	case platformauth.ScopeOwnGroups:
 		if facultyID != nil {
 			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчётам факультета", "")
 			return
 		}
-		_, ids, err := s.allowedGroupIDs(r.Context(), claims)
+		allowedMap, ids, err := s.allowedGroupIDs(r.Context(), claims)
 		if err != nil {
 			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
 			return
+		}
+		if params.GroupId != nil {
+			if _, ok := allowedMap[*params.GroupId]; !ok {
+				httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к отчётам чужой группы", "")
+				return
+			}
 		}
 		if len(ids) == 0 {
 			httpserver.WriteJSON(w, http.StatusOK, gen.ReportListResponse{Items: []gen.ReportSummary{}, Page: gen.PageInfo{HasMore: false}})
@@ -92,7 +102,27 @@ func (s *Server) ListReports(w http.ResponseWriter, r *http.Request, params gen.
 	case platformauth.ScopeAll:
 	}
 
-	items, err := s.reports.ListByScope(r.Context(), st, facultyID, groupIDs, filterByGroups, limit)
+	var dateFrom, dateTo *time.Time
+	if params.DateFrom != nil {
+		t := params.DateFrom.Time
+		dateFrom = &t
+	}
+	if params.DateTo != nil {
+		t := params.DateTo.Time
+		dateTo = &t
+	}
+	items, hasMore, err := s.reports.ListFiltered(r.Context(), reports.ListFilter{
+		Status:           st,
+		FacultyID:        facultyID,
+		GroupID:          params.GroupId,
+		GroupIDs:         groupIDs,
+		FilterByGroupIDs: filterByGroups,
+		ReportTypeID:     params.ReportTypeId,
+		DateFrom:         dateFrom,
+		DateTo:           dateTo,
+		Limit:            limit,
+		Offset:           offset,
+	})
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения отчётов", "")
 		return
@@ -101,7 +131,10 @@ func (s *Server) ListReports(w http.ResponseWriter, r *http.Request, params gen.
 	for _, sm := range items {
 		out = append(out, mapReportSummary(sm))
 	}
-	httpserver.WriteJSON(w, http.StatusOK, gen.ReportListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+	httpserver.WriteJSON(w, http.StatusOK, gen.ReportListResponse{
+		Items: out,
+		Page:  gen.PageInfo{HasMore: hasMore, NextCursor: makeNextCursor(offset, len(out), hasMore)},
+	})
 }
 
 func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.CreateReportParams) {

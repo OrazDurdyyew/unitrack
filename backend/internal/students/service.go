@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,6 +60,18 @@ type UpdateInput struct {
 	Status            *string
 }
 
+type ListFilter struct {
+	FacultyID        *uuid.UUID
+	GroupID          *uuid.UUID
+	GroupIDs         []uuid.UUID
+	FilterByGroupIDs bool
+	Status           *string
+	LivesInDormitory *bool
+	Query            *string
+	Limit            int
+	Offset           int
+}
+
 type Service struct {
 	pool *pgxpool.Pool
 }
@@ -72,21 +85,52 @@ func (s *Service) List(ctx context.Context, groupID *uuid.UUID, limit int) ([]St
 }
 
 func (s *Service) ListByScope(ctx context.Context, groupID *uuid.UUID, groupIDs []uuid.UUID, filterByGroupIDs bool, limit int) ([]Student, error) {
+	items, _, err := s.ListFiltered(ctx, ListFilter{
+		GroupID:          groupID,
+		GroupIDs:         groupIDs,
+		FilterByGroupIDs: filterByGroupIDs,
+		Limit:            limit,
+	})
+	return items, err
+}
+
+// ListFiltered возвращает страницу студентов с учётом области видимости и фильтров.
+func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Student, bool, error) {
+	limit := f.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	var qPattern *string
+	if f.Query != nil {
+		if trimmed := strings.TrimSpace(*f.Query); trimmed != "" {
+			p := "%" + trimmed + "%"
+			qPattern = &p
+		}
+	}
 	const q = `
-		SELECT id, full_name, student_card_number, group_id, is_group_leader,
-		       dormitory_id, dormitory_room, phone, status, is_active
-		FROM students
-		WHERE ($1::uuid IS NULL OR group_id = $1)
-		  AND ($2::boolean = false OR group_id = ANY($3))
-		ORDER BY full_name
-		LIMIT $4
+		SELECT st.id, st.full_name, st.student_card_number, st.group_id, st.is_group_leader,
+		       st.dormitory_id, st.dormitory_room, st.phone, st.status, st.is_active
+		FROM students st
+		JOIN study_groups sg ON sg.id = st.group_id
+		WHERE ($1::uuid IS NULL OR sg.faculty_id = $1)
+		  AND ($2::uuid IS NULL OR st.group_id = $2)
+		  AND ($3::boolean = false OR st.group_id = ANY($4))
+		  AND ($5::text IS NULL OR st.status = $5)
+		  AND ($6::boolean IS NULL OR (($6 = true AND st.dormitory_id IS NOT NULL) OR ($6 = false AND st.dormitory_id IS NULL)))
+		  AND ($7::text IS NULL OR st.full_name ILIKE $7 OR st.student_card_number ILIKE $7)
+		ORDER BY st.full_name ASC, st.id ASC
+		LIMIT $8 OFFSET $9
 	`
-	rows, err := s.pool.Query(ctx, q, groupID, filterByGroupIDs, groupIDs, limit)
+	rows, err := s.pool.Query(ctx, q,
+		f.FacultyID, f.GroupID, f.FilterByGroupIDs, f.GroupIDs,
+		f.Status, f.LivesInDormitory, qPattern, limit+1, offset,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("список студентов: %w", err)
+		return nil, false, fmt.Errorf("список студентов: %w", err)
 	}
 	defer rows.Close()
 
@@ -97,11 +141,18 @@ func (s *Service) ListByScope(ctx context.Context, groupID *uuid.UUID, groupIDs 
 			&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
 			&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
 		); err != nil {
-			return nil, fmt.Errorf("чтение студента: %w", err)
+			return nil, false, fmt.Errorf("чтение студента: %w", err)
 		}
 		items = append(items, st)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return items, hasMore, nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Student, error) {

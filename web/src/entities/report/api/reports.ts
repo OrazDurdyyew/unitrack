@@ -1,9 +1,11 @@
-import { api, type components } from '@/shared/api';
+import { api, type components, type paths } from '@/shared/api';
 
 export type ReportType = components['schemas']['ReportType'];
 export type ReportStatus = components['schemas']['ReportStatus'];
 export type AttendanceState = components['schemas']['AttendanceState'];
 export type ReportSummary = components['schemas']['ReportSummary'];
+export type ReportListResponse = components['schemas']['ReportListResponse'];
+export type ListReportsParams = NonNullable<paths['/reports']['get']['parameters']['query']>;
 export type ReportItem = components['schemas']['ReportItem'];
 export type ReportHistoryDiffItem = components['schemas']['ReportHistoryDiffItem'];
 export type ReportHistoryEntry = components['schemas']['ReportHistoryEntry'];
@@ -18,16 +20,17 @@ export async function listReportTypes(): Promise<ReportType[]> {
   return data.items;
 }
 
-export async function listReports(params?: {
-  status?: ReportStatus;
-  date_from?: string;
-  date_to?: string;
-}): Promise<ReportSummary[]> {
+export async function listReportsPage(params?: ListReportsParams): Promise<ReportListResponse> {
   const { data, response } = await api.GET('/reports', {
     params: params ? { query: params } : {},
   });
   if (data === undefined) throw new Error(`reports_load_failed:${String(response.status)}`);
-  return data.items;
+  return data;
+}
+
+export async function listReports(params?: ListReportsParams): Promise<ReportSummary[]> {
+  const res = await listReportsPage(params);
+  return res.items;
 }
 
 export async function getReport(id: string): Promise<ReportDetail> {

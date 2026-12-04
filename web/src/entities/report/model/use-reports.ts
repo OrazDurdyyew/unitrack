@@ -7,11 +7,13 @@ import {
   createReport,
   getReport,
   listReports,
+  listReportsPage,
   listReportTypes,
   returnReport,
   submitReport,
   updateReportItems,
   type CreateReportRequest,
+  type ListReportsParams,
   type ReportStatus,
   type UpdateReportItemPatch,
 } from '../api/reports';
@@ -20,6 +22,13 @@ export function useReportTypesQuery() {
   return useQuery({
     queryKey: ['report-types'],
     queryFn: listReportTypes,
+  });
+}
+
+export function useReportsPageQuery(params: MaybeRefOrGetter<ListReportsParams>) {
+  return useQuery({
+    queryKey: ['reports', 'page', () => toValue(params)],
+    queryFn: () => listReportsPage(toValue(params)),
   });
 }
 

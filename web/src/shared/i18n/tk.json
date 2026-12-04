@@ -30,6 +30,18 @@
     "create": "Döretmek",
     "cancel": "Ýatyrmak",
     "save": "Ýatda saklamak",
+    "prevPage": "Yza",
+    "nextPage": "Öňe",
+    "pageNumber": "Sahypa {page}",
+    "entityTypes": {
+      "report": "Hasabat",
+      "change_request": "Üýtgetme haýyşy",
+      "student": "Talyp",
+      "study_group": "Okuw topary",
+      "user": "Ulanyjy",
+      "report_type": "Hasabat görnüşi",
+      "settings": "Sazlamalar"
+    },
     "shifts": {
       "morning": "Irki çalşyk",
       "afternoon": "Öýlänki çalşyk"
@@ -148,6 +160,10 @@
       "editButton": "Üýtget",
       "editTitle": "Talyp kartasy",
       "statusLabel": "Okuw ýagdaýy",
+      "facultyFilterLabel": "Fakultet",
+      "dormitoryFilterLabel": "Umumy ýaşaýyş jaýy",
+      "dormitoryOnly": "Ýatakhana ýaşaýjysy",
+      "dormitoryNone": "Ýatakhanada däl",
       "colActions": "Dolandyryş",
       "groupLabel": "Okuw topary",
       "phoneLabel": "Telefon (hökmany däl)",
@@ -199,7 +215,14 @@
       "colAttendance": "Gatnaşyk",
       "colAuthor": "Awtor",
       "colStatus": "Ýagdaýy",
-      "batchApprove": "Saýlananlary tassykla ({count})"
+      "batchApprove": "Saýlananlary tassykla ({count})",
+      "batchApproveNotice": "Tassyklanan hasabatlar: {approved}.",
+      "batchApproveNoticeWithSkipped": "Tassyklanan hasabatlar: {approved}, sypdyrylan: {skipped}.",
+      "facultyFilter": "Fakultet",
+      "groupFilter": "Topar",
+      "typeFilter": "Hasabat görnüşi",
+      "dateFromFilter": "Başlangyç sene",
+      "dateToFilter": "Ahyrky sene"
     },
     "reportDetail": {
       "title": "Hasabat kartasy",
@@ -283,6 +306,9 @@
       "colActor": "Ulanyjy",
       "colAction": "Hereket",
       "colEntity": "Obýekt",
+      "colDevice": "Enjam",
+      "colValues": "Bahalar",
+      "entityFilterLabel": "Obýekt görnüşi",
       "colTime": "Wagt"
     },
     "notifications": {

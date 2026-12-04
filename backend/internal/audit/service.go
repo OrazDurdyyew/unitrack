@@ -71,8 +71,17 @@ func (s *Service) List(ctx context.Context, entityType *string, limit int) ([]En
 
 // ListScoped возвращает последние записи журнала аудита с опциональной областью факультета.
 func (s *Service) ListScoped(ctx context.Context, entityType *string, facultyID *uuid.UUID, limit int) ([]Entry, error) {
+	items, _, err := s.ListScopedPaginated(ctx, entityType, facultyID, limit, 0)
+	return items, err
+}
+
+// ListScopedPaginated возвращает страницу записей журнала аудита с опциональной областью факультета.
+func (s *Service) ListScopedPaginated(ctx context.Context, entityType *string, facultyID *uuid.UUID, limit, offset int) ([]Entry, bool, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	const q = `
 		SELECT a.id, a.actor_id, u.full_name, a.device_info, a.action, a.entity_type, a.entity_id,
@@ -87,11 +96,11 @@ func (s *Service) ListScoped(ctx context.Context, entityType *string, facultyID 
 		       OR (a.entity_type = 'student' AND EXISTS (SELECT 1 FROM students st JOIN study_groups sg ON sg.id = st.group_id WHERE st.id = a.entity_id AND sg.faculty_id = $2))
 		       OR (a.entity_type = 'change_request' AND EXISTS (SELECT 1 FROM change_requests cr JOIN reports r ON r.id = cr.report_id WHERE cr.id = a.entity_id AND r.faculty_id = $2)))
 		ORDER BY a.created_at DESC, a.id DESC
-		LIMIT $3
+		LIMIT $3 OFFSET $4
 	`
-	rows, err := s.pool.Query(ctx, q, entityType, facultyID, limit)
+	rows, err := s.pool.Query(ctx, q, entityType, facultyID, limit+1, offset)
 	if err != nil {
-		return nil, fmt.Errorf("чтение журнала аудита: %w", err)
+		return nil, false, fmt.Errorf("чтение журнала аудита: %w", err)
 	}
 	defer rows.Close()
 
@@ -99,9 +108,16 @@ func (s *Service) ListScoped(ctx context.Context, entityType *string, facultyID 
 	for rows.Next() {
 		var e Entry
 		if err := rows.Scan(&e.ID, &e.ActorID, &e.ActorName, &e.DeviceInfo, &e.Action, &e.EntityType, &e.EntityID, &e.OldValueText, &e.NewValueText, &e.CreatedAt); err != nil {
-			return nil, fmt.Errorf("чтение строки аудита: %w", err)
+			return nil, false, fmt.Errorf("чтение строки аудита: %w", err)
 		}
 		items = append(items, e)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return items, hasMore, nil
 }

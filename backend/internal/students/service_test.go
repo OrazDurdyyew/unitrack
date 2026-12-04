@@ -85,3 +85,77 @@ func TestStudents_CRUDAtomicTransferAndScope(t *testing.T) {
 		t.Fatalf("expected 0 students left in g1, got %d", len(scoped))
 	}
 }
+
+func TestService_ListFilteredPaginationAndFilters(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := students.NewService(pool)
+
+	var facA, facB, gA, gB, dormID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('FA', 'Fac A') RETURNING id`).Scan(&facA); err != nil {
+		t.Fatalf("insert facA: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('FB', 'Fac B') RETURNING id`).Scan(&facB); err != nil {
+		t.Fatalf("insert facB: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'A-1', 2026, 'morning') RETURNING id`, facA).Scan(&gA); err != nil {
+		t.Fatalf("insert gA: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'B-1', 2026, 'morning') RETURNING id`, facB).Scan(&gB); err != nil {
+		t.Fatalf("insert gB: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO dormitories (name) VALUES ('Общежитие №1') RETURNING id`).Scan(&dormID); err != nil {
+		t.Fatalf("insert dorm: %v", err)
+	}
+
+	room := "101"
+	for _, tc := range []struct {
+		name string
+		card string
+		grp  uuid.UUID
+		dorm *uuid.UUID
+		rm   *string
+	}{
+		{"Атаев Берди", "PA-1", gA, &dormID, &room},
+		{"Байрамов Довран", "PA-2", gA, nil, nil},
+		{"Векилов Кемал", "PA-3", gA, &dormID, &room},
+		{"Гелдиев Сердар", "PB-1", gB, nil, nil},
+	} {
+		if _, err := svc.Create(ctx, students.CreateInput{
+			FullName:          tc.name,
+			StudentCardNumber: tc.card,
+			GroupID:           tc.grp,
+			DormitoryID:       tc.dorm,
+			DormitoryRoom:     tc.rm,
+		}); err != nil {
+			t.Fatalf("create %s: %v", tc.card, err)
+		}
+	}
+
+	page1, hasMore1, err := svc.ListFiltered(ctx, students.ListFilter{FacultyID: &facA, Limit: 2, Offset: 0})
+	if err != nil {
+		t.Fatalf("page1: %v", err)
+	}
+	if len(page1) != 2 || !hasMore1 {
+		t.Fatalf("expected 2 items & hasMore=true on page1, got len=%d hasMore=%v", len(page1), hasMore1)
+	}
+	page2, hasMore2, err := svc.ListFiltered(ctx, students.ListFilter{FacultyID: &facA, Limit: 2, Offset: 2})
+	if err != nil {
+		t.Fatalf("page2: %v", err)
+	}
+	if len(page2) != 1 || hasMore2 {
+		t.Fatalf("expected 1 item & hasMore=false on page2, got len=%d hasMore=%v", len(page2), hasMore2)
+	}
+
+	inDorm := true
+	dormList, _, err := svc.ListFiltered(ctx, students.ListFilter{FacultyID: &facA, LivesInDormitory: &inDorm, Limit: 50})
+	if err != nil || len(dormList) != 2 {
+		t.Fatalf("expected 2 dorm students in facA, got len=%d err=%v", len(dormList), err)
+	}
+
+	q := "Байрамов"
+	qList, _, err := svc.ListFiltered(ctx, students.ListFilter{Query: &q, Limit: 50})
+	if err != nil || len(qList) != 1 || qList[0].StudentCardNumber != "PA-2" {
+		t.Fatalf("expected PA-2 on query filter, got %+v err=%v", qList, err)
+	}
+}

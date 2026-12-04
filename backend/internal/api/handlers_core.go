@@ -331,10 +331,31 @@ func (s *Server) ListStudents(w http.ResponseWriter, r *http.Request, params gen
 	if !ok {
 		return
 	}
-	limit := 50
-	if params.Limit != nil {
-		limit = *params.Limit
+	limit := normalizePageLimit(params.Limit)
+	offset := parseOffsetCursor(params.Cursor)
+
+	facultyID := params.FacultyId
+	scope := platformauth.ScopeForRole(claims.Role)
+	switch scope {
+	case platformauth.ScopeFaculty:
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.StudentListResponse{Items: []gen.Student{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		if facultyID != nil && *facultyID != *fid {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к студентам другого факультета", "")
+			return
+		}
+		facultyID = fid
+	case platformauth.ScopeOwnGroups:
+		if facultyID != nil {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к студентам факультета", "")
+			return
+		}
+	case platformauth.ScopeAll:
 	}
+
 	allowedMap, allowedIDs, err := s.allowedGroupIDs(r.Context(), claims)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
@@ -351,7 +372,22 @@ func (s *Server) ListStudents(w http.ResponseWriter, r *http.Request, params gen
 		return
 	}
 
-	items, err := s.students.ListByScope(r.Context(), params.GroupId, allowedIDs, allowedMap != nil, limit)
+	var status *string
+	if params.Status != nil {
+		v := string(*params.Status)
+		status = &v
+	}
+	items, hasMore, err := s.students.ListFiltered(r.Context(), students.ListFilter{
+		FacultyID:        facultyID,
+		GroupID:          params.GroupId,
+		GroupIDs:         allowedIDs,
+		FilterByGroupIDs: allowedMap != nil,
+		Status:           status,
+		LivesInDormitory: params.LivesInDormitory,
+		Query:            params.Q,
+		Limit:            limit,
+		Offset:           offset,
+	})
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студентов", "")
 		return
@@ -360,7 +396,10 @@ func (s *Server) ListStudents(w http.ResponseWriter, r *http.Request, params gen
 	for _, st := range items {
 		out = append(out, mapStudentScoped(st, allowedMap))
 	}
-	httpserver.WriteJSON(w, http.StatusOK, gen.StudentListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+	httpserver.WriteJSON(w, http.StatusOK, gen.StudentListResponse{
+		Items: out,
+		Page:  gen.PageInfo{HasMore: hasMore, NextCursor: makeNextCursor(offset, len(out), hasMore)},
+	})
 }
 
 func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.CreateStudentParams) {
@@ -653,10 +692,9 @@ func (s *Server) ListAuditLog(w http.ResponseWriter, r *http.Request, params gen
 	if !ok {
 		return
 	}
-	limit := 50
-	if params.Limit != nil {
-		limit = *params.Limit
-	}
+	limit := normalizePageLimit(params.Limit)
+	offset := parseOffsetCursor(params.Cursor)
+
 	var facultyID *uuid.UUID
 	scope := platformauth.ScopeForRole(claims.Role)
 	switch scope {
@@ -673,7 +711,7 @@ func (s *Server) ListAuditLog(w http.ResponseWriter, r *http.Request, params gen
 	case platformauth.ScopeAll:
 	}
 
-	items, err := s.audit.ListScoped(r.Context(), params.EntityType, facultyID, limit)
+	items, hasMore, err := s.audit.ListScopedPaginated(r.Context(), params.EntityType, facultyID, limit, offset)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения аудита", "")
 		return
@@ -693,5 +731,8 @@ func (s *Server) ListAuditLog(w http.ResponseWriter, r *http.Request, params gen
 			CreatedAt:  e.CreatedAt,
 		})
 	}
-	httpserver.WriteJSON(w, http.StatusOK, gen.AuditLogListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+	httpserver.WriteJSON(w, http.StatusOK, gen.AuditLogListResponse{
+		Items: out,
+		Page:  gen.PageInfo{HasMore: hasMore, NextCursor: makeNextCursor(offset, len(out), hasMore)},
+	})
 }

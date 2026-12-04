@@ -30,6 +30,18 @@
     "create": "Создать",
     "cancel": "Отмена",
     "save": "Сохранить",
+    "prevPage": "Назад",
+    "nextPage": "Вперёд",
+    "pageNumber": "Стр. {page}",
+    "entityTypes": {
+      "report": "Отчёт",
+      "change_request": "Запрос на изменение",
+      "student": "Студент",
+      "study_group": "Учебная группа",
+      "user": "Пользователь",
+      "report_type": "Тип отчёта",
+      "settings": "Настройки"
+    },
     "shifts": {
       "morning": "Утренняя",
       "afternoon": "Обеденная"
@@ -148,6 +160,10 @@
       "editButton": "Изменить",
       "editTitle": "Карточка студента",
       "statusLabel": "Статус обучения",
+      "facultyFilterLabel": "Факультет",
+      "dormitoryFilterLabel": "Общежитие",
+      "dormitoryOnly": "Проживает в общежитии",
+      "dormitoryNone": "Не в общежитии",
       "colActions": "Управление",
       "groupLabel": "Учебная группа",
       "phoneLabel": "Телефон (необязательно)",
@@ -199,7 +215,14 @@
       "colAttendance": "Посещаемость",
       "colAuthor": "Автор",
       "colStatus": "Статус",
-      "batchApprove": "Утвердить выбранные ({count})"
+      "batchApprove": "Утвердить выбранные ({count})",
+      "batchApproveNotice": "Утверждено отчётов: {approved}.",
+      "batchApproveNoticeWithSkipped": "Утверждено отчётов: {approved}, пропущено: {skipped}.",
+      "facultyFilter": "Факультет",
+      "groupFilter": "Группа",
+      "typeFilter": "Тип отчёта",
+      "dateFromFilter": "С даты",
+      "dateToFilter": "По дату"
     },
     "reportDetail": {
       "title": "Карточка отчёта",
@@ -283,6 +306,9 @@
       "colActor": "Пользователь",
       "colAction": "Действие",
       "colEntity": "Объект",
+      "colDevice": "Устройство",
+      "colValues": "Значения",
+      "entityFilterLabel": "Тип объекта",
       "colTime": "Время"
     },
     "notifications": {

@@ -4,10 +4,19 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 import {
   createStudent,
   listStudents,
+  listStudentsPage,
   updateStudent,
   type CreateStudentRequest,
+  type ListStudentsParams,
   type UpdateStudentRequest,
 } from '../api/students';
+
+export function useStudentsPageQuery(params: MaybeRefOrGetter<ListStudentsParams>) {
+  return useQuery({
+    queryKey: ['students', 'page', () => toValue(params)],
+    queryFn: () => listStudentsPage(toValue(params)),
+  });
+}
 
 export function useStudentsQuery(
   groupId?: MaybeRefOrGetter<string | undefined>,
@@ -18,7 +27,7 @@ export function useStudentsQuery(
     queryFn: () => {
       const gid = toValue(groupId);
       const search = toValue(q);
-      const params: { group_id?: string; q?: string } = {};
+      const params: ListStudentsParams = {};
       if (gid) params.group_id = gid;
       if (search) params.q = search;
       return listStudents(params);

@@ -240,13 +240,43 @@ func (s *Service) UpdateType(ctx context.Context, id uuid.UUID, in UpdateReportT
 	return cur, nil
 }
 
+type ListFilter struct {
+	Status           *string
+	FacultyID        *uuid.UUID
+	GroupID          *uuid.UUID
+	GroupIDs         []uuid.UUID
+	FilterByGroupIDs bool
+	ReportTypeID     *uuid.UUID
+	DateFrom         *time.Time
+	DateTo           *time.Time
+	Limit            int
+	Offset           int
+}
+
 func (s *Service) List(ctx context.Context, status *string, limit int) ([]Summary, error) {
 	return s.ListByScope(ctx, status, nil, nil, false, limit)
 }
 
 func (s *Service) ListByScope(ctx context.Context, status *string, facultyID *uuid.UUID, groupIDs []uuid.UUID, filterByGroupIDs bool, limit int) ([]Summary, error) {
+	items, _, err := s.ListFiltered(ctx, ListFilter{
+		Status:           status,
+		FacultyID:        facultyID,
+		GroupIDs:         groupIDs,
+		FilterByGroupIDs: filterByGroupIDs,
+		Limit:            limit,
+	})
+	return items, err
+}
+
+// ListFiltered возвращает страницу сводок отчётов с фильтрами и областью доступа.
+func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Summary, bool, error) {
+	limit := f.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
 	}
 	const q = `
 		SELECT
@@ -265,14 +295,21 @@ func (s *Service) ListByScope(ctx context.Context, status *string, facultyID *uu
 		LEFT JOIN report_items ri ON ri.report_id = r.id
 		WHERE ($1::text IS NULL OR r.status = $1)
 		  AND ($2::uuid IS NULL OR r.faculty_id = $2)
-		  AND ($3::boolean = false OR r.group_id = ANY($4))
+		  AND ($3::uuid IS NULL OR r.group_id = $3)
+		  AND ($4::boolean = false OR r.group_id = ANY($5))
+		  AND ($6::uuid IS NULL OR r.report_type_id = $6)
+		  AND ($7::date IS NULL OR r.report_date >= $7::date)
+		  AND ($8::date IS NULL OR r.report_date <= $8::date)
 		GROUP BY r.id, rt.name, sg.name, u.full_name
-		ORDER BY r.report_date DESC, r.created_at DESC
-		LIMIT $5
+		ORDER BY r.report_date DESC, r.created_at DESC, r.id DESC
+		LIMIT $9 OFFSET $10
 	`
-	rows, err := s.pool.Query(ctx, q, status, facultyID, filterByGroupIDs, groupIDs, limit)
+	rows, err := s.pool.Query(ctx, q,
+		f.Status, f.FacultyID, f.GroupID, f.FilterByGroupIDs, f.GroupIDs,
+		f.ReportTypeID, f.DateFrom, f.DateTo, limit+1, offset,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("список отчётов: %w", err)
+		return nil, false, fmt.Errorf("список отчётов: %w", err)
 	}
 	defer rows.Close()
 
@@ -286,11 +323,18 @@ func (s *Service) ListByScope(ctx context.Context, status *string, facultyID *uu
 			&sm.TotalCount, &sm.PresentCount, &sm.AbsentCount, &sm.UnmarkedCount,
 			&sm.SubmittedAt, &sm.ApprovedAt, &sm.CreatedAt, &sm.UpdatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("чтение строки отчёта: %w", err)
+			return nil, false, fmt.Errorf("чтение строки отчёта: %w", err)
 		}
 		items = append(items, sm)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return items, hasMore, nil
 }
 
 func (s *Service) GetDetail(ctx context.Context, reportID uuid.UUID) (Detail, error) {

@@ -1,27 +1,115 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
 import {
   useBatchApproveReportsMutation,
-  useReportsQuery,
+  useReportsPageQuery,
+  useReportTypesQuery,
+  type ListReportsParams,
   type ReportStatus,
   type ReportSummary,
 } from '@/entities/report';
+import { useSessionStore } from '@/entities/session';
+import { useFacultiesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import { CreateReportDialog } from '@/features/create-report';
 import { useAccess } from '@/shared/lib/access';
+import { formatAshgabatDate } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
-import { UiButton, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
+import {
+  UiButton,
+  UiEmptyState,
+  UiPageHeader,
+  UiSelect,
+  UiSpinner,
+  UiStatus,
+  UiTextField,
+} from '@/shared/ui';
 
 const { t } = useI18n();
 const { can } = useAccess();
-const { localizeReportType, localizeUserName } = useLocalizer();
+const session = useSessionStore();
+const { localizeFaculty, localizeReportType, localizeUserName } = useLocalizer();
+
 const selectedStatus = ref<ReportStatus | undefined>(undefined);
+const selectedFacultyId = ref('');
+const selectedGroupId = ref('');
+const selectedReportTypeId = ref('');
+const dateFrom = ref('');
+const dateTo = ref('');
+const cursorStack = ref<(string | undefined)[]>([undefined]);
+const currentCursor = computed(() => cursorStack.value[cursorStack.value.length - 1]);
+const pageNumber = computed(() => cursorStack.value.length);
+
 const createOpen = ref(false);
 const selectedIds = ref<string[]>([]);
-const reports = useReportsQuery(selectedStatus);
+const batchResult = ref<{ approved: number; skipped: number } | null>(null);
+
+const canPickFaculty = computed(() => !session.user?.faculty_id);
+const effectiveFacultyId = computed<string | undefined>(() => {
+  if (selectedFacultyId.value) return selectedFacultyId.value;
+  return session.user?.faculty_id ?? undefined;
+});
+
+const faculties = useFacultiesQuery();
+const groups = useStudyGroupsQuery(effectiveFacultyId);
+const reportTypes = useReportTypesQuery();
+
+watch(selectedFacultyId, () => {
+  selectedGroupId.value = '';
+});
+
+watch(
+  [selectedStatus, selectedFacultyId, selectedGroupId, selectedReportTypeId, dateFrom, dateTo],
+  () => {
+    cursorStack.value = [undefined];
+  },
+);
+
+const queryParams = computed<ListReportsParams>(() => {
+  const p: ListReportsParams = { limit: 25 };
+  if (currentCursor.value) p.cursor = currentCursor.value;
+  if (selectedStatus.value) p.status = selectedStatus.value;
+  if (canPickFaculty.value && selectedFacultyId.value) p.faculty_id = selectedFacultyId.value;
+  if (selectedGroupId.value) p.group_id = selectedGroupId.value;
+  if (selectedReportTypeId.value) p.report_type_id = selectedReportTypeId.value;
+  if (dateFrom.value && /^\d{4}-\d{2}-\d{2}$/.test(dateFrom.value.trim())) {
+    p.date_from = dateFrom.value.trim();
+  }
+  if (dateTo.value && /^\d{4}-\d{2}-\d{2}$/.test(dateTo.value.trim())) {
+    p.date_to = dateTo.value.trim();
+  }
+  return p;
+});
+
+const reportsPage = useReportsPageQuery(queryParams);
+const reportItems = computed(() => reportsPage.data.value?.items ?? []);
+const hasMore = computed(() => Boolean(reportsPage.data.value?.page.has_more));
+const nextCursor = computed(() => reportsPage.data.value?.page.next_cursor ?? undefined);
+
 const batchApproveMut = useBatchApproveReportsMutation();
+
+const facultyOptions = computed(() => [
+  { value: '', label: t('common.all') },
+  ...(faculties.data.value ?? []).map((f) => ({
+    value: f.id,
+    label: localizeFaculty(f.code || f.name),
+  })),
+]);
+
+const groupOptions = computed(() => [
+  { value: '', label: t('common.all') },
+  ...(groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
+]);
+
+const reportTypeOptions = computed(() => [
+  { value: '', label: t('common.all') },
+  ...(reportTypes.data.value ?? []).map((rt) => ({
+    value: rt.id,
+    label: localizeReportType(rt.name),
+  })),
+]);
 
 const canBatchApprove = computed(
   () => can('reports:approve_dean') || can('reports:approve_rectorate'),
@@ -45,10 +133,26 @@ function toggleSelect(id: string): void {
 function onBatchApprove(): void {
   if (selectedIds.value.length === 0) return;
   batchApproveMut.mutate(selectedIds.value, {
-    onSuccess: () => {
+    onSuccess: (res) => {
       selectedIds.value = [];
+      batchResult.value = {
+        approved: res.approved_ids.length,
+        skipped: res.skipped_ids.length,
+      };
     },
   });
+}
+
+function goNextPage(): void {
+  if (hasMore.value && nextCursor.value) {
+    cursorStack.value = [...cursorStack.value, nextCursor.value];
+  }
+}
+
+function goPrevPage(): void {
+  if (cursorStack.value.length > 1) {
+    cursorStack.value = cursorStack.value.slice(0, -1);
+  }
 }
 
 const statusFilters: readonly (ReportStatus | undefined)[] = [
@@ -106,16 +210,53 @@ function attendancePercent(present: number, total: number): string {
         </button>
       </div>
 
-      <div v-if="reports.isPending.value" class="reports-page__state">
+      <div class="reports-page__controls">
+        <UiSelect
+          v-if="canPickFaculty"
+          v-model="selectedFacultyId"
+          :label="t('pages.reports.facultyFilter')"
+          :options="facultyOptions"
+        />
+        <UiSelect
+          v-model="selectedGroupId"
+          :label="t('pages.reports.groupFilter')"
+          :options="groupOptions"
+        />
+        <UiSelect
+          v-model="selectedReportTypeId"
+          :label="t('pages.reports.typeFilter')"
+          :options="reportTypeOptions"
+        />
+        <UiTextField
+          v-model="dateFrom"
+          placeholder="YYYY-MM-DD"
+          :label="t('pages.reports.dateFromFilter')"
+        />
+        <UiTextField
+          v-model="dateTo"
+          placeholder="YYYY-MM-DD"
+          :label="t('pages.reports.dateToFilter')"
+        />
+      </div>
+
+      <div v-if="batchResult" class="reports-page__notice">
+        <UiStatus
+          :tone="batchResult.skipped > 0 ? 'wait' : 'ok'"
+          :label="
+            batchResult.skipped > 0
+              ? t('pages.reports.batchApproveNoticeWithSkipped', batchResult)
+              : t('pages.reports.batchApproveNotice', batchResult)
+          "
+        />
+      </div>
+
+      <div v-if="reportsPage.isPending.value" class="reports-page__state">
         <UiSpinner />
       </div>
-      <div v-else-if="reports.isError.value" class="reports-page__state">
+      <div v-else-if="reportsPage.isError.value" class="reports-page__state">
         <UiStatus tone="danger" :label="t('common.loadError')" />
       </div>
-      <UiEmptyState
-        v-else-if="!reports.data.value || reports.data.value.length === 0"
-        :title="t('common.empty')"
-      />
+      <UiEmptyState v-else-if="reportItems.length === 0" :title="t('common.empty')" />
       <table v-else class="reports-page__table">
         <thead>
           <tr>
@@ -129,7 +270,7 @@ function attendancePercent(present: number, total: number): string {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in reports.data.value" :key="r.id" class="reports-page__row">
+          <tr v-for="r in reportItems" :key="r.id" class="reports-page__row">
             <td v-if="canBatchApprove" class="reports-page__td">
               <input
                 v-if="canApproveRow(r)"
@@ -144,7 +285,9 @@ function attendancePercent(present: number, total: number): string {
               </RouterLink>
             </td>
             <td class="reports-page__td">{{ localizeReportType(r.report_type_name) }}</td>
-            <td class="reports-page__td reports-page__td--num">{{ r.report_date }}</td>
+            <td class="reports-page__td reports-page__td--num">
+              {{ formatAshgabatDate(r.report_date) }}
+            </td>
             <td class="reports-page__td reports-page__td--num">
               {{ attendancePercent(r.present_count, r.total_count) }}
               ({{ r.present_count }}/{{ r.total_count }})
@@ -159,6 +302,18 @@ function attendancePercent(present: number, total: number): string {
           </tr>
         </tbody>
       </table>
+
+      <footer v-if="pageNumber > 1 || hasMore" class="reports-page__pagination">
+        <UiButton size="sm" variant="ghost" :disabled="pageNumber <= 1" @click="goPrevPage">
+          {{ t('common.prevPage') }}
+        </UiButton>
+        <span class="reports-page__page-num">{{
+          t('common.pageNumber', { page: pageNumber })
+        }}</span>
+        <UiButton size="sm" variant="ghost" :disabled="!hasMore" @click="goNextPage">
+          {{ t('common.nextPage') }}
+        </UiButton>
+      </footer>
     </section>
   </main>
 </template>
@@ -182,6 +337,19 @@ function attendancePercent(present: number, total: number): string {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.reports-page__controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.reports-page__notice {
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-line-default);
 }
@@ -252,5 +420,20 @@ function attendancePercent(present: number, total: number): string {
 
 .reports-page__link:hover {
   color: var(--color-green-700);
+}
+
+.reports-page__pagination {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-line-default);
+}
+
+.reports-page__page-num {
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-500);
+  font-variant-numeric: tabular-nums;
 }
 </style>

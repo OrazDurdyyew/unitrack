@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -163,4 +164,33 @@ func requestDeviceInfo(r *http.Request) *string {
 func (s *Server) recordAudit(r *http.Request, actorID uuid.UUID, action, entityType string, entityID *uuid.UUID, oldVal, newVal any) {
 	// Ошибка записи аудита не прерывает основную операцию, но device_info сохраняется единообразно.
 	_ = s.audit.RecordWithDevice(r.Context(), actorID, requestDeviceInfo(r), action, entityType, entityID, oldVal, newVal)
+}
+
+func normalizePageLimit(limit *int) int {
+	if limit == nil || *limit <= 0 {
+		return 50
+	}
+	if *limit > 100 {
+		return 100
+	}
+	return *limit
+}
+
+func parseOffsetCursor(cursor *string) int {
+	if cursor == nil {
+		return 0
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(*cursor))
+	if err != nil || v < 0 {
+		return 0
+	}
+	return v
+}
+
+func makeNextCursor(offset, count int, hasMore bool) *string {
+	if !hasMore {
+		return nil
+	}
+	v := strconv.Itoa(offset + count)
+	return &v
 }
