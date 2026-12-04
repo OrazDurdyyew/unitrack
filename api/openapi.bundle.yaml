@@ -1187,6 +1187,61 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /students/{id}/attendance:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listStudentAttendance
+      tags:
+        - students
+      summary: История посещаемости студента
+      description: Возвращает последние отметки студента в отчётах в пределах области видимости. Просмотр фиксируется в аудите.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        '200':
+          description: История посещаемости студента.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StudentAttendanceEntry'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Студент не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /absence-reasons:
     get:
       operationId: listAbsenceReasons
@@ -2155,6 +2210,191 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /analytics/dynamics:
+    get:
+      operationId: getAnalyticsDynamics
+      tags:
+        - analytics
+      summary: Динамика посещаемости по дням
+      description: Возвращает агрегированную посещаемость по дням за период (по утверждённым отчётам) в пределах области доступа.
+      parameters:
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Динамика посещаемости.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DynamicsResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/reasons:
+    get:
+      operationId: getAnalyticsReasons
+      tags:
+        - analytics
+      summary: Топ причин отсутствия и комментарии
+      description: Агрегирует причины отсутствия и комментарии к причине «Другое» за период (по утверждённым отчётам).
+      parameters:
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Сводка причин отсутствия.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReasonsSummaryResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/discipline:
+    get:
+      operationId: getAnalyticsDiscipline
+      tags:
+        - analytics
+      summary: Дисциплина сдачи отчётов за дату
+      description: Сопоставляет ожидаемые по учебному календарю и расписанию отчёты с фактическим временем отправки по due_time.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Сводка дисциплины сдачи.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisciplineSummaryResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/export.xlsx:
+    get:
+      operationId: exportAnalyticsXlsx
+      tags:
+        - analytics
+      summary: Экспорт аналитики в Excel (.xlsx)
+      description: Выгружает оперативную сводку, динамику с причинами или студентов риска в формате .xlsx.
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - today
+              - dynamics
+              - risk
+            default: dynamics
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Файл Excel (.xlsx).
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /audit:
     get:
       operationId: listAuditLog
@@ -2918,6 +3158,38 @@ components:
             - string
             - 'null'
           format: date
+    StudentAttendanceEntry:
+      type: object
+      required:
+        - report_id
+        - report_date
+        - report_type_name
+        - group_name
+        - state
+        - document_provided
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        report_date:
+          type: string
+          format: date
+        report_type_name:
+          type: string
+        group_name:
+          type: string
+        state:
+          type: string
+        reason_name:
+          type:
+            - string
+            - 'null'
+        comment:
+          type:
+            - string
+            - 'null'
+        document_provided:
+          type: boolean
     AbsenceReason:
       type: object
       required:
@@ -3574,6 +3846,8 @@ components:
       type: object
       required:
         - date
+        - is_working_day
+        - day_type
         - is_preliminary
         - attendance_percent
         - total_students
@@ -3585,6 +3859,10 @@ components:
         date:
           type: string
           format: date
+        is_working_day:
+          type: boolean
+        day_type:
+          type: string
         is_preliminary:
           type: boolean
           description: '`true`, если часть отчётов ещё не утверждена финально.'
@@ -3622,6 +3900,181 @@ components:
           type: integer
         absences_undocumented:
           type: integer
+    DynamicsPoint:
+      type: object
+      required:
+        - date
+        - total_students
+        - present_count
+        - absent_count
+        - attendance_percent
+        - reports_count
+      properties:
+        date:
+          type: string
+          format: date
+        total_students:
+          type: integer
+        present_count:
+          type: integer
+        absent_count:
+          type: integer
+        attendance_percent:
+          type: number
+        reports_count:
+          type: integer
+    DynamicsResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DynamicsPoint'
+    ReasonStatItem:
+      type: object
+      required:
+        - reason_id
+        - code
+        - name
+        - count
+        - documented_count
+        - percent
+      properties:
+        reason_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        count:
+          type: integer
+        documented_count:
+          type: integer
+        percent:
+          type: number
+    OtherCommentItem:
+      type: object
+      required:
+        - report_date
+        - student_name
+        - group_name
+        - reason_name
+        - comment
+      properties:
+        report_date:
+          type: string
+          format: date
+        student_name:
+          type: string
+        group_name:
+          type: string
+        reason_name:
+          type: string
+        comment:
+          type: string
+    ReasonsSummaryResponse:
+      type: object
+      required:
+        - total_absences
+        - items
+        - other_comments
+      properties:
+        total_absences:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReasonStatItem'
+        other_comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/OtherCommentItem'
+    DisciplineStatus:
+      type: string
+      enum:
+        - on_time
+        - late
+        - missing
+        - draft
+    DisciplineItem:
+      type: object
+      required:
+        - group_id
+        - group_name
+        - faculty_name
+        - report_type_id
+        - report_type_name
+        - status
+        - is_late
+      properties:
+        group_id:
+          type: string
+          format: uuid
+        group_name:
+          type: string
+        faculty_name:
+          type: string
+        report_type_id:
+          type: string
+          format: uuid
+        report_type_name:
+          type: string
+        due_time:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/DisciplineStatus'
+        report_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        submitted_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        is_late:
+          type: boolean
+    DisciplineSummaryResponse:
+      type: object
+      required:
+        - date
+        - is_working_day
+        - day_type
+        - expected_count
+        - on_time_count
+        - late_count
+        - missing_count
+        - items
+      properties:
+        date:
+          type: string
+          format: date
+        is_working_day:
+          type: boolean
+        day_type:
+          type: string
+        day_title:
+          type:
+            - string
+            - 'null'
+        expected_count:
+          type: integer
+        on_time_count:
+          type: integer
+        late_count:
+          type: integer
+        missing_count:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisciplineItem'
     AuditLogEntry:
       type: object
       required:

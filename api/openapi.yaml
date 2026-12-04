@@ -82,6 +82,8 @@ paths:
     $ref: ./paths/students.yaml#/studentById
   /students/{id}/group-history:
     $ref: ./paths/students.yaml#/studentGroupHistory
+  /students/{id}/attendance:
+    $ref: ./paths/students.yaml#/studentAttendance
   /absence-reasons:
     $ref: ./paths/reasons.yaml#/absenceReasons
   /absence-reasons/{id}:
@@ -124,6 +126,14 @@ paths:
     $ref: ./paths/analytics.yaml#/analyticsToday
   /analytics/risk-students:
     $ref: ./paths/analytics.yaml#/analyticsRiskStudents
+  /analytics/dynamics:
+    $ref: ./paths/analytics.yaml#/analyticsDynamics
+  /analytics/reasons:
+    $ref: ./paths/analytics.yaml#/analyticsReasons
+  /analytics/discipline:
+    $ref: ./paths/analytics.yaml#/analyticsDiscipline
+  /analytics/export.xlsx:
+    $ref: ./paths/analytics.yaml#/analyticsExportXlsx
   /audit:
     $ref: ./paths/analytics.yaml#/auditLog
 
@@ -232,6 +242,8 @@ components:
       $ref: ./paths/students.yaml#/UpdateStudentRequest
     StudentGroupHistoryEntry:
       $ref: ./paths/students.yaml#/StudentGroupHistoryEntry
+    StudentAttendanceEntry:
+      $ref: ./paths/students.yaml#/StudentAttendanceEntry
     AbsenceReason:
       $ref: ./paths/reasons.yaml#/AbsenceReason
     CreateAbsenceReasonRequest:
@@ -294,6 +306,22 @@ components:
       $ref: ./paths/analytics.yaml#/TodayAnalyticsResponse
     RiskStudentItem:
       $ref: ./paths/analytics.yaml#/RiskStudentItem
+    DynamicsPoint:
+      $ref: ./paths/analytics.yaml#/DynamicsPoint
+    DynamicsResponse:
+      $ref: ./paths/analytics.yaml#/DynamicsResponse
+    ReasonStatItem:
+      $ref: ./paths/analytics.yaml#/ReasonStatItem
+    OtherCommentItem:
+      $ref: ./paths/analytics.yaml#/OtherCommentItem
+    ReasonsSummaryResponse:
+      $ref: ./paths/analytics.yaml#/ReasonsSummaryResponse
+    DisciplineStatus:
+      $ref: ./paths/analytics.yaml#/DisciplineStatus
+    DisciplineItem:
+      $ref: ./paths/analytics.yaml#/DisciplineItem
+    DisciplineSummaryResponse:
+      $ref: ./paths/analytics.yaml#/DisciplineSummaryResponse
     AuditLogEntry:
       $ref: ./paths/analytics.yaml#/AuditLogEntry
     AuditLogListResponse:

@@ -480,6 +480,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/students/{id}/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * История посещаемости студента
+         * @description Возвращает последние отметки студента в отчётах в пределах области видимости. Просмотр фиксируется в аудите.
+         */
+        get: operations["listStudentAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/absence-reasons": {
         parameters: {
             query?: never;
@@ -941,6 +963,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/dynamics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Динамика посещаемости по дням
+         * @description Возвращает агрегированную посещаемость по дням за период (по утверждённым отчётам) в пределах области доступа.
+         */
+        get: operations["getAnalyticsDynamics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Топ причин отсутствия и комментарии
+         * @description Агрегирует причины отсутствия и комментарии к причине «Другое» за период (по утверждённым отчётам).
+         */
+        get: operations["getAnalyticsReasons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/discipline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Дисциплина сдачи отчётов за дату
+         * @description Сопоставляет ожидаемые по учебному календарю и расписанию отчёты с фактическим временем отправки по due_time.
+         */
+        get: operations["getAnalyticsDiscipline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/export.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Экспорт аналитики в Excel (.xlsx)
+         * @description Выгружает оперативную сводку, динамику с причинами или студентов риска в формате .xlsx.
+         */
+        get: operations["exportAnalyticsXlsx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit": {
         parameters: {
             query?: never;
@@ -1301,6 +1403,18 @@ export interface components {
             /** Format: date */
             to_date?: string | null;
         };
+        StudentAttendanceEntry: {
+            /** Format: uuid */
+            report_id: string;
+            /** Format: date */
+            report_date: string;
+            report_type_name: string;
+            group_name: string;
+            state: string;
+            reason_name?: string | null;
+            comment?: string | null;
+            document_provided: boolean;
+        };
         AbsenceReason: {
             /** Format: uuid */
             id: string;
@@ -1557,6 +1671,8 @@ export interface components {
         TodayAnalyticsResponse: {
             /** Format: date */
             date: string;
+            is_working_day: boolean;
+            day_type: string;
             /** @description `true`, если часть отчётов ещё не утверждена финально. */
             is_preliminary: boolean;
             attendance_percent: number;
@@ -1573,6 +1689,70 @@ export interface components {
             group_name: string;
             absences_total: number;
             absences_undocumented: number;
+        };
+        DynamicsPoint: {
+            /** Format: date */
+            date: string;
+            total_students: number;
+            present_count: number;
+            absent_count: number;
+            attendance_percent: number;
+            reports_count: number;
+        };
+        DynamicsResponse: {
+            items: components["schemas"]["DynamicsPoint"][];
+        };
+        ReasonStatItem: {
+            /** Format: uuid */
+            reason_id: string;
+            code: string;
+            name: string;
+            count: number;
+            documented_count: number;
+            percent: number;
+        };
+        OtherCommentItem: {
+            /** Format: date */
+            report_date: string;
+            student_name: string;
+            group_name: string;
+            reason_name: string;
+            comment: string;
+        };
+        ReasonsSummaryResponse: {
+            total_absences: number;
+            items: components["schemas"]["ReasonStatItem"][];
+            other_comments: components["schemas"]["OtherCommentItem"][];
+        };
+        /** @enum {string} */
+        DisciplineStatus: "on_time" | "late" | "missing" | "draft";
+        DisciplineItem: {
+            /** Format: uuid */
+            group_id: string;
+            group_name: string;
+            faculty_name: string;
+            /** Format: uuid */
+            report_type_id: string;
+            report_type_name: string;
+            due_time?: string | null;
+            status: components["schemas"]["DisciplineStatus"];
+            /** Format: uuid */
+            report_id?: string | null;
+            /** Format: date-time */
+            submitted_at?: string | null;
+            is_late: boolean;
+        };
+        DisciplineSummaryResponse: {
+            /** Format: date */
+            date: string;
+            is_working_day: boolean;
+            day_type: string;
+            day_title?: string | null;
+            expected_count: number;
+            on_time_count: number;
+            late_count: number;
+            missing_count: number;
+            items: components["schemas"]["DisciplineItem"][];
         };
         AuditLogEntry: {
             /** Format: uuid */
@@ -3112,6 +3292,59 @@ export interface operations {
             };
         };
     };
+    listStudentAttendance: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description История посещаемости студента. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["StudentAttendanceEntry"][];
+                    };
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Студент не найден. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listAbsenceReasons: {
         parameters: {
             query?: {
@@ -4271,6 +4504,174 @@ export interface operations {
             };
             /** @description Не авторизован. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAnalyticsDynamics: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                faculty_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Динамика посещаемости. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DynamicsResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAnalyticsReasons: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                faculty_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сводка причин отсутствия. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReasonsSummaryResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAnalyticsDiscipline: {
+        parameters: {
+            query?: {
+                date?: string;
+                faculty_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сводка дисциплины сдачи. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisciplineSummaryResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportAnalyticsXlsx: {
+        parameters: {
+            query?: {
+                kind?: "today" | "dynamics" | "risk";
+                date_from?: string;
+                date_to?: string;
+                faculty_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл Excel (.xlsx). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

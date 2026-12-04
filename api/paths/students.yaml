@@ -217,6 +217,60 @@ studentGroupHistory:
             schema:
               $ref: ../components/problem.yaml#/Problem
 
+studentAttendance:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: listStudentAttendance
+    tags: [students]
+    summary: История посещаемости студента
+    description: Возвращает последние отметки студента в отчётах в пределах области видимости. Просмотр фиксируется в аудите.
+    parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 100
+    responses:
+      "200":
+        description: История посещаемости студента.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/StudentAttendanceEntry"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Студент не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
 StudentStatus:
   type: string
   enum: [studying, academic_leave, expelled, graduated]
@@ -361,3 +415,30 @@ StudentGroupHistoryEntry:
         - string
         - "null"
       format: date
+
+StudentAttendanceEntry:
+  type: object
+  required: [report_id, report_date, report_type_name, group_name, state, document_provided]
+  properties:
+    report_id:
+      type: string
+      format: uuid
+    report_date:
+      type: string
+      format: date
+    report_type_name:
+      type: string
+    group_name:
+      type: string
+    state:
+      type: string
+    reason_name:
+      type:
+        - string
+        - "null"
+    comment:
+      type:
+        - string
+        - "null"
+    document_provided:
+      type: boolean
