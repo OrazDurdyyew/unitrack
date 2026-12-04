@@ -7,6 +7,8 @@ export type Dormitory = components['schemas']['Dormitory'];
 export type CreateDormitoryRequest = components['schemas']['CreateDormitoryRequest'];
 export type AcademicYear = components['schemas']['AcademicYear'];
 export type CreateAcademicYearRequest = components['schemas']['CreateAcademicYearRequest'];
+export type RolloverAcademicYearRequest = components['schemas']['RolloverAcademicYearRequest'];
+export type RolloverAcademicYearResponse = components['schemas']['RolloverAcademicYearResponse'];
 export type StudyGroup = components['schemas']['StudyGroup'];
 export type StudyGroupStatus = components['schemas']['StudyGroupStatus'];
 export type CreateStudyGroupRequest = components['schemas']['CreateStudyGroupRequest'];
@@ -96,5 +98,14 @@ export async function listAcademicYears(): Promise<AcademicYear[]> {
 export async function createAcademicYear(body: CreateAcademicYearRequest): Promise<AcademicYear> {
   const { data, response } = await api.POST('/academic-years', { body });
   if (data === undefined) throw new Error(`academic_year_create_failed:${String(response.status)}`);
+  return data;
+}
+
+export async function rolloverAcademicYear(
+  body: RolloverAcademicYearRequest,
+): Promise<RolloverAcademicYearResponse> {
+  const { data, response } = await api.POST('/academic-years/rollover', { body });
+  if (data === undefined)
+    throw new Error(`academic_year_rollover_failed:${String(response.status)}`);
   return data;
 }

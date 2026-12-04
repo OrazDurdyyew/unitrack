@@ -10,12 +10,14 @@ import {
   listDormitories,
   listFaculties,
   listStudyGroups,
+  rolloverAcademicYear,
   updateFaculty,
   updateStudyGroup,
   type CreateAcademicYearRequest,
   type CreateDormitoryRequest,
   type CreateFacultyRequest,
   type CreateStudyGroupRequest,
+  type RolloverAcademicYearRequest,
   type UpdateFacultyRequest,
   type UpdateStudyGroupRequest,
 } from '../api/structure';
@@ -122,6 +124,17 @@ export function useCreateAcademicYearMutation() {
     mutationFn: (body: CreateAcademicYearRequest) => createAcademicYear(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['structure', 'academic-years'] });
+    },
+  });
+}
+
+export function useRolloverAcademicYearMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RolloverAcademicYearRequest) => rolloverAcademicYear(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure'] });
+      void qc.invalidateQueries({ queryKey: ['students'] });
     },
   });
 }

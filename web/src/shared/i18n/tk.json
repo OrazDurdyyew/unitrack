@@ -378,7 +378,14 @@
       "endsOn": "Tamamlanýan senesi (ÝÝÝÝ-AA-GG)",
       "isCurrent": "Häzirki okuw ýyly",
       "dormitoryName": "Ýatakhananyň ady",
-      "currentBadge": "Häzirki"
+      "currentBadge": "Häzirki",
+      "rolloverButton": "Täze okuw ýylyna geçirmek",
+      "rolloverTitle": "Täze okuw ýylyna köpçülikleýin geçirmek",
+      "rolloverHint": "Işjeň toparlaryň kursy we ady täzelener, uçurym kurslar we olaryň talyplary bolsa «uçurym» ýagdaýyna geçiriler.",
+      "rolloverTargetYear": "Maksatly okuw ýyly",
+      "rolloverMaxCourse": "Uçurym kurs (meselem, 5)",
+      "rolloverSubmit": "Geçirişi ýerine ýetirmek",
+      "rolloverDone": "{year} ýyly: geçirilen topar {promoted}, uçurym topar {graduated}, uçurym talyp {students}."
     },
     "reasons": {
       "title": "Gelmänligiň sebäpleri",

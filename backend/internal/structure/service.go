@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -420,4 +422,132 @@ func mapPGError(op string, err error) error {
 		return ErrConflict
 	}
 	return fmt.Errorf("%s: %w", op, err)
+}
+
+// RolloverResult описывает результат массового перевода групп и студентов на новый учебный год.
+type RolloverResult struct {
+	AcademicYearID    uuid.UUID
+	AcademicYearName  string
+	GroupsPromoted    int
+	GroupsGraduated   int
+	StudentsGraduated int
+}
+
+var groupCourseDigits = regexp.MustCompile(`(\D|^)([1-9])(\d{2})(\D|$)`)
+
+func bumpGroupNameCourse(name string, nextCourse int) string {
+	if nextCourse < 1 || nextCourse > 9 {
+		return name
+	}
+	return groupCourseDigits.ReplaceAllString(name, "${1}"+strconv.Itoa(nextCourse)+"${3}${4}")
+}
+
+// RolloverAcademicYear переключает текущий учебный год, повышает курсы активных групп
+// (с обновлением названия и истории переименований) и выпускает старшие курсы со студентами.
+func (s *Service) RolloverAcademicYear(ctx context.Context, targetYearID uuid.UUID, maxCourse int) (RolloverResult, error) {
+	if maxCourse < 1 || maxCourse > 8 {
+		maxCourse = 5
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return RolloverResult{}, fmt.Errorf("начало транзакции перехода на учебный год: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var year AcademicYear
+	err = tx.QueryRow(ctx, `
+		SELECT id, name, start_year, starts_at, ends_at, is_current
+		FROM academic_years WHERE id = $1 FOR UPDATE
+	`, targetYearID).Scan(&year.ID, &year.Name, &year.StartYear, &year.StartsAt, &year.EndsAt, &year.IsCurrent)
+	if err != nil {
+		return RolloverResult{}, mapPGError("поиск учебного года", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE academic_years SET is_current = false, updated_at = now() WHERE is_current = true`); err != nil {
+		return RolloverResult{}, fmt.Errorf("сброс текущего учебного года: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE academic_years SET is_current = true, updated_at = now() WHERE id = $1`, targetYearID); err != nil {
+		return RolloverResult{}, fmt.Errorf("установка текущего учебного года: %w", err)
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id, faculty_id, name, admission_year
+		FROM study_groups
+		WHERE status = 'active'
+		ORDER BY admission_year ASC, name ASC
+	`)
+	if err != nil {
+		return RolloverResult{}, fmt.Errorf("чтение активных групп для перевода: %w", err)
+	}
+	defer rows.Close()
+
+	type grpRow struct {
+		ID            uuid.UUID
+		FacultyID     uuid.UUID
+		Name          string
+		AdmissionYear int
+	}
+	var groups []grpRow
+	for rows.Next() {
+		var g grpRow
+		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear); err != nil {
+			return RolloverResult{}, fmt.Errorf("чтение группы для перевода: %w", err)
+		}
+		groups = append(groups, g)
+	}
+	if err := rows.Err(); err != nil {
+		return RolloverResult{}, err
+	}
+	rows.Close()
+
+	res := RolloverResult{
+		AcademicYearID:   year.ID,
+		AcademicYearName: year.Name,
+	}
+
+	for _, g := range groups {
+		nextCourse := computeCourse(year.StartYear, g.AdmissionYear)
+		if nextCourse > maxCourse {
+			if _, err := tx.Exec(ctx, `UPDATE study_groups SET status = 'graduated', updated_at = now() WHERE id = $1`, g.ID); err != nil {
+				return RolloverResult{}, fmt.Errorf("выпуск группы: %w", err)
+			}
+			tag, err := tx.Exec(ctx, `UPDATE students SET status = 'graduated', updated_at = now() WHERE group_id = $1 AND status = 'studying'`, g.ID)
+			if err != nil {
+				return RolloverResult{}, fmt.Errorf("выпуск студентов группы: %w", err)
+			}
+			res.GroupsGraduated++
+			res.StudentsGraduated += int(tag.RowsAffected())
+			continue
+		}
+
+		newName := bumpGroupNameCourse(g.Name, nextCourse)
+		if newName != g.Name {
+			var exists bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM study_groups
+					WHERE faculty_id = $1 AND name = $2 AND id <> $3
+				)
+			`, g.FacultyID, newName, g.ID).Scan(&exists); err != nil {
+				return RolloverResult{}, fmt.Errorf("проверка уникальности названия группы: %w", err)
+			}
+			if !exists {
+				if _, err := tx.Exec(ctx, `UPDATE study_groups SET name = $2, updated_at = now() WHERE id = $1`, g.ID, newName); err != nil {
+					return RolloverResult{}, fmt.Errorf("обновление названия группы: %w", err)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE group_name_history SET to_date = CURRENT_DATE WHERE group_id = $1 AND to_date IS NULL`, g.ID); err != nil {
+					return RolloverResult{}, fmt.Errorf("закрытие истории названия группы: %w", err)
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO group_name_history (group_id, name, from_date) VALUES ($1, $2, CURRENT_DATE)`, g.ID, newName); err != nil {
+					return RolloverResult{}, fmt.Errorf("запись истории названия группы: %w", err)
+				}
+			}
+		}
+		res.GroupsPromoted++
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return RolloverResult{}, fmt.Errorf("фиксация перехода на учебный год: %w", err)
+	}
+	return res, nil
 }

@@ -554,6 +554,45 @@ func (s *Server) UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id o
 	})
 }
 
+func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ gen.RolloverAcademicYearParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermCalendarWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	var body gen.RolloverAcademicYearRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AcademicYearId == uuid.Nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Укажите academic_year_id", "")
+		return
+	}
+	maxCourse := 5
+	if body.MaxCourse != nil {
+		maxCourse = *body.MaxCourse
+	}
+	res, err := s.structure.RolloverAcademicYear(r.Context(), body.AcademicYearId, maxCourse)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка перевода на новый учебный год", "")
+		return
+	}
+	s.recordAudit(r, actorID, "rollover", "academic_year", &body.AcademicYearId, map[string]any{
+		"academic_year_name": res.AcademicYearName,
+		"groups_promoted":    res.GroupsPromoted,
+		"groups_graduated":   res.GroupsGraduated,
+		"students_graduated": res.StudentsGraduated,
+	})
+	httpserver.WriteJSON(w, http.StatusOK, gen.RolloverAcademicYearResponse{
+		AcademicYearId:    res.AcademicYearID,
+		AcademicYearName:  res.AcademicYearName,
+		GroupsPromoted:    res.GroupsPromoted,
+		GroupsGraduated:   res.GroupsGraduated,
+		StudentsGraduated: res.StudentsGraduated,
+	})
+}
+
 func (s *Server) UpsertAcademicCalendarDay(w http.ResponseWriter, r *http.Request, _ gen.UpsertAcademicCalendarDayParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermCalendarWrite)
 	if !ok {

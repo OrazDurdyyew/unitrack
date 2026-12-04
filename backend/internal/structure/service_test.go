@@ -75,3 +75,76 @@ func TestStructure_FacultiesGroupsCuratorClearAndHistory(t *testing.T) {
 		t.Fatalf("unexpected ListAllowedGroupIDs: %v err=%v", allowed, err)
 	}
 }
+
+func TestStructure_RolloverAcademicYear(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := structure.NewService(pool)
+
+	fac, err := svc.CreateFaculty(ctx, "RLV", "Rollover Fac")
+	if err != nil {
+		t.Fatalf("CreateFaculty: %v", err)
+	}
+	y1, err := svc.CreateAcademicYear(ctx, "2026/2027", 2026, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC), true)
+	if err != nil {
+		t.Fatalf("create y1: %v", err)
+	}
+	y2, err := svc.CreateAcademicYear(ctx, "2027/2028", 2027, time.Date(2027, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2028, 6, 30, 0, 0, 0, 0, time.UTC), false)
+	if err != nil {
+		t.Fatalf("create y2: %v", err)
+	}
+
+	gFirst, err := svc.CreateStudyGroup(ctx, fac.ID, "YK-101", 2026, "morning", nil)
+	if err != nil {
+		t.Fatalf("create gFirst: %v", err)
+	}
+	gFifth, err := svc.CreateStudyGroup(ctx, fac.ID, "YK-501", 2022, "morning", nil)
+	if err != nil {
+		t.Fatalf("create gFifth: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `INSERT INTO students (full_name, student_card_number, group_id, status) VALUES ('Студент Выпуск', 'RLV-1', $1, 'studying')`, gFifth.ID); err != nil {
+		t.Fatalf("insert studying student: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO students (full_name, student_card_number, group_id, status) VALUES ('Студент Академ', 'RLV-2', $1, 'academic_leave')`, gFifth.ID); err != nil {
+		t.Fatalf("insert academic_leave student: %v", err)
+	}
+
+	res, err := svc.RolloverAcademicYear(ctx, y2.ID, 5)
+	if err != nil {
+		t.Fatalf("RolloverAcademicYear: %v", err)
+	}
+	if res.AcademicYearID != y2.ID || res.GroupsPromoted != 1 || res.GroupsGraduated != 1 || res.StudentsGraduated != 1 {
+		t.Fatalf("unexpected rollover result: %+v", res)
+	}
+
+	afterFirst, err := svc.GetStudyGroup(ctx, gFirst.ID)
+	if err != nil || afterFirst.Name != "YK-201" || afterFirst.Course != 2 || afterFirst.Status != "active" {
+		t.Fatalf("expected YK-201 course 2 active, got %+v err=%v", afterFirst, err)
+	}
+	afterFifth, err := svc.GetStudyGroup(ctx, gFifth.ID)
+	if err != nil || afterFifth.Status != "graduated" {
+		t.Fatalf("expected YK-501 graduated, got %+v err=%v", afterFifth, err)
+	}
+
+	var histCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM group_name_history WHERE group_id = $1`, gFirst.ID).Scan(&histCount); err != nil || histCount != 2 {
+		t.Fatalf("expected 2 name history entries for YK-101 -> YK-201, got %d err=%v", histCount, err)
+	}
+
+	var acadStatus string
+	if err := pool.QueryRow(ctx, `SELECT status FROM students WHERE student_card_number = 'RLV-2'`).Scan(&acadStatus); err != nil || acadStatus != "academic_leave" {
+		t.Fatalf("academic_leave student must remain academic_leave, got %q err=%v", acadStatus, err)
+	}
+
+	var y1Current, y2Current bool
+	if err := pool.QueryRow(ctx, `SELECT is_current FROM academic_years WHERE id = $1`, y1.ID).Scan(&y1Current); err != nil {
+		t.Fatalf("check y1: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT is_current FROM academic_years WHERE id = $1`, y2.ID).Scan(&y2Current); err != nil {
+		t.Fatalf("check y2: %v", err)
+	}
+	if y1Current || !y2Current {
+		t.Fatalf("expected y1Current=false y2Current=true, got y1=%v y2=%v", y1Current, y2Current)
+	}
+}
