@@ -6,6 +6,8 @@ import {
   createDormitory,
   createFaculty,
   createStudyGroup,
+  deleteAcademicCalendarDay,
+  getAcademicCalendar,
   listAcademicYears,
   listDormitories,
   listFaculties,
@@ -13,6 +15,7 @@ import {
   rolloverAcademicYear,
   updateFaculty,
   updateStudyGroup,
+  upsertAcademicCalendarDay,
   type CreateAcademicYearRequest,
   type CreateDormitoryRequest,
   type CreateFacultyRequest,
@@ -20,6 +23,7 @@ import {
   type RolloverAcademicYearRequest,
   type UpdateFacultyRequest,
   type UpdateStudyGroupRequest,
+  type UpsertAcademicCalendarDayRequest,
 } from '../api/structure';
 
 export const structureKeys = {
@@ -135,6 +139,38 @@ export function useRolloverAcademicYearMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['structure'] });
       void qc.invalidateQueries({ queryKey: ['students'] });
+    },
+  });
+}
+
+export function useAcademicCalendarQuery(
+  from: MaybeRefOrGetter<string>,
+  to: MaybeRefOrGetter<string>,
+) {
+  return useQuery({
+    queryKey: ['structure', 'calendar', () => toValue(from), () => toValue(to)],
+    queryFn: () => getAcademicCalendar(toValue(from), toValue(to)),
+  });
+}
+
+export function useUpsertCalendarDayMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpsertAcademicCalendarDayRequest) => upsertAcademicCalendarDay(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure', 'calendar'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export function useDeleteCalendarDayMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (date: string) => deleteAcademicCalendarDay(date),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure', 'calendar'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }

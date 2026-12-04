@@ -23,6 +23,7 @@ import {
   UiTextField,
 } from '@/shared/ui';
 
+import CalendarTab from './CalendarTab.vue';
 import CustomFieldsTab from './CustomFieldsTab.vue';
 import FacultiesTab from './FacultiesTab.vue';
 import InstitutionTab from './InstitutionTab.vue';
@@ -35,6 +36,7 @@ type SettingsTab =
   | 'institution'
   | 'faculties'
   | 'report_types'
+  | 'calendar'
   | 'custom_fields'
   | 'role_permissions'
   | 'years'
@@ -172,6 +174,14 @@ function onCreateDorm(): void {
       <button
         type="button"
         class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'calendar' }"
+        @click="activeTab = 'calendar'"
+      >
+        {{ t('pages.settings.tabCalendar') }}
+      </button>
+      <button
+        type="button"
+        class="settings-page__tab"
         :class="{ 'settings-page__tab--active': activeTab === 'custom_fields' }"
         @click="activeTab = 'custom_fields'"
       >
@@ -271,6 +281,7 @@ function onCreateDorm(): void {
     <InstitutionTab v-if="activeTab === 'institution'" />
     <FacultiesTab v-else-if="activeTab === 'faculties'" />
     <ReportTypesTab v-else-if="activeTab === 'report_types'" />
+    <CalendarTab v-else-if="activeTab === 'calendar'" />
     <CustomFieldsTab v-else-if="activeTab === 'custom_fields'" />
     <RolePermissionsTab v-else-if="activeTab === 'role_permissions'" />
 

@@ -1,5 +1,7 @@
 export type {
+  AcademicCalendarDay,
   AcademicYear,
+  CalendarDayType,
   CreateAcademicYearRequest,
   CreateDormitoryRequest,
   CreateFacultyRequest,
@@ -13,18 +15,22 @@ export type {
   StudyShift,
   UpdateFacultyRequest,
   UpdateStudyGroupRequest,
+  UpsertAcademicCalendarDayRequest,
 } from './api/structure';
 export {
   structureKeys,
+  useAcademicCalendarQuery,
   useAcademicYearsQuery,
   useCreateAcademicYearMutation,
   useCreateDormitoryMutation,
   useCreateFacultyMutation,
   useCreateStudyGroupMutation,
+  useDeleteCalendarDayMutation,
   useDormitoriesQuery,
   useFacultiesQuery,
   useRolloverAcademicYearMutation,
   useStudyGroupsQuery,
   useUpdateFacultyMutation,
   useUpdateStudyGroupMutation,
+  useUpsertCalendarDayMutation,
 } from './model/use-structure';

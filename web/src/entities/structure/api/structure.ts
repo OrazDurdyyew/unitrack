@@ -9,6 +9,10 @@ export type AcademicYear = components['schemas']['AcademicYear'];
 export type CreateAcademicYearRequest = components['schemas']['CreateAcademicYearRequest'];
 export type RolloverAcademicYearRequest = components['schemas']['RolloverAcademicYearRequest'];
 export type RolloverAcademicYearResponse = components['schemas']['RolloverAcademicYearResponse'];
+export type AcademicCalendarDay = components['schemas']['AcademicCalendarDay'];
+export type CalendarDayType = components['schemas']['CalendarDayType'];
+export type UpsertAcademicCalendarDayRequest =
+  components['schemas']['UpsertAcademicCalendarDayRequest'];
 export type StudyGroup = components['schemas']['StudyGroup'];
 export type StudyGroupStatus = components['schemas']['StudyGroupStatus'];
 export type CreateStudyGroupRequest = components['schemas']['CreateStudyGroupRequest'];
@@ -108,4 +112,30 @@ export async function rolloverAcademicYear(
   if (data === undefined)
     throw new Error(`academic_year_rollover_failed:${String(response.status)}`);
   return data;
+}
+
+export async function getAcademicCalendar(
+  from: string,
+  to: string,
+): Promise<AcademicCalendarDay[]> {
+  const { data, response } = await api.GET('/academic-calendar', {
+    params: { query: { from, to } },
+  });
+  if (data === undefined) throw new Error(`calendar_load_failed:${String(response.status)}`);
+  return data.items;
+}
+
+export async function upsertAcademicCalendarDay(
+  body: UpsertAcademicCalendarDayRequest,
+): Promise<AcademicCalendarDay> {
+  const { data, response } = await api.POST('/academic-calendar/days', { body });
+  if (data === undefined) throw new Error(`calendar_save_failed:${String(response.status)}`);
+  return data;
+}
+
+export async function deleteAcademicCalendarDay(date: string): Promise<void> {
+  const { response } = await api.DELETE('/academic-calendar/days/{date}', {
+    params: { path: { date } },
+  });
+  if (!response.ok) throw new Error(`calendar_delete_failed:${String(response.status)}`);
 }
