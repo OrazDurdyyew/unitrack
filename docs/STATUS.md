@@ -19,12 +19,13 @@
   - Коммиты: `140ff8d` (план и статус ревизии), `0c74506` (`FacultiesTab.vue`, `curators:assign`, `EditUserDialog.vue`), `0601e22` (поля общежития студента и `DormitoryCheckPage.vue`), `a5a3a87` (`HomePage.vue`, `HomePage.test.ts`), `f80bde3` + `4fd4ffa` (контракт и транзакционный перевод на новый учебный год `POST /academic-years/rollover`), `910ad74` (ревизия этапа 4).
   - GitHub Actions CI зелёный: `backend #7` (`910ad74`, `golangci-lint`, `go test -race -count=1 ./...` на PostgreSQL 17, `docker build`), `web #6` (`910ad74`, `design`, `lint`, 29/29 `vitest`, `build`), `contract #9` (`910ad74`).
 
-## В работе — Этап 5: учебный календарь, аналитика §4.7, карточка студента и импорт/экспорт `.xlsx`
+## В работе — Этап 5: учебный календарь, аналитика §4.7, карточка студента и импорт/экспорт `.xlsx` (ожидает CI)
 
-- План `docs/superpowers/plans/2026-12-04-stage-5-analytics-calendar-xlsx.md`:
-  - интерфейс учебного календаря (`CalendarTab.vue`) и тесты `calendar`;
-  - контракт и реализация расширенной аналитики §4.7 (динамика, причины, дисциплина по `due_time` и календарю, экспорт `.xlsx`, карточка студента);
-  - контракт и реализация шаблонов и двухэтапного импорта `.xlsx` (студенты, группы, пользователи).
+- План `docs/superpowers/plans/2026-12-04-stage-5-analytics-calendar-xlsx.md`, ревизия `docs/reviews/2026-12-04-stage-5-review.md`:
+  - интерфейс учебного календаря (`CalendarTab.vue`) и тесты `calendar` — коммит `0ef375f`;
+  - контракт и реализация расширенной аналитики §4.7 (динамика, причины, дисциплина по `due_time` и календарю, экспорт `.xlsx`, карточка студента `/students/:id`) — коммиты `0f45995`, `8979098`;
+  - контракт и реализация шаблонов и двухэтапного импорта `.xlsx` (студенты, группы, пользователи) — коммиты `75e877a`, `5c98fba`.
+- Статус: написано, локальные проверки (`go vet`, `go test -count=1 ./...` на PostgreSQL 17, `design`, `redocly`, `web:lint`, 29/29 `vitest`, `vite build`) и ревизия зелёные; ожидает подтверждения GitHub Actions CI (`golangci-lint`, `go test -race`) после `git push`.
 
 ## Следующее (по отдельным планам этапов)
 
