@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useStudyGroupsQuery } from '@/entities/structure';
+import { useDormitoriesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import { useCreateStudentMutation } from '@/entities/student';
 import { UiButton, UiCheckbox, UiDialog, UiSelect, UiTextField } from '@/shared/ui';
 
@@ -10,17 +10,27 @@ const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
 const groups = useStudyGroupsQuery();
+const dormitories = useDormitoriesQuery();
 const createMut = useCreateStudentMutation();
 
 const fullName = ref('');
 const cardNumber = ref('');
 const groupId = ref('');
+const dormitoryId = ref('');
+const dormitoryRoom = ref('');
 const phone = ref('');
 const isLeader = ref(false);
 
 const groupOptions = computed(() =>
   (groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
 );
+
+const dormitoryOptions = computed(() => [
+  { value: '', label: t('pages.students.dormitoryNone') },
+  ...(dormitories.data.value ?? [])
+    .filter((d) => d.is_active)
+    .map((d) => ({ value: d.id, label: d.name })),
+]);
 
 watch(
   () => [open.value, groups.data.value] as const,
@@ -37,18 +47,23 @@ function onSubmit(): void {
     return;
   }
   const trimmedPhone = phone.value.trim();
+  const trimmedRoom = dormitoryRoom.value.trim();
   createMut.mutate(
     {
       full_name: fullName.value.trim(),
       student_card_number: cardNumber.value.trim(),
       group_id: groupId.value,
       is_group_leader: isLeader.value,
+      dormitory_id: dormitoryId.value ? dormitoryId.value : null,
+      dormitory_room: dormitoryId.value && trimmedRoom ? trimmedRoom : null,
       phone: trimmedPhone ? trimmedPhone : null,
     },
     {
       onSuccess: () => {
         fullName.value = '';
         cardNumber.value = '';
+        dormitoryId.value = '';
+        dormitoryRoom.value = '';
         phone.value = '';
         isLeader.value = false;
         open.value = false;
@@ -64,6 +79,16 @@ function onSubmit(): void {
       <UiTextField v-model="fullName" :label="t('pages.students.colName')" />
       <UiTextField v-model="cardNumber" :label="t('pages.students.colCard')" />
       <UiSelect v-model="groupId" :label="t('pages.students.groupLabel')" :options="groupOptions" />
+      <UiSelect
+        v-model="dormitoryId"
+        :label="t('pages.students.dormitoryLabel')"
+        :options="dormitoryOptions"
+      />
+      <UiTextField
+        v-if="dormitoryId"
+        v-model="dormitoryRoom"
+        :label="t('pages.students.dormitoryRoomLabel')"
+      />
       <UiTextField v-model="phone" :label="t('pages.students.phoneLabel')" />
       <UiCheckbox v-model="isLeader" :label="t('pages.students.leaderLabel')" />
     </form>

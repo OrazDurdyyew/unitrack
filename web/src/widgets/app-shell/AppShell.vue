@@ -76,6 +76,14 @@ watch(
           v-if="can('reports:read')"
           class="app-shell__link"
           active-class="app-shell__link--active"
+          to="/dormitory-check"
+        >
+          {{ t('nav.dormitoryCheck') }}
+        </RouterLink>
+        <RouterLink
+          v-if="can('reports:read')"
+          class="app-shell__link"
+          active-class="app-shell__link--active"
           to="/change-requests"
         >
           {{ t('nav.changeRequests') }}

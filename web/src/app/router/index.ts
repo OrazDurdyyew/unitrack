@@ -82,6 +82,12 @@ export const router = createRouter({
       component: () => import('@/pages/report-detail'),
     },
     {
+      path: '/dormitory-check',
+      name: 'dormitory-check',
+      meta: { permission: 'reports:read' },
+      component: () => import('@/pages/dormitory-check'),
+    },
+    {
       path: '/change-requests',
       name: 'change-requests',
       meta: { permission: 'reports:read' },

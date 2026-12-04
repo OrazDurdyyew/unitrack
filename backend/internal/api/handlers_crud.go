@@ -175,11 +175,24 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 	}
 
 	actorID := claimsUserID(claims)
+	rawBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Ошибка чтения тела запроса", "")
+		return
+	}
 	var body gen.UpdateStudentRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(rawBytes, &body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(rawBytes, &rawMap); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	_, hasDorm := rawMap["dormitory_id"]
+	clearDorm := hasDorm && body.DormitoryId == nil
+
 	if body.GroupId != nil && allowedMap != nil {
 		if _, ok := allowedMap[*body.GroupId]; !ok {
 			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нельзя перевести студента в группу другого факультета", "")
@@ -196,6 +209,9 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 		StudentCardNumber: body.StudentCardNumber,
 		GroupID:           body.GroupId,
 		IsGroupLeader:     body.IsGroupLeader,
+		DormitoryID:       body.DormitoryId,
+		ClearDormitory:    clearDorm,
+		DormitoryRoom:     body.DormitoryRoom,
 		Phone:             body.Phone,
 		Status:            statusStr,
 	})

@@ -86,6 +86,7 @@
     "directory": "Maglumatnamalar",
     "home": "Syn",
     "reports": "Hasabatlar",
+    "dormitoryCheck": "Agşamky barlag",
     "changeRequests": "Üýtgetme haýyşlary",
     "analytics": "Jemler",
     "students": "Talyplar",
@@ -164,6 +165,8 @@
       "statusLabel": "Okuw ýagdaýy",
       "facultyFilterLabel": "Fakultet",
       "dormitoryFilterLabel": "Umumy ýaşaýyş jaýy",
+      "dormitoryLabel": "Umumy ýaşaýyş jaýy",
+      "dormitoryRoomLabel": "Ýatakhanadaky otag",
       "dormitoryOnly": "Ýatakhana ýaşaýjysy",
       "dormitoryNone": "Ýatakhanada däl",
       "colActions": "Dolandyryş",
@@ -385,6 +388,18 @@
       "colCounts": "Gelmänlik hökmünde",
       "colStatus": "Ýagdaýy",
       "colActions": "Dolandyryş"
+    },
+    "dormitoryCheck": {
+      "title": "Ýatakhanada agşamky barlag",
+      "subtitle": "Ýaşaýjylara gözegçilik we {date} üçin hasabatlar",
+      "dormitoryFilter": "Umumy ýaşaýyş jaýy",
+      "todayGroupsTitle": "Şu günki ýaşaýjyly toparlar",
+      "residentsCount": "Ýaşaýjylar",
+      "notStarted": "Başlanmady",
+      "openReport": "Hasabaty açmak",
+      "startCheck": "Barlagy başlamak",
+      "noGroups": "Saýlanan ýatakhanada işjeň ýaşaýjyly topar ýok",
+      "residentsTitle": "Ýaşaýjylaryň sanawy"
     }
   },
   "entities": {

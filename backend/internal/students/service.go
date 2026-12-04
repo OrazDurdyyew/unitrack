@@ -56,6 +56,9 @@ type UpdateInput struct {
 	StudentCardNumber *string
 	GroupID           *uuid.UUID
 	IsGroupLeader     *bool
+	DormitoryID       *uuid.UUID
+	ClearDormitory    bool
+	DormitoryRoom     *string
 	Phone             *string
 	Status            *string
 }
@@ -322,8 +325,10 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 		    student_card_number = COALESCE($3, student_card_number),
 		    group_id = COALESCE($4, group_id),
 		    is_group_leader = COALESCE($5, is_group_leader),
-		    phone = COALESCE($6, phone),
-		    status = COALESCE($7, status),
+		    dormitory_id = CASE WHEN $6 THEN NULL ELSE COALESCE($7, dormitory_id) END,
+		    dormitory_room = CASE WHEN $6 THEN NULL ELSE COALESCE($8, dormitory_room) END,
+		    phone = COALESCE($9, phone),
+		    status = COALESCE($10, status),
 		    updated_at = now()
 		WHERE id = $1
 		RETURNING id, full_name, student_card_number, group_id, is_group_leader,
@@ -331,7 +336,8 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 	`
 	var st Student
 	err = tx.QueryRow(ctx, q,
-		id, in.FullName, in.StudentCardNumber, in.GroupID, in.IsGroupLeader, in.Phone, in.Status,
+		id, in.FullName, in.StudentCardNumber, in.GroupID, in.IsGroupLeader,
+		in.ClearDormitory, in.DormitoryID, in.DormitoryRoom, in.Phone, in.Status,
 	).Scan(
 		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
 		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,

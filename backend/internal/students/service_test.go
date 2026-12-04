@@ -159,3 +159,51 @@ func TestService_ListFilteredPaginationAndFilters(t *testing.T) {
 		t.Fatalf("expected PA-2 on query filter, got %+v err=%v", qList, err)
 	}
 }
+
+func TestService_UpdateDormitorySetChangeAndClear(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := students.NewService(pool)
+
+	var facID, grpID, dormID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('DF', 'Dorm Fac') RETURNING id`).Scan(&facID); err != nil {
+		t.Fatalf("insert fac: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'D-101', 2026, 'morning') RETURNING id`, facID).Scan(&grpID); err != nil {
+		t.Fatalf("insert group: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO dormitories (name) VALUES ('Общежитие №2') RETURNING id`).Scan(&dormID); err != nil {
+		t.Fatalf("insert dorm: %v", err)
+	}
+
+	st, err := svc.Create(ctx, students.CreateInput{
+		FullName:          "Дурдыев Аман",
+		StudentCardNumber: "DC-1",
+		GroupID:           grpID,
+	})
+	if err != nil {
+		t.Fatalf("create student: %v", err)
+	}
+
+	room1 := "204"
+	updated, err := svc.Update(ctx, st.ID, students.UpdateInput{
+		DormitoryID:   &dormID,
+		DormitoryRoom: &room1,
+	})
+	if err != nil {
+		t.Fatalf("assign dormitory: %v", err)
+	}
+	if updated.DormitoryID == nil || *updated.DormitoryID != dormID || updated.DormitoryRoom == nil || *updated.DormitoryRoom != "204" {
+		t.Fatalf("expected dorm %s room 204, got %+v", dormID, updated)
+	}
+
+	cleared, err := svc.Update(ctx, st.ID, students.UpdateInput{
+		ClearDormitory: true,
+	})
+	if err != nil {
+		t.Fatalf("clear dormitory: %v", err)
+	}
+	if cleared.DormitoryID != nil || cleared.DormitoryRoom != nil {
+		t.Fatalf("expected nil dormitory and room after clear, got %+v", cleared)
+	}
+}

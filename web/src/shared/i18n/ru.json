@@ -86,6 +86,7 @@
     "directory": "Справочники",
     "home": "Обзор",
     "reports": "Отчёты",
+    "dormitoryCheck": "Вечерняя проверка",
     "changeRequests": "Запросы на изменение",
     "analytics": "Сводки",
     "students": "Студенты",
@@ -164,6 +165,8 @@
       "statusLabel": "Статус обучения",
       "facultyFilterLabel": "Факультет",
       "dormitoryFilterLabel": "Общежитие",
+      "dormitoryLabel": "Общежитие",
+      "dormitoryRoomLabel": "Комната в общежитии",
       "dormitoryOnly": "Проживает в общежитии",
       "dormitoryNone": "Не в общежитии",
       "colActions": "Управление",
@@ -385,6 +388,18 @@
       "colCounts": "Как пропуск",
       "colStatus": "Статус",
       "colActions": "Управление"
+    },
+    "dormitoryCheck": {
+      "title": "Вечерняя проверка в общежитии",
+      "subtitle": "Контроль проживающих и отчёты на {date}",
+      "dormitoryFilter": "Общежитие",
+      "todayGroupsTitle": "Группы с проживающими на сегодня",
+      "residentsCount": "Проживающих",
+      "notStarted": "Не начат",
+      "openReport": "Открыть отчёт",
+      "startCheck": "Начать проверку",
+      "noGroups": "В выбранном общежитии нет активных групп с проживающими",
+      "residentsTitle": "Список проживающих"
     }
   },
   "entities": {

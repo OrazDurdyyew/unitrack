@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useStudyGroupsQuery } from '@/entities/structure';
+import { useDormitoriesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import { useUpdateStudentMutation, type Student, type StudentStatus } from '@/entities/student';
 import { UiButton, UiCheckbox, UiDialog, UiSelect, UiTextField } from '@/shared/ui';
 
@@ -14,10 +14,13 @@ const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
 const groups = useStudyGroupsQuery();
+const dormitories = useDormitoriesQuery();
 const updateMut = useUpdateStudentMutation();
 
 const fullName = ref('');
 const groupId = ref('');
+const dormitoryId = ref('');
+const dormitoryRoom = ref('');
 const phone = ref('');
 const status = ref<StudentStatus>('studying');
 const isLeader = ref(false);
@@ -25,6 +28,13 @@ const isLeader = ref(false);
 const groupOptions = computed(() =>
   (groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
 );
+
+const dormitoryOptions = computed(() => [
+  { value: '', label: t('pages.students.dormitoryNone') },
+  ...(dormitories.data.value ?? [])
+    .filter((d) => d.is_active)
+    .map((d) => ({ value: d.id, label: d.name })),
+]);
 
 const statusOptions = computed<{ value: StudentStatus; label: string }[]>(() => [
   { value: 'studying', label: t('common.studentStatuses.studying') },
@@ -39,6 +49,8 @@ watch(
     if (!isOpen || !st) return;
     fullName.value = st.full_name;
     groupId.value = st.group_id;
+    dormitoryId.value = st.dormitory_id ?? '';
+    dormitoryRoom.value = st.dormitory_room ?? '';
     phone.value = st.phone ?? '';
     status.value = st.status;
     isLeader.value = st.is_group_leader;
@@ -49,12 +61,15 @@ watch(
 function onSubmit(): void {
   if (!props.student || fullName.value.trim().length < 2) return;
   const trimmedPhone = phone.value.trim();
+  const trimmedRoom = dormitoryRoom.value.trim();
   updateMut.mutate(
     {
       id: props.student.id,
       body: {
         full_name: fullName.value.trim(),
         group_id: groupId.value,
+        dormitory_id: dormitoryId.value ? dormitoryId.value : null,
+        dormitory_room: dormitoryId.value && trimmedRoom ? trimmedRoom : null,
         phone: trimmedPhone ? trimmedPhone : null,
         status: status.value,
         is_group_leader: isLeader.value,
@@ -78,6 +93,16 @@ function onSubmit(): void {
         v-model="status"
         :label="t('pages.students.statusLabel')"
         :options="statusOptions"
+      />
+      <UiSelect
+        v-model="dormitoryId"
+        :label="t('pages.students.dormitoryLabel')"
+        :options="dormitoryOptions"
+      />
+      <UiTextField
+        v-if="dormitoryId"
+        v-model="dormitoryRoom"
+        :label="t('pages.students.dormitoryRoomLabel')"
       />
       <UiTextField v-model="phone" :label="t('pages.students.phoneLabel')" />
       <UiCheckbox v-model="isLeader" :label="t('pages.students.leaderLabel')" />
