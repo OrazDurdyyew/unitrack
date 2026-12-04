@@ -74,6 +74,8 @@ paths:
     $ref: ./paths/structure.yaml#/academicYears
   /academic-years/{id}:
     $ref: ./paths/structure.yaml#/academicYearById
+  /academic-years/rollover:
+    $ref: ./paths/structure.yaml#/academicYearsRollover
   /students:
     $ref: ./paths/students.yaml#/students
   /students/{id}:

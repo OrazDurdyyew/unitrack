@@ -921,6 +921,52 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /academic-years/rollover:
+    post:
+      operationId: rolloverAcademicYear
+      tags:
+        - structure
+      summary: Перевод групп и студентов на новый учебный год
+      description: Переключает текущий учебный год, повышает курсы активных групп и переводит выпускные курсы в статус graduated. Доступно ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RolloverAcademicYearRequest'
+      responses:
+        '200':
+          description: Перевод выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolloverAcademicYearResponse'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Учебный год не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /students:
     get:
       operationId: listStudents
@@ -3630,6 +3676,39 @@ components:
             $ref: '#/components/schemas/AuditLogEntry'
         page:
           $ref: '#/components/schemas/PageInfo'
+    RolloverAcademicYearRequest:
+      type: object
+      required:
+        - academic_year_id
+      properties:
+        academic_year_id:
+          type: string
+          format: uuid
+        max_course:
+          type: integer
+          minimum: 1
+          maximum: 8
+          default: 5
+    RolloverAcademicYearResponse:
+      type: object
+      required:
+        - academic_year_id
+        - academic_year_name
+        - groups_promoted
+        - groups_graduated
+        - students_graduated
+      properties:
+        academic_year_id:
+          type: string
+          format: uuid
+        academic_year_name:
+          type: string
+        groups_promoted:
+          type: integer
+        groups_graduated:
+          type: integer
+        students_graduated:
+          type: integer
     ReportHistoryDiffItem:
       type: object
       required:

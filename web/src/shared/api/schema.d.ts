@@ -388,6 +388,26 @@ export interface paths {
         patch: operations["updateAcademicYear"];
         trace?: never;
     };
+    "/academic-years/rollover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перевод групп и студентов на новый учебный год
+         * @description Переключает текущий учебный год, повышает курсы активных групп и переводит выпускные курсы в статус graduated. Доступно ректорату.
+         */
+        post: operations["rolloverAcademicYear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/students": {
         parameters: {
             query?: never;
@@ -1574,6 +1594,20 @@ export interface components {
             items: components["schemas"]["AuditLogEntry"][];
             page: components["schemas"]["PageInfo"];
         };
+        RolloverAcademicYearRequest: {
+            /** Format: uuid */
+            academic_year_id: string;
+            /** @default 5 */
+            max_course: number;
+        };
+        RolloverAcademicYearResponse: {
+            /** Format: uuid */
+            academic_year_id: string;
+            academic_year_name: string;
+            groups_promoted: number;
+            groups_graduated: number;
+            students_graduated: number;
+        };
         ReportHistoryDiffItem: {
             /** Format: uuid */
             student_id: string;
@@ -2716,6 +2750,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AcademicYear"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Учебный год не найден. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rolloverAcademicYear: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloverAcademicYearRequest"];
+            };
+        };
+        responses: {
+            /** @description Перевод выполнен. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloverAcademicYearResponse"];
+                };
+            };
+            /** @description Ошибка валидации. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Не авторизован. */
