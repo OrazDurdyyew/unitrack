@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
 )
 
@@ -132,7 +133,11 @@ func Middleware(store Store) func(http.Handler) http.Handler {
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-			reqHash := hashRequest(r.Method, r.URL.Path, bodyBytes)
+			subject := ""
+			if claims, ok := platformauth.ClaimsFromContext(r.Context()); ok {
+				subject = claims.Subject
+			}
+			reqHash := hashRequest(subject, r.Method, r.URL.Path, bodyBytes)
 
 			existing, err := store.Get(r.Context(), key)
 			if err == nil {
@@ -176,9 +181,11 @@ func isMutatingMethod(method string) bool {
 	return method == http.MethodPost || method == http.MethodPatch || method == http.MethodDelete
 }
 
-func hashRequest(method, path string, body []byte) string {
+func hashRequest(subject, method, path string, body []byte) string {
 	h := sha256.New()
-	_, _ = h.Write([]byte(method)) // hash.Hash.Write не возвращает ошибок
+	_, _ = h.Write([]byte(subject)) // hash.Hash.Write не возвращает ошибок
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(method))
 	_, _ = h.Write([]byte("|"))
 	_, _ = h.Write([]byte(path))
 	_, _ = h.Write([]byte("|"))

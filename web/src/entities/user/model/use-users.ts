@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { toValue, type MaybeRefOrGetter } from 'vue';
 
 import {
+  changeUserPassword,
   createUser,
   handoverUser,
   listUsers,
@@ -49,5 +50,19 @@ export function useHandoverUserMutation() {
       void qc.invalidateQueries({ queryKey: ['users'] });
       void qc.invalidateQueries({ queryKey: ['study-groups'] });
     },
+  });
+}
+
+export function useChangeUserPasswordMutation() {
+  return useMutation({
+    mutationFn: ({
+      id,
+      newPassword,
+      mustChangePassword,
+    }: {
+      id: string;
+      newPassword: string;
+      mustChangePassword?: boolean;
+    }) => changeUserPassword(id, newPassword, mustChangePassword),
   });
 }

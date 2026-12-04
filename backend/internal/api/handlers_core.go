@@ -193,7 +193,7 @@ func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id o
 		return
 	}
 	mustChange := false
-	if body.MustChangePassword != nil {
+	if !isSelf && body.MustChangePassword != nil {
 		mustChange = *body.MustChangePassword
 	}
 	err = s.users.ChangePassword(r.Context(), id, body.NewPassword, mustChange)
@@ -208,6 +208,9 @@ func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id o
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка смены пароля", "")
 		return
+	}
+	if actorID := claimsUserID(claims); actorID != uuid.Nil {
+		s.recordAudit(r, actorID, "password_changed", "user", &id, nil, map[string]bool{"self": isSelf})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -107,6 +107,11 @@ export const useSessionStore = defineStore('session', () => {
     return bootstrapInFlight;
   }
 
+  async function refreshMe(): Promise<void> {
+    if (!accessToken.value) return;
+    user.value = await getMeRequest();
+  }
+
   async function logout(): Promise<void> {
     try {
       if (accessToken.value) {
@@ -129,6 +134,7 @@ export const useSessionStore = defineStore('session', () => {
     permissions,
     login,
     refresh,
+    refreshMe,
     bootstrap,
     logout,
   };

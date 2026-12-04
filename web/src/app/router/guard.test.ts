@@ -71,4 +71,24 @@ describe('authGuard', () => {
     const result = await authGuard(makeRoute({ path: '/', fullPath: '/' }));
     expect(result).toBe(true);
   });
+
+  it('перенаправляет на главную при отсутствии нужного права маршрута', async () => {
+    const store = useSessionStore();
+    store.initialized = true;
+    store.accessToken = 'token';
+    store.user = {
+      id: '00000000-0000-0000-0000-000000000001',
+      username: 'teacher',
+      full_name: 'Преподаватель',
+      role: 'teacher',
+      faculty_id: null,
+      must_change_password: false,
+      permissions: ['reports:read'],
+    };
+
+    const result = await authGuard(
+      makeRoute({ path: '/users', fullPath: '/users', meta: { permission: 'users:read' } }),
+    );
+    expect(result).toEqual({ name: 'home' });
+  });
 });

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 )
 
 type memoryStore struct {
@@ -66,5 +68,25 @@ func TestMiddlewareReplaysResponseAndDetectsConflict(t *testing.T) {
 
 	if rec3.Code != http.StatusConflict {
 		t.Fatalf("ожидался 409 при конфликте тела, получен %d", rec3.Code)
+	}
+
+	// Один и тот же Idempotency-Key и тело от разных пользователей не должны смешиваться (§7).
+	keyUsers := uuid.NewString()
+	reqU1 := httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(`{"a":9}`))
+	reqU1 = reqU1.WithContext(platformauth.WithClaims(reqU1.Context(), platformauth.Claims{Subject: uuid.NewString()}))
+	reqU1.Header.Set(HeaderName, keyUsers)
+	recU1 := httptest.NewRecorder()
+	handler.ServeHTTP(recU1, reqU1)
+	if recU1.Code != http.StatusCreated {
+		t.Fatalf("user1 status = %d, want 201", recU1.Code)
+	}
+
+	reqU2 := httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(`{"a":9}`))
+	reqU2 = reqU2.WithContext(platformauth.WithClaims(reqU2.Context(), platformauth.Claims{Subject: uuid.NewString()}))
+	reqU2.Header.Set(HeaderName, keyUsers)
+	recU2 := httptest.NewRecorder()
+	handler.ServeHTTP(recU2, reqU2)
+	if recU2.Code != http.StatusConflict {
+		t.Fatalf("ожидался 409 при использовании ключа другим пользователем, получен %d", recU2.Code)
 	}
 }

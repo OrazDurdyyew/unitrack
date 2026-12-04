@@ -10,20 +10,38 @@ import {
 } from 'reka-ui';
 import { useI18n } from 'vue-i18n';
 
-defineProps<{ title: string; description?: string }>();
+const props = withDefaults(
+  defineProps<{ title: string; description?: string; dismissible?: boolean }>(),
+  { dismissible: true },
+);
 
 const open = defineModel<boolean>('open', { required: true });
 const { t } = useI18n();
+
+function onPreventClose(event: Event): void {
+  if (!props.dismissible) {
+    event.preventDefault();
+  }
+}
 </script>
 
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <DialogOverlay class="ui-dialog__overlay" />
-      <DialogContent class="ui-dialog">
+      <DialogContent
+        class="ui-dialog"
+        @escape-key-down="onPreventClose"
+        @pointer-down-outside="onPreventClose"
+        @interact-outside="onPreventClose"
+      >
         <header class="ui-dialog__header">
           <DialogTitle class="ui-dialog__title">{{ title }}</DialogTitle>
-          <DialogClose class="ui-dialog__close" :aria-label="t('ui.close')">
+          <DialogClose
+            v-if="props.dismissible"
+            class="ui-dialog__close"
+            :aria-label="t('ui.close')"
+          >
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </DialogClose>
         </header>

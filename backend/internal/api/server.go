@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +22,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/notifications"
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/ratelimit"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
@@ -34,6 +37,7 @@ const refreshCookieName = "unitrack_refresh"
 type Server struct {
 	gen.Unimplemented
 	cookieSecure   bool
+	loginLimiter   *ratelimit.Limiter
 	health         *health.Handler
 	auth           *auth.Service
 	users          *users.Service
@@ -73,6 +77,7 @@ type Dependencies struct {
 func NewServer(d Dependencies) *Server {
 	return &Server{
 		cookieSecure:   d.CookieSecure,
+		loginLimiter:   ratelimit.New(10, time.Minute),
 		health:         d.Health,
 		auth:           d.Auth,
 		users:          d.Users,
@@ -100,10 +105,26 @@ func (s *Server) GetReady(w http.ResponseWriter, r *http.Request) {
 // --- Auth ---
 
 func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
+	if s.loginLimiter != nil {
+		if ok, retry := s.loginLimiter.Allow("ip:" + ratelimit.ClientIP(r)); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Seconds())+1)))
+			httpserver.WriteProblem(w, r, http.StatusTooManyRequests, "rate_limited", "Слишком много попыток входа", "Повторите попытку позже")
+			return
+		}
+	}
 	var body gen.LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
+	}
+	if s.loginLimiter != nil {
+		if uname := strings.ToLower(strings.TrimSpace(body.Username)); uname != "" {
+			if ok, retry := s.loginLimiter.Allow("user:" + uname); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Seconds())+1)))
+				httpserver.WriteProblem(w, r, http.StatusTooManyRequests, "rate_limited", "Слишком много попыток входа", "Повторите попытку позже")
+				return
+			}
+		}
 	}
 	pair, err := s.auth.Login(r.Context(), body.Username, body.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) {

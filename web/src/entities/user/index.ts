@@ -6,6 +6,7 @@ export type {
   User,
 } from './api/users';
 export {
+  useChangeUserPasswordMutation,
   useCreateUserMutation,
   useHandoverUserMutation,
   useUpdateUserMutation,

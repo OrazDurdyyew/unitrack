@@ -7,6 +7,17 @@
     "close": "Ýapmak",
     "loading": "Ýüklenýär…"
   },
+  "features": {
+    "changePassword": {
+      "title": "Paroly çalyşmak",
+      "description": "Ilkinji gezek gireniňizde azyndan 10 nyşanly täze parol goýmalysyňyz.",
+      "newPasswordLabel": "Täze parol",
+      "confirmPasswordLabel": "Paroly gaýtalaň",
+      "tooShort": "Parol azyndan 10 nyşandan ybarat bolmaly",
+      "mismatch": "Parollar gabat gelenok",
+      "submit": "Paroly ýatda sakla"
+    }
+  },
   "common": {
     "search": "Gözleg",
     "empty": "Häzirlikçe ýazgy ýok",
