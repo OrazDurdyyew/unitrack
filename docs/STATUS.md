@@ -14,20 +14,22 @@
   - Коммиты: `76e9228` (CI и `lefthook`), `b78a66a` (план), `8a4a62b` (область доступа, телефон, аудит), `b14dabb` + `c745f4b` (`diff_json` и аудит правок), `623a07d` (валидация причин и «Другое»), `7ad75d1` + `4f7b16f` (запросы на изменение и 3/7д напоминания), `dd2b954` (`unmarked`, `409` с ID, настройки вуза, `Asia/Ashgabat`), `ada9d93` (лимит входа, `must_change_password`, user-bound `Idempotency-Key`, guard маршрутов), `fdfaba7` (курсорная пагинация и фильтры), `3c47df9` (ADR 0016, ревизия), `2a9b5ce` (`golangci-lint`).
   - GitHub Actions CI зелёный: `backend #6` (`2a9b5ce`, `golangci-lint`, `go test -race -count=1 ./...` на PostgreSQL 17, `docker build`), `contract #8` (`2a9b5ce`), `web #5` (`3c47df9`, `design`, `lint`, 28/28 `vitest`, `build`).
 
-## В работе — Этап 4: структура, общежития, главная панель и учебный год (ожидает CI)
+- **Этап 4: структура, общежития, главная панель и учебный год — проверено (2026-12-04):**
+  - План `docs/superpowers/plans/2026-12-04-stage-4-operations.md`, ревизия `docs/reviews/2026-12-04-stage-4-review.md`.
+  - Коммиты: `140ff8d` (план и статус ревизии), `0c74506` (`FacultiesTab.vue`, `curators:assign`, `EditUserDialog.vue`), `0601e22` (поля общежития студента и `DormitoryCheckPage.vue`), `a5a3a87` (`HomePage.vue`, `HomePage.test.ts`), `f80bde3` + `4fd4ffa` (контракт и транзакционный перевод на новый учебный год `POST /academic-years/rollover`), `910ad74` (ревизия этапа 4).
+  - GitHub Actions CI зелёный: `backend #7` (`910ad74`, `golangci-lint`, `go test -race -count=1 ./...` на PostgreSQL 17, `docker build`), `web #6` (`910ad74`, `design`, `lint`, 29/29 `vitest`, `build`), `contract #9` (`910ad74`).
 
-- План `docs/superpowers/plans/2026-12-04-stage-4-operations.md`, ревизия `docs/reviews/2026-12-04-stage-4-review.md`:
-  - вкладка факультетов (`FacultiesTab.vue`), назначение куратора (`curators:assign`), редактирование пользователей (`EditUserDialog.vue`) — коммит `0c74506`;
-  - поля общежития у студента (`students/service.go`, `handlers_crud.go`) и экран «Вечерняя проверка сегодня» (`DormitoryCheckPage.vue`) — коммит `0601e22`;
-  - оперативная главная страница (`HomePage.vue`, `HomePage.test.ts`) — коммит `a5a3a87`;
-  - контракт и реализация перевода групп и студентов на новый учебный год (`POST /api/v1/academic-years/rollover`) — коммиты `f80bde3`, `4fd4ffa`.
-- Статус: написано, локальные проверки (`go vet`, `go test -count=1 ./...` на PostgreSQL 17, `design`, `redocly`, `web:lint`, 29/29 `vitest`, `vite build`) и ревизия зелёные; ожидает подтверждения GitHub Actions CI (`golangci-lint`, `go test -race`) после `git push`.
+## В работе — Этап 5: учебный календарь, аналитика §4.7, карточка студента и импорт/экспорт `.xlsx`
+
+- План `docs/superpowers/plans/2026-12-04-stage-5-analytics-calendar-xlsx.md`:
+  - интерфейс учебного календаря (`CalendarTab.vue`) и тесты `calendar`;
+  - контракт и реализация расширенной аналитики §4.7 (динамика, причины, дисциплина по `due_time` и календарю, экспорт `.xlsx`, карточка студента);
+  - контракт и реализация шаблонов и двухэтапного импорта `.xlsx` (студенты, группы, пользователи).
 
 ## Следующее (по отдельным планам этапов)
 
-1. **Этап 5 (отдельный план):** учебный календарь UI и просрочки по `due_time`; расширенная аналитика §4.7 (динамика, топ причин, сводка «Другое», карточка студента); настоящий `.xlsx` импорт/экспорт через OpenAPI-контракт (три шаблона). (Черновики сохранены локально в `wip/features-backup`, коммит `a18de00`.)
-2. **Этап 6 / технический долг:** `sqlc` (ADR 0003), тест-файлы для `audit`, `calendar`, `reasons`, `settings`, Playwright E2E, декомпозиция Vue-компонентов >200 строк.
-3. Открытые вопросы к заказчику — проектный документ §14.
+1. **Этап 6 / технический долг:** `sqlc` (ADR 0003), тест-файлы для `audit`, `reasons`, `settings`, Playwright E2E, декомпозиция Vue-компонентов >200 строк.
+2. Открытые вопросы к заказчику — проектный документ §14.
 
 ## Особенности локальной среды (не правила проекта)
 
