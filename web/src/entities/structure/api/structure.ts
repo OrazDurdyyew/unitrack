@@ -59,6 +59,16 @@ export async function listStudyGroups(params?: {
   return data.items;
 }
 
+export async function getStudyGroup(id: string): Promise<StudyGroup> {
+  const { data, response } = await api.GET('/study-groups/{id}', {
+    params: { path: { id } },
+  });
+  if (data === undefined) {
+    throw new Error(`group_load_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
 export async function createStudyGroup(body: CreateStudyGroupRequest): Promise<StudyGroup> {
   const { data, response } = await api.POST('/study-groups', { body });
   if (data === undefined) {

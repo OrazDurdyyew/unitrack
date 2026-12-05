@@ -23,6 +23,8 @@ interface PreviewResponse {
 const props = withDefaults(
   defineProps<{
     kind?: ImportKind;
+    defaultGroupId?: string | undefined;
+    defaultGroupName?: string | undefined;
   }>(),
   { kind: 'students' },
 );
@@ -41,6 +43,13 @@ const dialogTitle = computed(() => {
   if (props.kind === 'groups') return t('pages.groups.importTitle');
   if (props.kind === 'users') return t('pages.users.importTitle');
   return t('pages.students.importTitle');
+});
+
+const fileAccept = computed(() => {
+  if (props.kind === 'students') {
+    return '.xlsx,.docx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv';
+  }
+  return '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv';
 });
 
 watch(open, (isOpen) => {
@@ -77,6 +86,9 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
   try {
     const fd = new FormData();
     fd.append('file', selectedFile.value);
+    if (props.kind === 'students' && props.defaultGroupId) {
+      fd.append('group_id', props.defaultGroupId);
+    }
     const data = await postFormData<PreviewResponse>(`/imports/${props.kind}/${step}`, fd);
     if (step === 'preview') {
       preview.value = data;
@@ -103,18 +115,28 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
 <template>
   <UiDialog v-model:open="open" :title="dialogTitle">
     <div class="import-form">
+      <div v-if="props.kind === 'students' && props.defaultGroupName" class="import-form__target">
+        {{ t('pages.students.importIntoGroupHint', { group: props.defaultGroupName }) }}
+      </div>
+
       <UiButton variant="ghost" size="sm" @click="onDownloadTemplate">
         {{ t('pages.students.downloadTemplateXlsx') }}
       </UiButton>
 
       <label class="import-form__label">
-        <span>{{ t('pages.students.uploadExcelLabel') }}</span>
-        <input
-          type="file"
-          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-          @change="onFileChange"
-        />
+        <span>
+          {{
+            props.kind === 'students'
+              ? t('pages.students.uploadExcelWordLabel')
+              : t('pages.students.uploadExcelLabel')
+          }}
+        </span>
+        <input type="file" :accept="fileAccept" @change="onFileChange" />
       </label>
+
+      <p v-if="props.kind === 'students'" class="import-form__hint">
+        {{ t('pages.students.wordFormatHint') }}
+      </p>
 
       <UiStatus v-if="errorMsg" tone="danger" :label="errorMsg" />
 
@@ -169,6 +191,15 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
   gap: var(--space-4);
 }
 
+.import-form__target {
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-green-700);
+  background: var(--color-green-50);
+  border-radius: var(--radius-sm);
+}
+
 .import-form__label {
   display: flex;
   flex-direction: column;
@@ -176,6 +207,13 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-ink-700);
+}
+
+.import-form__hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--color-ink-500);
 }
 
 .import-form__preview {

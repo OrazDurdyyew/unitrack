@@ -8,6 +8,7 @@ import {
   createStudyGroup,
   deleteAcademicCalendarDay,
   getAcademicCalendar,
+  getStudyGroup,
   listAcademicYears,
   listDormitories,
   listFaculties,
@@ -74,6 +75,14 @@ export function useStudyGroupsQuery(
       if (search) params.q = search;
       return listStudyGroups(params);
     },
+  });
+}
+
+export function useStudyGroupQuery(id: MaybeRefOrGetter<string>) {
+  return useQuery({
+    queryKey: ['structure', 'groups', 'detail', () => toValue(id)],
+    queryFn: () => getStudyGroup(toValue(id)),
+    enabled: () => Boolean(toValue(id)),
   });
 }
 

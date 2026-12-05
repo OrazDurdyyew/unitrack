@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -235,6 +236,88 @@ func TestHTTP_ImportsXLSXTemplatesStudentsGroupsAndUsers(t *testing.T) {
 	var mustChange bool
 	if err := pool.QueryRow(ctx, `SELECT must_change_password FROM users WHERE username = 'new_teacher_imp'`).Scan(&mustChange); err != nil || !mustChange {
 		t.Fatalf("expected must_change_password=true, got %v err=%v", mustChange, err)
+	}
+
+	// 5. Group-scoped Word (.docx) student import: numbered Word list without card numbers imports into IM-102, and out-of-scope group_id returns 403.
+	var im102ID uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM study_groups WHERE name = 'IM-102'`).Scan(&im102ID); err != nil {
+		t.Fatalf("select IM-102 id: %v", err)
+	}
+	otherFac, err := structSvc.CreateFaculty(ctx, "OTH", "Other Faculty")
+	if err != nil {
+		t.Fatalf("create other fac: %v", err)
+	}
+	otherGroup, err := structSvc.CreateStudyGroup(ctx, otherFac.ID, "OT-101", 2026, "morning", nil)
+	if err != nil {
+		t.Fatalf("create other group: %v", err)
+	}
+
+	var docxBuf bytes.Buffer
+	zw := zip.NewWriter(&docxBuf)
+	docEntry, err := zw.Create("word/document.xml")
+	if err != nil {
+		t.Fatalf("create word/document.xml: %v", err)
+	}
+	_, _ = docEntry.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>1. Meredow Begenç</w:t></w:r></w:p>
+    <w:p><w:r><w:t>2. Durdyýewa Maral</w:t></w:r></w:p>
+  </w:body>
+</w:document>`))
+	_ = zw.Close()
+
+	postDOCXForGroup := func(tok, path string, groupID uuid.UUID) (int, []byte) {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		_ = mw.WriteField("group_id", groupID.String())
+		fw, fErr := mw.CreateFormFile("file", "students.docx")
+		if fErr != nil {
+			t.Fatalf("CreateFormFile docx: %v", fErr)
+		}
+		_, _ = fw.Write(docxBuf.Bytes())
+		_ = mw.Close()
+
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/api/v1"+path, &body)
+		if rErr != nil {
+			t.Fatalf("new docx req: %v", rErr)
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		resp, dErr := ts.Client().Do(req)
+		if dErr != nil {
+			t.Fatalf("do docx req: %v", dErr)
+		}
+		rawResp, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, rawResp
+	}
+
+	st, _ = postDOCXForGroup(deanTok, "/imports/students/preview", otherGroup.ID)
+	if st != http.StatusForbidden {
+		t.Fatalf("expected 403 for out-of-scope group_id, got %d", st)
+	}
+
+	st, b = postDOCXForGroup(deanTok, "/imports/students/preview", im102ID)
+	if st != http.StatusOK {
+		t.Fatalf("docx preview = %d: %s", st, string(b))
+	}
+	var docxPrev gen.ImportPreviewResponse
+	if err := json.Unmarshal(b, &docxPrev); err != nil || docxPrev.ValidRows != 2 || len(docxPrev.Errors) != 0 {
+		t.Fatalf("expected 2 valid docx rows, got err=%v resp=%+v", err, docxPrev)
+	}
+
+	st, b = postDOCXForGroup(deanTok, "/imports/students/apply", im102ID)
+	if st != http.StatusOK {
+		t.Fatalf("docx apply = %d: %s", st, string(b))
+	}
+	var docxApply gen.ImportApplyResponse
+	if err := json.Unmarshal(b, &docxApply); err != nil || docxApply.CreatedCount != 2 {
+		t.Fatalf("expected 2 created students from docx, got err=%v resp=%+v", err, docxApply)
+	}
+	var autoCardCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM students WHERE group_id = $1 AND student_card_number LIKE 'ST-%'`, im102ID).Scan(&autoCardCount); err != nil || autoCardCount != 2 {
+		t.Fatalf("expected 2 auto-generated student cards in IM-102, got %d err=%v", autoCardCount, err)
 	}
 	_ = teacherID
 	_ = rectorID

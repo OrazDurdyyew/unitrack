@@ -29,6 +29,7 @@ export {
   useDormitoriesQuery,
   useFacultiesQuery,
   useRolloverAcademicYearMutation,
+  useStudyGroupQuery,
   useStudyGroupsQuery,
   useUpdateFacultyMutation,
   useUpdateStudyGroupMutation,

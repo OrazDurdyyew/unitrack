@@ -13,6 +13,10 @@ import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui';
 
+const props = defineProps<{
+  defaultFacultyId?: string | undefined;
+}>();
+
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
@@ -61,9 +65,14 @@ watch(facultyId, () => {
 });
 
 watch(
-  () => [open.value, faculties.data.value] as const,
-  ([isOpen, list]) => {
-    if (isOpen && !facultyId.value && list?.[0]) {
+  () => [open.value, props.defaultFacultyId, faculties.data.value] as const,
+  ([isOpen, preferredFacultyId, list]) => {
+    if (!isOpen) return;
+    if (preferredFacultyId) {
+      facultyId.value = preferredFacultyId;
+      return;
+    }
+    if (!facultyId.value && list?.[0]) {
       facultyId.value = list[0].id;
     }
   },

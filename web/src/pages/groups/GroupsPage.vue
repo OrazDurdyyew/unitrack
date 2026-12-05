@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 
-import { useStudyGroupsQuery, type StudyGroup } from '@/entities/structure';
+import { useSessionStore } from '@/entities/session';
+import { useFacultiesQuery, useStudyGroupsQuery, type StudyGroup } from '@/entities/structure';
 import { CreateFacultyDialog } from '@/features/create-faculty';
 import { CreateGroupDialog } from '@/features/create-group';
 import { EditGroupDialog } from '@/features/edit-group';
 import { ImportStudentsDialog } from '@/features/import-students';
 import { useAccess } from '@/shared/lib/access';
+import { useLocalizer } from '@/shared/lib/localizer';
 import {
   UiButton,
   UiEmptyState,
   UiPageHeader,
+  UiSelect,
   UiSpinner,
   UiStatus,
   UiTextField,
@@ -19,13 +23,59 @@ import {
 
 const { t } = useI18n();
 const { can } = useAccess();
+const route = useRoute();
+const router = useRouter();
+const session = useSessionStore();
+const { localizeFaculty } = useLocalizer();
+
 const search = ref('');
+const selectedFacultyId = ref(
+  typeof route.query.faculty_id === 'string' ? route.query.faculty_id : '',
+);
 const createGroupOpen = ref(false);
 const createFacultyOpen = ref(false);
 const importGroupsOpen = ref(false);
 const editGroupOpen = ref(false);
 const editingGroup = ref<StudyGroup | null>(null);
-const groups = useStudyGroupsQuery(undefined, search);
+
+const canPickFaculty = computed(() => !session.user?.faculty_id);
+const effectiveFacultyId = computed<string | undefined>(() => {
+  if (selectedFacultyId.value) return selectedFacultyId.value;
+  return session.user?.faculty_id ?? undefined;
+});
+
+const faculties = useFacultiesQuery();
+const groups = useStudyGroupsQuery(effectiveFacultyId, search);
+
+const facultyOptions = computed(() => [
+  { value: '', label: t('common.all') },
+  ...(faculties.data.value ?? []).map((f) => ({
+    value: f.id,
+    label: localizeFaculty(f.name),
+  })),
+]);
+
+watch(
+  () => route.query.faculty_id,
+  (qVal) => {
+    const next = typeof qVal === 'string' ? qVal : '';
+    if (next !== selectedFacultyId.value) {
+      selectedFacultyId.value = next;
+    }
+  },
+);
+
+watch(selectedFacultyId, (fid) => {
+  const current = typeof route.query.faculty_id === 'string' ? route.query.faculty_id : '';
+  if (fid === current) return;
+  const nextQuery = { ...route.query };
+  if (fid) {
+    nextQuery.faculty_id = fid;
+  } else {
+    delete nextQuery.faculty_id;
+  }
+  void router.replace({ query: nextQuery });
+});
 
 function openEdit(g: StudyGroup): void {
   editingGroup.value = g;
@@ -55,12 +105,18 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
       </template>
     </UiPageHeader>
     <CreateFacultyDialog v-model:open="createFacultyOpen" />
-    <CreateGroupDialog v-model:open="createGroupOpen" />
+    <CreateGroupDialog v-model:open="createGroupOpen" :default-faculty-id="effectiveFacultyId" />
     <ImportStudentsDialog v-model:open="importGroupsOpen" kind="groups" />
     <EditGroupDialog v-model:open="editGroupOpen" :group="editingGroup" />
 
     <section class="groups-page__panel">
       <div class="groups-page__toolbar">
+        <UiSelect
+          v-if="canPickFaculty"
+          v-model="selectedFacultyId"
+          :label="t('pages.groups.facultyFilterLabel')"
+          :options="facultyOptions"
+        />
         <UiTextField
           v-model="search"
           type="search"
@@ -86,14 +142,18 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
             <th class="groups-page__th">{{ t('pages.groups.colCourse') }}</th>
             <th class="groups-page__th">{{ t('pages.groups.colShift') }}</th>
             <th class="groups-page__th">{{ t('pages.groups.colStatus') }}</th>
-            <th v-if="can('groups:write')" class="groups-page__th">
+            <th v-if="can('groups:write') || can('students:read')" class="groups-page__th">
               {{ t('pages.groups.colActions') }}
             </th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="g in groups.data.value" :key="g.id" class="groups-page__row">
-            <td class="groups-page__td groups-page__td--strong">{{ g.name }}</td>
+            <td class="groups-page__td groups-page__td--strong">
+              <RouterLink class="groups-page__link" :to="`/groups/${g.id}`">
+                {{ g.name }}
+              </RouterLink>
+            </td>
             <td class="groups-page__td groups-page__td--num">{{ g.course }}</td>
             <td class="groups-page__td">{{ t(`common.shifts.${g.shift}`) }}</td>
             <td class="groups-page__td">
@@ -102,10 +162,19 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
                 :label="t(`common.groupStatuses.${g.status}`)"
               />
             </td>
-            <td v-if="can('groups:write')" class="groups-page__td">
-              <UiButton size="sm" variant="ghost" @click="openEdit(g)">
-                {{ t('pages.groups.editButton') }}
-              </UiButton>
+            <td v-if="can('groups:write') || can('students:read')" class="groups-page__td">
+              <div class="groups-page__actions">
+                <RouterLink
+                  v-if="can('students:read')"
+                  class="groups-page__open-link"
+                  :to="`/groups/${g.id}`"
+                >
+                  {{ t('pages.groups.openStudents') }}
+                </RouterLink>
+                <UiButton v-if="can('groups:write')" size="sm" variant="ghost" @click="openEdit(g)">
+                  {{ t('pages.groups.editButton') }}
+                </UiButton>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -130,7 +199,9 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
 }
 
 .groups-page__toolbar {
-  max-width: 340px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 320px));
+  gap: var(--space-3);
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-line-default);
 }
@@ -174,7 +245,35 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
   color: var(--color-ink-900);
 }
 
+.groups-page__link {
+  color: var(--color-green-700);
+  text-decoration: none;
+}
+
+.groups-page__link:hover {
+  text-decoration: underline;
+}
+
 .groups-page__td--num {
   font-variant-numeric: tabular-nums;
+}
+
+.groups-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.groups-page__open-link {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-green-700);
+  text-decoration: none;
+  background: var(--color-green-50);
+  border-radius: var(--radius-sm);
 }
 </style>

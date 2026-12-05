@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/imports"
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
 )
@@ -26,30 +28,45 @@ func (s *Server) RegisterExtraRoutes(r chi.Router) {
 	s.registerAdminConfigRoutes(r)
 }
 
-func decodeImportBytes(r *http.Request) ([]byte, error) {
+func decodeImportRequest(r *http.Request) ([]byte, *uuid.UUID, error) {
 	ct := r.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "multipart/form-data") {
 		if err := r.ParseMultipartForm(maxImportUploadBytes); err != nil {
-			return nil, fmt.Errorf("ошибка чтения файла: %w", err)
+			return nil, nil, fmt.Errorf("ошибка чтения файла: %w", err)
+		}
+		var groupID *uuid.UUID
+		if rawGID := strings.TrimSpace(r.FormValue("group_id")); rawGID != "" {
+			parsed, err := uuid.Parse(rawGID)
+			if err != nil {
+				return nil, nil, fmt.Errorf("некорректный group_id: %w", err)
+			}
+			groupID = &parsed
 		}
 		file, _, err := r.FormFile("file")
 		if err != nil {
-			return nil, fmt.Errorf("файл не передан: %w", err)
+			return nil, nil, fmt.Errorf("файл не передан: %w", err)
 		}
 		defer func() { _ = file.Close() }()
-		return io.ReadAll(io.LimitReader(file, maxImportUploadBytes))
+		data, err := io.ReadAll(io.LimitReader(file, maxImportUploadBytes))
+		return data, groupID, err
 	}
 	var payload gen.ImportPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var groupID *uuid.UUID
+	if payload.GroupId != nil {
+		id := uuid.UUID(*payload.GroupId)
+		groupID = &id
 	}
 	if payload.XlsxBase64 != nil && *payload.XlsxBase64 != "" {
-		return base64.StdEncoding.DecodeString(*payload.XlsxBase64)
+		data, err := base64.StdEncoding.DecodeString(*payload.XlsxBase64)
+		return data, groupID, err
 	}
 	if payload.Csv != nil {
-		return []byte(*payload.Csv), nil
+		return []byte(*payload.Csv), groupID, nil
 	}
-	return nil, fmt.Errorf("пустое тело импорта")
+	return nil, nil, fmt.Errorf("пустое тело импорта")
 }
 
 func toImportRowErrors(in []imports.RowError) []gen.ImportRowError {
@@ -196,9 +213,13 @@ func (s *Server) applyStudentImport(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		cardNumber := st.StudentCardNumber
+		if st.AutoCard {
+			cardNumber = fmt.Sprintf("ST-%s-%03d", strings.ToUpper(uuid.NewString()[:8]), st.RowNumber)
+		}
 		if _, err := s.students.Create(r.Context(), students.CreateInput{
 			FullName:          st.FullName,
-			StudentCardNumber: st.StudentCardNumber,
+			StudentCardNumber: cardNumber,
 			GroupID:           gid,
 			DormitoryID:       dormID,
 			DormitoryRoom:     room,
@@ -218,17 +239,34 @@ func (s *Server) applyStudentImport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) parseAndValidateStudents(w http.ResponseWriter, r *http.Request, claims platformauth.Claims) (imports.PreviewResult, bool) {
-	raw, err := decodeImportBytes(r)
+	raw, targetGroupID, err := decodeImportRequest(r)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный файл импорта", err.Error())
 		return imports.PreviewResult{}, false
+	}
+	var defaultGroupName string
+	if targetGroupID != nil {
+		targetGroup, gErr := s.structure.GetStudyGroup(r.Context(), *targetGroupID)
+		if errors.Is(gErr, structure.ErrNotFound) {
+			httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Группа не найдена", "")
+			return imports.PreviewResult{}, false
+		}
+		if gErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения целевой группы", "")
+			return imports.PreviewResult{}, false
+		}
+		if !s.canAccessGroup(r.Context(), claims, targetGroup.ID) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к указанной группе", "")
+			return imports.PreviewResult{}, false
+		}
+		defaultGroupName = targetGroup.Name
 	}
 	rows, err := imports.ParseTable(raw)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_table", err.Error(), "")
 		return imports.PreviewResult{}, false
 	}
-	res := imports.ParseStudentRows(rows)
+	res := imports.ParseStudentRowsWithDefault(rows, defaultGroupName)
 	groupMap, err := s.groupNameMap(r, claims)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
@@ -314,7 +352,7 @@ func (s *Server) parseAndValidateGroups(
 	r *http.Request,
 	claims platformauth.Claims,
 ) (imports.PreviewResult, map[string]uuid.UUID, map[string]users.User, bool) {
-	raw, err := decodeImportBytes(r)
+	raw, _, err := decodeImportRequest(r)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный файл импорта", err.Error())
 		return imports.PreviewResult{}, nil, nil, false
@@ -442,7 +480,7 @@ func (s *Server) parseAndValidateUsers(
 	r *http.Request,
 	claims platformauth.Claims,
 ) (imports.PreviewResult, map[string]uuid.UUID, bool) {
-	raw, err := decodeImportBytes(r)
+	raw, _, err := decodeImportRequest(r)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный файл импорта", err.Error())
 		return imports.PreviewResult{}, nil, false

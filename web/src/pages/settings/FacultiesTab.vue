@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 
 import {
   useCreateFacultyMutation,
@@ -113,14 +114,23 @@ function toggleActive(f: Faculty): void {
           <th class="fac-tab__th">{{ t('pages.settings.colName') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colCode') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colStatus') }}</th>
-          <th v-if="can('structure:write')" class="fac-tab__th">
+          <th v-if="can('structure:write') || can('groups:read')" class="fac-tab__th">
             {{ t('pages.users.colActions') }}
           </th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="f in facultiesQuery.data.value" :key="f.id" class="fac-tab__row">
-          <td class="fac-tab__td fac-tab__td--strong">{{ localizeFaculty(f.name) }}</td>
+          <td class="fac-tab__td fac-tab__td--strong">
+            <RouterLink
+              v-if="can('groups:read')"
+              class="fac-tab__link"
+              :to="{ name: 'groups', query: { faculty_id: f.id } }"
+            >
+              {{ localizeFaculty(f.name) }}
+            </RouterLink>
+            <span v-else>{{ localizeFaculty(f.name) }}</span>
+          </td>
           <td class="fac-tab__td">{{ f.code }}</td>
           <td class="fac-tab__td">
             <UiStatus
@@ -128,12 +138,25 @@ function toggleActive(f: Faculty): void {
               :label="f.is_active ? t('common.active') : t('common.inactive')"
             />
           </td>
-          <td v-if="can('structure:write')" class="fac-tab__td">
+          <td v-if="can('structure:write') || can('groups:read')" class="fac-tab__td">
             <div class="fac-tab__actions">
-              <UiButton size="sm" variant="ghost" @click="openEdit(f)">
+              <RouterLink
+                v-if="can('groups:read')"
+                class="fac-tab__open-link"
+                :to="{ name: 'groups', query: { faculty_id: f.id } }"
+              >
+                {{ t('pages.groups.openGroups') }}
+              </RouterLink>
+              <UiButton
+                v-if="can('structure:write')"
+                size="sm"
+                variant="ghost"
+                @click="openEdit(f)"
+              >
                 {{ t('pages.groups.editButton') }}
               </UiButton>
               <UiButton
+                v-if="can('structure:write')"
                 size="sm"
                 variant="ghost"
                 :disabled="updateMut.isPending.value"
@@ -242,10 +265,32 @@ function toggleActive(f: Faculty): void {
   color: var(--color-ink-900);
 }
 
+.fac-tab__link {
+  color: var(--color-green-700);
+  text-decoration: none;
+}
+
+.fac-tab__link:hover {
+  text-decoration: underline;
+}
+
+.fac-tab__open-link {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-green-700);
+  text-decoration: none;
+  background: var(--color-green-50);
+  border-radius: var(--radius-sm);
+}
+
 .fac-tab__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  align-items: center;
 }
 
 .fac-tab__form {

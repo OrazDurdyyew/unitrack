@@ -1,5 +1,5 @@
 // Package imports реализует расширяемый двухэтапный импорт данных (проверка → применение).
-// Поддерживает CSV и Excel (.xlsx) для студентов, групп и пользователей (§4.6).
+// Поддерживает Excel (.xlsx), Word (.docx) и CSV для студентов, групп и пользователей (§4.6).
 package imports
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -22,6 +23,8 @@ const (
 	KindUsers    Kind = "users"
 )
 
+var leadingListNumberRe = regexp.MustCompile(`^\s*(?:№\s*)?\d+\s*[\.\)\-:]\s*`)
+
 // RowError описывает ошибку валидации конкретной строки файла.
 type RowError struct {
 	Row     int    `json:"row"`
@@ -34,6 +37,7 @@ type StudentRow struct {
 	RowNumber         int
 	FullName          string
 	StudentCardNumber string
+	AutoCard          bool
 	GroupName         string
 	DormitoryName     string
 	DormitoryRoom     string
@@ -71,7 +75,7 @@ type PreviewResult struct {
 	Users     []UserRow    `json:"-"`
 }
 
-// Source — единый интерфейс источника импорта (CSV/Excel, ручной ввод, будущий Moodle).
+// Source — единый интерфейс источника импорта (CSV/Excel/Word, ручной ввод, будущий Moodle).
 type Source interface {
 	Name() string
 	ParseStudents(ctx context.Context, r io.Reader) (PreviewResult, error)
@@ -90,9 +94,12 @@ func (CSVSource) ParseStudents(_ context.Context, r io.Reader) (PreviewResult, e
 	return ParseStudentRows(rows), nil
 }
 
-// ParseTable автоматическим образом определяет формат (.xlsx по ZIP-сигнатуре PK или UTF-8 CSV).
+// ParseTable автоматически определяет формат (.docx, .xlsx по ZIP-сигнатуре PK или UTF-8 CSV).
 func ParseTable(data []byte) ([][]string, error) {
 	if len(data) >= 4 && data[0] == 'P' && data[1] == 'K' && data[2] == 3 && data[3] == 4 {
+		if IsDOCX(data) {
+			return ReadDOCX(data)
+		}
 		return ReadXLSX(data)
 	}
 	return readCSVRows(bytes.NewReader(data))
@@ -107,7 +114,6 @@ func readCSVRows(r io.Reader) ([][]string, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
-	// Автоопределение разделителя по первой строке (Excel в RU/TK часто сохраняет `;`).
 	firstLine := text
 	if idx := strings.IndexAny(text, "\r\n"); idx >= 0 {
 		firstLine = text[:idx]
@@ -136,19 +142,63 @@ func buildColIdx(header []string) map[string]int {
 	colIdx := make(map[string]int, len(header))
 	for i, raw := range header {
 		clean := strings.TrimSpace(strings.TrimPrefix(raw, "\uFEFF"))
-		colIdx[strings.ToLower(clean)] = i
+		key := strings.ToLower(clean)
+		colIdx[key] = i
+		if alias := normalizeStudentHeader(key); alias != "" {
+			if _, exists := colIdx[alias]; !exists {
+				colIdx[alias] = i
+			}
+		}
 	}
 	return colIdx
 }
 
-// ParseStudentRows валидирует табличные строки импорта студентов.
+func normalizeStudentHeader(h string) string {
+	switch h {
+	case "full_name", "fullname", "fio", "фио", "ф.и.о.", "ф.и.о", "фамилия имя отчество",
+		"f.a.a.", "f.a.a", "faa", "talyp", "talybyň f.a.a.", "ady", "ady familýasy", "студент", "student":
+		return "full_name"
+	case "student_card_number", "card", "student_card", "card_number", "студенческий",
+		"номер студенческого", "студ. билет", "şahadatnama", "sahadatnama", "talyp şahadatnamasy", "belgi":
+		return "student_card_number"
+	case "group_name", "group", "группа", "учебная группа", "topar", "okuw topary":
+		return "group_name"
+	case "dormitory_name", "dormitory", "общежитие", "ýatakhana", "yatakhana", "umumy ýaşaýyş jaýy":
+		return "dormitory_name"
+	case "dormitory_room", "room", "комната", "otag":
+		return "dormitory_room"
+	case "phone", "tel", "телефон", "номер телефона", "telefon":
+		return "phone"
+	default:
+		return ""
+	}
+}
+
+// ParseStudentRows валидирует табличные строки импорта студентов без целевой группы по умолчанию.
 func ParseStudentRows(rows [][]string) PreviewResult {
+	return ParseStudentRowsWithDefault(rows, "")
+}
+
+// ParseStudentRowsWithDefault разбирает студентов из таблицы Excel/Word/CSV или простого списка ФИО (когда задана целевая группа).
+func ParseStudentRowsWithDefault(rows [][]string, defaultGroupName string) PreviewResult {
 	res := PreviewResult{Kind: KindStudents, Errors: []RowError{}}
 	if len(rows) == 0 {
 		return res
 	}
+	defaultGroup := strings.TrimSpace(defaultGroupName)
 	colIdx := buildColIdx(rows[0])
-	for _, req := range []string{"full_name", "student_card_number", "group_name"} {
+	_, hasFullNameHeader := colIdx["full_name"]
+
+	// Если задана целевая группа, а первая строка не содержит заголовка ФИО — трактуем файл как список без шапки (например, из Word).
+	if defaultGroup != "" && !hasFullNameHeader {
+		return parseHeaderlessStudentRows(rows, defaultGroup)
+	}
+
+	requiredCols := []string{"full_name"}
+	if defaultGroup == "" {
+		requiredCols = append(requiredCols, "student_card_number", "group_name")
+	}
+	for _, req := range requiredCols {
 		if _, ok := colIdx[req]; !ok {
 			res.Errors = append(res.Errors, RowError{Row: 1, Field: req, Message: "отсутствует обязательный столбец"})
 		}
@@ -165,12 +215,21 @@ func ParseStudentRows(rows [][]string) PreviewResult {
 		rowNum := i + 1
 		res.TotalRows++
 
-		fullName := cell(rec, colIdx["full_name"])
-		card := cell(rec, colIdx["student_card_number"])
-		group := cell(rec, colIdx["group_name"])
+		fullName := stripListPrefix(cell(rec, colIdx["full_name"]))
+		card := optionalCell(rec, colIdx, "student_card_number")
+		group := optionalCell(rec, colIdx, "group_name")
+		if group == "" && defaultGroup != "" {
+			group = defaultGroup
+		}
 		phone := optionalCell(rec, colIdx, "phone")
 		dormName := optionalCell(rec, colIdx, "dormitory_name")
 		dormRoom := optionalCell(rec, colIdx, "dormitory_room")
+
+		autoCard := false
+		if card == "" && defaultGroup != "" {
+			card = fmt.Sprintf("AUTO-%03d", rowNum)
+			autoCard = true
+		}
 
 		rowValid := true
 		if fullName == "" {
@@ -191,6 +250,7 @@ func ParseStudentRows(rows [][]string) PreviewResult {
 				RowNumber:         rowNum,
 				FullName:          fullName,
 				StudentCardNumber: card,
+				AutoCard:          autoCard,
 				GroupName:         group,
 				DormitoryName:     dormName,
 				DormitoryRoom:     dormRoom,
@@ -199,6 +259,67 @@ func ParseStudentRows(rows [][]string) PreviewResult {
 		}
 	}
 	return res
+}
+
+func parseHeaderlessStudentRows(rows [][]string, defaultGroup string) PreviewResult {
+	res := PreviewResult{Kind: KindStudents, Errors: []RowError{}}
+	for i, rec := range rows {
+		if isEmptyRow(rec) {
+			continue
+		}
+		rowNum := i + 1
+		res.TotalRows++
+
+		var fullName, card, phone string
+		if len(rec) == 1 {
+			fullName = stripListPrefix(rec[0])
+		} else {
+			startIdx := 0
+			first := strings.TrimRight(strings.TrimSpace(rec[0]), ".)")
+			if _, err := strconv.Atoi(first); err == nil && len(rec) >= 2 {
+				startIdx = 1
+			}
+			fullName = stripListPrefix(cell(rec, startIdx))
+			if startIdx+1 < len(rec) {
+				second := cell(rec, startIdx+1)
+				if strings.HasPrefix(second, "+") {
+					phone = second
+				} else {
+					card = second
+				}
+			}
+			if startIdx+2 < len(rec) && phone == "" {
+				phone = cell(rec, startIdx+2)
+			}
+		}
+
+		if len([]rune(fullName)) < 2 {
+			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "full_name", Message: "ФИО обязательно"})
+			continue
+		}
+		autoCard := false
+		if card == "" {
+			card = fmt.Sprintf("AUTO-%03d", rowNum)
+			autoCard = true
+		}
+		res.ValidRows++
+		res.Students = append(res.Students, StudentRow{
+			RowNumber:         rowNum,
+			FullName:          fullName,
+			StudentCardNumber: card,
+			AutoCard:          autoCard,
+			GroupName:         defaultGroup,
+			Phone:             phone,
+		})
+	}
+	return res
+}
+
+func stripListPrefix(s string) string {
+	trimmed := strings.TrimSpace(s)
+	trimmed = leadingListNumberRe.ReplaceAllString(trimmed, "")
+	trimmed = strings.TrimLeft(trimmed, "•-*–— \t")
+	return strings.TrimSpace(trimmed)
 }
 
 // ParseGroupRows валидирует табличные строки импорта учебных групп с кураторами (§4.6).

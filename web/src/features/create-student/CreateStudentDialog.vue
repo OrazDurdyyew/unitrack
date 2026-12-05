@@ -6,6 +6,10 @@ import { useDormitoriesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import { useCreateStudentMutation } from '@/entities/student';
 import { UiButton, UiCheckbox, UiDialog, UiSelect, UiTextField } from '@/shared/ui';
 
+const props = defineProps<{
+  defaultGroupId?: string | undefined;
+}>();
+
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
@@ -33,9 +37,14 @@ const dormitoryOptions = computed(() => [
 ]);
 
 watch(
-  () => [open.value, groups.data.value] as const,
-  ([isOpen, list]) => {
-    if (isOpen && !groupId.value && list?.[0]) {
+  () => [open.value, props.defaultGroupId, groups.data.value] as const,
+  ([isOpen, preferredGroupId, list]) => {
+    if (!isOpen) return;
+    if (preferredGroupId) {
+      groupId.value = preferredGroupId;
+      return;
+    }
+    if (!groupId.value && list?.[0]) {
       groupId.value = list[0].id;
     }
   },

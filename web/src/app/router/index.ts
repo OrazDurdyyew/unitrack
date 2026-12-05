@@ -58,6 +58,12 @@ export const router = createRouter({
       component: () => import('@/pages/groups'),
     },
     {
+      path: '/groups/:id',
+      name: 'group-detail',
+      meta: { permission: 'groups:read' },
+      component: () => import('@/pages/group-detail'),
+    },
+    {
       path: '/students',
       name: 'students',
       meta: { permission: 'students:read' },
