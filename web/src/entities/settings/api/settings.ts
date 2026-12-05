@@ -1,5 +1,7 @@
 import { requestJson } from '@/shared/api';
 
+export type DormitoryCheckMode = 'by_group' | 'by_room';
+
 export interface InstitutionSettings {
   institution_name: string;
   institution_short_name: string;
@@ -8,6 +10,7 @@ export interface InstitutionSettings {
   max_backdate_days: number;
   risk_absences_threshold: number;
   allow_adhoc_reports: boolean;
+  dormitory_check_mode: DormitoryCheckMode;
   updated_at?: string;
 }
 

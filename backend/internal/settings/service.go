@@ -36,6 +36,7 @@ type Institution struct {
 	MaxBackdateDays       int       `json:"max_backdate_days"`
 	RiskAbsencesThreshold int       `json:"risk_absences_threshold"`
 	AllowAdhocReports     bool      `json:"allow_adhoc_reports"`
+	DormitoryCheckMode    string    `json:"dormitory_check_mode"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
@@ -48,6 +49,7 @@ type UpdateInstitutionInput struct {
 	MaxBackdateDays       *int    `json:"max_backdate_days"`
 	RiskAbsencesThreshold *int    `json:"risk_absences_threshold"`
 	AllowAdhocReports     *bool   `json:"allow_adhoc_reports"`
+	DormitoryCheckMode    *string `json:"dormitory_check_mode"`
 }
 
 // CustomField — определение пользовательского поля карточки студента или группы.
@@ -105,14 +107,14 @@ func NewService(pool *pgxpool.Pool) *Service {
 func (s *Service) GetInstitution(ctx context.Context) (Institution, error) {
 	const q = `
 		SELECT institution_name, institution_short_name, default_locale, timezone,
-		       max_backdate_days, risk_absences_threshold, allow_adhoc_reports, updated_at
+		       max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, updated_at
 		FROM institution_settings
 		WHERE id = 1
 	`
 	var out Institution
 	err := s.pool.QueryRow(ctx, q).Scan(
 		&out.InstitutionName, &out.InstitutionShortName, &out.DefaultLocale, &out.Timezone,
-		&out.MaxBackdateDays, &out.RiskAbsencesThreshold, &out.AllowAdhocReports, &out.UpdatedAt,
+		&out.MaxBackdateDays, &out.RiskAbsencesThreshold, &out.AllowAdhocReports, &out.DormitoryCheckMode, &out.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Institution{
@@ -123,6 +125,7 @@ func (s *Service) GetInstitution(ctx context.Context) (Institution, error) {
 			MaxBackdateDays:       7,
 			RiskAbsencesThreshold: 5,
 			AllowAdhocReports:     true,
+			DormitoryCheckMode:    "by_group",
 		}, nil
 	}
 	if err != nil {
@@ -180,12 +183,22 @@ func (s *Service) UpdateInstitution(ctx context.Context, in UpdateInstitutionInp
 	if in.AllowAdhocReports != nil {
 		cur.AllowAdhocReports = *in.AllowAdhocReports
 	}
+	if in.DormitoryCheckMode != nil {
+		mode := strings.TrimSpace(*in.DormitoryCheckMode)
+		if mode != "by_group" && mode != "by_room" {
+			return Institution{}, fmt.Errorf("%w: режим проверки общежития должен быть by_group или by_room", ErrValidation)
+		}
+		cur.DormitoryCheckMode = mode
+	}
+	if cur.DormitoryCheckMode == "" {
+		cur.DormitoryCheckMode = "by_group"
+	}
 
 	const q = `
 		INSERT INTO institution_settings (
 			id, institution_name, institution_short_name, default_locale, timezone,
-			max_backdate_days, risk_absences_threshold, allow_adhoc_reports, updated_at
-		) VALUES (1, $1, $2, $3, $4, $5, $6, $7, now())
+			max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, updated_at
+		) VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, now())
 		ON CONFLICT (id) DO UPDATE SET
 			institution_name        = EXCLUDED.institution_name,
 			institution_short_name  = EXCLUDED.institution_short_name,
@@ -194,12 +207,13 @@ func (s *Service) UpdateInstitution(ctx context.Context, in UpdateInstitutionInp
 			max_backdate_days       = EXCLUDED.max_backdate_days,
 			risk_absences_threshold = EXCLUDED.risk_absences_threshold,
 			allow_adhoc_reports     = EXCLUDED.allow_adhoc_reports,
+			dormitory_check_mode    = EXCLUDED.dormitory_check_mode,
 			updated_at              = now()
 		RETURNING updated_at
 	`
 	if err := s.pool.QueryRow(ctx, q,
 		cur.InstitutionName, cur.InstitutionShortName, cur.DefaultLocale, cur.Timezone,
-		cur.MaxBackdateDays, cur.RiskAbsencesThreshold, cur.AllowAdhocReports,
+		cur.MaxBackdateDays, cur.RiskAbsencesThreshold, cur.AllowAdhocReports, cur.DormitoryCheckMode,
 	).Scan(&cur.UpdatedAt); err != nil {
 		return Institution{}, fmt.Errorf("обновление настроек университета: %w", err)
 	}

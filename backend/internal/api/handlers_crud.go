@@ -449,12 +449,26 @@ func (s *Server) UpdateFaculty(w http.ResponseWriter, r *http.Request, id openap
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	var body gen.UpdateFacultyRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	rawBody, err := io.ReadAll(r.Body)
+	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	f, err := s.structure.UpdateFaculty(r.Context(), id, body.Code, body.Name, body.IsActive)
+	var body gen.UpdateFacultyRequest
+	if err := json.Unmarshal(rawBody, &body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	var rawKeys map[string]json.RawMessage
+	_ = json.Unmarshal(rawBody, &rawKeys)
+	_, hasModeKey := rawKeys["dormitory_check_mode"]
+	clearMode := hasModeKey && body.DormitoryCheckMode == nil
+
+	f, err := s.structure.UpdateFacultyWithMode(r.Context(), id, body.Code, body.Name, body.IsActive, body.DormitoryCheckMode, clearMode)
+	if errors.Is(err, structure.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный режим проверки общежития", "")
+		return
+	}
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Факультет не найден", "")
 		return
@@ -468,7 +482,7 @@ func (s *Server) UpdateFaculty(w http.ResponseWriter, r *http.Request, id openap
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "faculty", &f.ID, nil, map[string]any{"name": f.Name, "is_active": f.IsActive})
-	httpserver.WriteJSON(w, http.StatusOK, gen.Faculty{Id: f.ID, Code: f.Code, Name: f.Name, IsActive: f.IsActive})
+	httpserver.WriteJSON(w, http.StatusOK, mapFaculty(f))
 }
 
 func (s *Server) UpdateDormitory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateDormitoryParams) {
@@ -529,6 +543,43 @@ func (s *Server) DeleteDormitory(w http.ResponseWriter, r *http.Request, id open
 	}
 	s.recordAudit(r, actorID, "deleted", "dormitory", &id, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) TransferDormitoryStudents(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.TransferDormitoryStudentsParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite)
+	if !ok {
+		return
+	}
+	actorID, _ := uuid.Parse(claims.Subject)
+	var body gen.TransferDormitoryStudentsRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	var targetID *uuid.UUID
+	if body.TargetDormitoryId != nil {
+		uid := uuid.UUID(*body.TargetDormitoryId)
+		targetID = &uid
+	}
+	clearRoom := body.ClearRoom != nil && *body.ClearRoom
+	moved, err := s.structure.TransferDormitoryStudents(r.Context(), id, targetID, clearRoom)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Общежитие не найдено", "")
+		return
+	}
+	if errors.Is(err, structure.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Целевое общежитие совпадает с исходным", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка перевода жильцов общежития", "")
+		return
+	}
+	_ = s.audit.Record(r.Context(), actorID, "transferred", "dormitory", &id, nil, map[string]any{
+		"moved_count":         moved,
+		"target_dormitory_id": targetID,
+	})
+	httpserver.WriteJSON(w, http.StatusOK, gen.TransferDormitoryStudentsResponse{MovedCount: moved})
 }
 
 func (s *Server) GetStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {

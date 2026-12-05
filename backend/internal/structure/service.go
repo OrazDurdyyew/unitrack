@@ -18,16 +18,18 @@ import (
 var (
 	ErrNotFound            = errors.New("запись структуры не найдена")
 	ErrConflict            = errors.New("конфликт уникальности записи структуры")
+	ErrValidation          = errors.New("ошибка валидации структуры")
 	ErrInvalidDates        = errors.New("дата окончания должна быть позже даты начала")
 	ErrCannotDeleteCurrent = errors.New("нельзя удалить текущий учебный год")
 	ErrDormitoryInUse      = errors.New("в общежитии есть прикреплённые студенты")
 )
 
 type Faculty struct {
-	ID       uuid.UUID
-	Code     string
-	Name     string
-	IsActive bool
+	ID                 uuid.UUID
+	Code               string
+	Name               string
+	IsActive           bool
+	DormitoryCheckMode *string
 }
 
 type Dormitory struct {
@@ -64,8 +66,15 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
 
+func isValidDormMode(mode *string) bool {
+	if mode == nil {
+		return true
+	}
+	return *mode == "by_group" || *mode == "by_room"
+}
+
 func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, code, name, is_active FROM faculties ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `SELECT id, code, name, is_active, dormitory_check_mode FROM faculties ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("список факультетов: %w", err)
 	}
@@ -74,7 +83,7 @@ func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
 	var items []Faculty
 	for rows.Next() {
 		var f Faculty
-		if err := rows.Scan(&f.ID, &f.Code, &f.Name, &f.IsActive); err != nil {
+		if err := rows.Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode); err != nil {
 			return nil, fmt.Errorf("чтение факультета: %w", err)
 		}
 		items = append(items, f)
@@ -83,11 +92,18 @@ func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
 }
 
 func (s *Service) CreateFaculty(ctx context.Context, code, name string) (Faculty, error) {
+	return s.CreateFacultyWithMode(ctx, code, name, nil)
+}
+
+func (s *Service) CreateFacultyWithMode(ctx context.Context, code, name string, dormCheckMode *string) (Faculty, error) {
+	if !isValidDormMode(dormCheckMode) {
+		return Faculty{}, ErrValidation
+	}
 	var f Faculty
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO faculties (code, name) VALUES ($1, $2) RETURNING id, code, name, is_active`,
-		code, name,
-	).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive)
+		`INSERT INTO faculties (code, name, dormitory_check_mode) VALUES ($1, $2, $3) RETURNING id, code, name, is_active, dormitory_check_mode`,
+		code, name, dormCheckMode,
+	).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode)
 	if err != nil {
 		return Faculty{}, mapPGError("создание факультета", err)
 	}
@@ -95,16 +111,24 @@ func (s *Service) CreateFaculty(ctx context.Context, code, name string) (Faculty
 }
 
 func (s *Service) UpdateFaculty(ctx context.Context, id uuid.UUID, code, name *string, isActive *bool) (Faculty, error) {
+	return s.UpdateFacultyWithMode(ctx, id, code, name, isActive, nil, false)
+}
+
+func (s *Service) UpdateFacultyWithMode(ctx context.Context, id uuid.UUID, code, name *string, isActive *bool, dormCheckMode *string, clearDormCheckMode bool) (Faculty, error) {
+	if !clearDormCheckMode && !isValidDormMode(dormCheckMode) {
+		return Faculty{}, ErrValidation
+	}
 	var f Faculty
 	err := s.pool.QueryRow(ctx, `
 		UPDATE faculties
 		SET code = COALESCE($2, code),
 		    name = COALESCE($3, name),
 		    is_active = COALESCE($4, is_active),
+		    dormitory_check_mode = CASE WHEN $6 THEN NULL ELSE COALESCE($5, dormitory_check_mode) END,
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING id, code, name, is_active
-	`, id, code, name, isActive).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive)
+		RETURNING id, code, name, is_active, dormitory_check_mode
+	`, id, code, name, isActive, dormCheckMode, clearDormCheckMode).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode)
 	if err != nil {
 		return Faculty{}, mapPGError("обновление факультета", err)
 	}
@@ -185,6 +209,45 @@ func (s *Service) DeleteDormitory(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("фиксация удаления общежития: %w", err)
 	}
 	return nil
+}
+
+// TransferDormitoryStudents переводит всех жильцов из одного общежития в другое или полностью открепляет их.
+func (s *Service) TransferDormitoryStudents(ctx context.Context, fromDormID uuid.UUID, targetDormID *uuid.UUID, clearRoom bool) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("начало транзакции перевода жильцов: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var dummy uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM dormitories WHERE id = $1 FOR UPDATE`, fromDormID).Scan(&dummy); err != nil {
+		return 0, mapPGError("поиск исходного общежития", err)
+	}
+
+	if targetDormID != nil {
+		if *targetDormID == fromDormID {
+			return 0, ErrValidation
+		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM dormitories WHERE id = $1`, *targetDormID).Scan(&dummy); err != nil {
+			return 0, mapPGError("поиск целевого общежития", err)
+		}
+	}
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE students
+		SET dormitory_id = $2,
+		    dormitory_room = CASE WHEN $2::uuid IS NULL OR $3 THEN NULL ELSE dormitory_room END,
+		    updated_at = now()
+		WHERE dormitory_id = $1
+	`, fromDormID, targetDormID, clearRoom)
+	if err != nil {
+		return 0, fmt.Errorf("перевод жильцов общежития: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("фиксация перевода жильцов: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 func (s *Service) ListAcademicYears(ctx context.Context) ([]AcademicYear, error) {

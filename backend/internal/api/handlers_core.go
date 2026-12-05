@@ -231,6 +231,16 @@ func mapUser(u users.User) gen.User {
 
 // --- Structure ---
 
+func mapFaculty(f structure.Faculty) gen.Faculty {
+	return gen.Faculty{
+		Id:                 f.ID,
+		Code:               f.Code,
+		Name:               f.Name,
+		IsActive:           f.IsActive,
+		DormitoryCheckMode: f.DormitoryCheckMode,
+	}
+}
+
 func (s *Server) ListFaculties(w http.ResponseWriter, r *http.Request, _ gen.ListFacultiesParams) {
 	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
 		return
@@ -242,7 +252,7 @@ func (s *Server) ListFaculties(w http.ResponseWriter, r *http.Request, _ gen.Lis
 	}
 	out := make([]gen.Faculty, 0, len(items))
 	for _, f := range items {
-		out = append(out, gen.Faculty{Id: f.ID, Code: f.Code, Name: f.Name, IsActive: f.IsActive})
+		out = append(out, mapFaculty(f))
 	}
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 }
@@ -256,7 +266,11 @@ func (s *Server) CreateFaculty(w http.ResponseWriter, r *http.Request, _ gen.Cre
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	f, err := s.structure.CreateFaculty(r.Context(), body.Code, body.Name)
+	f, err := s.structure.CreateFacultyWithMode(r.Context(), body.Code, body.Name, body.DormitoryCheckMode)
+	if errors.Is(err, structure.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный режим проверки общежития", "")
+		return
+	}
 	if errors.Is(err, structure.ErrConflict) {
 		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Факультет уже существует", "")
 		return
@@ -265,7 +279,7 @@ func (s *Server) CreateFaculty(w http.ResponseWriter, r *http.Request, _ gen.Cre
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания факультета", "")
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusCreated, gen.Faculty{Id: f.ID, Code: f.Code, Name: f.Name, IsActive: f.IsActive})
+	httpserver.WriteJSON(w, http.StatusCreated, mapFaculty(f))
 }
 
 func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params gen.ListStudyGroupsParams) {

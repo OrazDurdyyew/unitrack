@@ -6,6 +6,10 @@ export type UpdateFacultyRequest = components['schemas']['UpdateFacultyRequest']
 export type Dormitory = components['schemas']['Dormitory'];
 export type CreateDormitoryRequest = components['schemas']['CreateDormitoryRequest'];
 export type UpdateDormitoryRequest = components['schemas']['UpdateDormitoryRequest'];
+export type TransferDormitoryStudentsRequest =
+  components['schemas']['TransferDormitoryStudentsRequest'];
+export type TransferDormitoryStudentsResponse =
+  components['schemas']['TransferDormitoryStudentsResponse'];
 export type AcademicYear = components['schemas']['AcademicYear'];
 export type CreateAcademicYearRequest = components['schemas']['CreateAcademicYearRequest'];
 export type UpdateAcademicYearRequest = components['schemas']['UpdateAcademicYearRequest'];
@@ -122,6 +126,18 @@ export async function deleteDormitory(id: string): Promise<void> {
     params: { path: { id } },
   });
   if (!response.ok) throw new Error(`dormitory_delete_failed:${String(response.status)}`);
+}
+
+export async function transferDormitoryStudents(
+  id: string,
+  body: TransferDormitoryStudentsRequest,
+): Promise<TransferDormitoryStudentsResponse> {
+  const { data, response } = await api.POST('/dormitories/{id}/transfer-students', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) throw new Error(`dormitory_transfer_failed:${String(response.status)}`);
+  return data;
 }
 
 export async function listAcademicYears(): Promise<AcademicYear[]> {

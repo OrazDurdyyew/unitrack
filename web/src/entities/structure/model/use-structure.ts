@@ -16,6 +16,7 @@ import {
   listFaculties,
   listStudyGroups,
   rolloverAcademicYear,
+  transferDormitoryStudents,
   updateAcademicYear,
   updateDormitory,
   updateFaculty,
@@ -26,6 +27,7 @@ import {
   type CreateFacultyRequest,
   type CreateStudyGroupRequest,
   type RolloverAcademicYearRequest,
+  type TransferDormitoryStudentsRequest,
   type UpdateAcademicYearRequest,
   type UpdateDormitoryRequest,
   type UpdateFacultyRequest,
@@ -147,6 +149,18 @@ export function useDeleteDormitoryMutation() {
     mutationFn: (id: string) => deleteDormitory(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['structure', 'dormitories'] });
+    },
+  });
+}
+
+export function useTransferDormitoryStudentsMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: TransferDormitoryStudentsRequest }) =>
+      transferDormitoryStudents(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure', 'dormitories'] });
+      void qc.invalidateQueries({ queryKey: ['students'] });
     },
   });
 }

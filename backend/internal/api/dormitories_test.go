@@ -199,4 +199,78 @@ func TestHTTP_DormitoriesUpdateToggleAndDelete(t *testing.T) {
 			t.Fatalf("deleted dormitory %s still present", dormEmpty.ID)
 		}
 	}
+
+	// 6. Institution and faculty dormitory_check_mode configuration.
+	st, raw = doJSON(http.MethodPatch, "/settings/institution", rectorTok, map[string]any{
+		"dormitory_check_mode": "by_room",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("institution PATCH mode status = %d, want 200: %s", st, string(raw))
+	}
+	if !bytes.Contains(raw, []byte(`"dormitory_check_mode":"by_room"`)) {
+		t.Fatalf("expected dormitory_check_mode=by_room in institution response: %s", string(raw))
+	}
+
+	st, raw = doJSON(http.MethodPatch, "/faculties/"+fac.ID.String(), rectorTok, map[string]any{
+		"dormitory_check_mode": "by_room",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("faculty PATCH mode status = %d, want 200: %s", st, string(raw))
+	}
+	var updatedFac gen.Faculty
+	if err := json.Unmarshal(raw, &updatedFac); err != nil {
+		t.Fatalf("unmarshal faculty: %v", err)
+	}
+	if updatedFac.DormitoryCheckMode == nil || *updatedFac.DormitoryCheckMode != "by_room" {
+		t.Fatalf("expected faculty dormitory_check_mode=by_room, got %+v", updatedFac.DormitoryCheckMode)
+	}
+	st, raw = doJSON(http.MethodPatch, "/faculties/"+fac.ID.String(), rectorTok, map[string]any{
+		"dormitory_check_mode": nil,
+	})
+	if st != http.StatusOK {
+		t.Fatalf("faculty clear mode status = %d, want 200: %s", st, string(raw))
+	}
+	var clearedFac gen.Faculty
+	if err := json.Unmarshal(raw, &clearedFac); err != nil {
+		t.Fatalf("unmarshal cleared faculty: %v", err)
+	}
+	if clearedFac.DormitoryCheckMode != nil {
+		t.Fatalf("expected nil faculty dormitory_check_mode after clear, got %v", *clearedFac.DormitoryCheckMode)
+	}
+
+	// 7. Transfer all students from dormUsed -> targetDorm, then dormUsed can be deleted, then unassign all from targetDorm.
+	targetDorm, err := structSvc.CreateDormitory(ctx, "Dorm Target")
+	if err != nil {
+		t.Fatalf("create target dorm: %v", err)
+	}
+	st, raw = doJSON(http.MethodPost, "/dormitories/"+dormUsed.ID.String()+"/transfer-students", rectorTok, map[string]any{
+		"target_dormitory_id": targetDorm.ID,
+		"clear_room":          false,
+	})
+	if st != http.StatusOK {
+		t.Fatalf("transfer to targetDorm status = %d, want 200: %s", st, string(raw))
+	}
+	var trResp gen.TransferDormitoryStudentsResponse
+	if err := json.Unmarshal(raw, &trResp); err != nil || trResp.MovedCount != 1 {
+		t.Fatalf("expected moved_count=1, got err=%v resp=%+v", err, trResp)
+	}
+	st, _ = doJSON(http.MethodDelete, "/dormitories/"+dormUsed.ID.String(), rectorTok, nil)
+	if st != http.StatusNoContent {
+		t.Fatalf("delete emptied dormUsed status = %d, want 204", st)
+	}
+
+	st, raw = doJSON(http.MethodPost, "/dormitories/"+targetDorm.ID.String()+"/transfer-students", rectorTok, map[string]any{
+		"target_dormitory_id": nil,
+	})
+	if st != http.StatusOK {
+		t.Fatalf("unassign transfer status = %d, want 200: %s", st, string(raw))
+	}
+	var unassignedDormID *uuid.UUID
+	var unassignedRoom *string
+	if err := pool.QueryRow(ctx, `SELECT dormitory_id, dormitory_room FROM students WHERE student_card_number = 'DORM-001'`).Scan(&unassignedDormID, &unassignedRoom); err != nil {
+		t.Fatalf("query unassigned student: %v", err)
+	}
+	if unassignedDormID != nil || unassignedRoom != nil {
+		t.Fatalf("expected nil dorm & room after unassign, got dorm=%v room=%v", unassignedDormID, unassignedRoom)
+	}
 }

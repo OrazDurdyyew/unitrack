@@ -1,24 +1,39 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import {
   useCreateDormitoryMutation,
   useDeleteDormitoryMutation,
   useDormitoriesQuery,
+  useStudyGroupsQuery,
+  useTransferDormitoryStudentsMutation,
   useUpdateDormitoryMutation,
   type Dormitory,
 } from '@/entities/structure';
+import { useStudentsPageQuery, type Student } from '@/entities/student';
+import { MoveDormitoryDialog } from '@/features/move-dormitory';
 import { useAccess } from '@/shared/lib/access';
-import { UiButton, UiDialog, UiEmptyState, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
+import {
+  UiButton,
+  UiCheckbox,
+  UiDialog,
+  UiEmptyState,
+  UiSelect,
+  UiSpinner,
+  UiStatus,
+  UiTextField,
+} from '@/shared/ui';
 
 const { t } = useI18n();
 const { can } = useAccess();
 
 const dormitories = useDormitoriesQuery();
+const groups = useStudyGroupsQuery();
 const createMut = useCreateDormitoryMutation();
 const updateMut = useUpdateDormitoryMutation();
 const deleteMut = useDeleteDormitoryMutation();
+const transferMut = useTransferDormitoryStudentsMutation();
 
 const dialogOpen = ref(false);
 const editingId = ref<string | null>(null);
@@ -28,6 +43,51 @@ const formError = ref('');
 const deleteDialogOpen = ref(false);
 const deletingDorm = ref<Dormitory | null>(null);
 const actionError = ref('');
+
+const residentsDialogOpen = ref(false);
+const activeDorm = ref<Dormitory | null>(null);
+const targetDormId = ref('');
+const clearRoomsOnTransfer = ref(false);
+const transferMsg = ref('');
+
+const moveStudentOpen = ref(false);
+const movingStudent = ref<Student | null>(null);
+
+const dormStudentsQuery = useStudentsPageQuery(() => ({
+  lives_in_dormitory: true,
+  limit: 100,
+}));
+
+const groupNameById = computed(() => {
+  const m = new Map<string, string>();
+  for (const g of groups.data.value ?? []) {
+    m.set(g.id, g.name);
+  }
+  return m;
+});
+
+const residentCountByDorm = computed(() => {
+  const m = new Map<string, number>();
+  for (const st of dormStudentsQuery.data.value?.items ?? []) {
+    if (st.dormitory_id) {
+      m.set(st.dormitory_id, (m.get(st.dormitory_id) ?? 0) + 1);
+    }
+  }
+  return m;
+});
+
+const activeDormResidents = computed(() => {
+  const id = activeDorm.value?.id;
+  if (!id) return [];
+  return (dormStudentsQuery.data.value?.items ?? []).filter((st) => st.dormitory_id === id);
+});
+
+const transferTargetOptions = computed(() => [
+  { value: '', label: t('pages.settings.unassignAllOption') },
+  ...(dormitories.data.value ?? [])
+    .filter((d) => d.is_active && d.id !== activeDorm.value?.id)
+    .map((d) => ({ value: d.id, label: d.name })),
+]);
 
 function openCreate(): void {
   editingId.value = null;
@@ -41,6 +101,42 @@ function openEdit(d: Dormitory): void {
   dormName.value = d.name;
   formError.value = '';
   dialogOpen.value = true;
+}
+
+function openResidents(d: Dormitory): void {
+  activeDorm.value = d;
+  targetDormId.value = '';
+  clearRoomsOnTransfer.value = false;
+  transferMsg.value = '';
+  residentsDialogOpen.value = true;
+}
+
+function openMoveStudent(st: Student): void {
+  movingStudent.value = st;
+  moveStudentOpen.value = true;
+}
+
+function onTransferAll(): void {
+  if (!activeDorm.value) return;
+  transferMsg.value = '';
+  actionError.value = '';
+  transferMut.mutate(
+    {
+      id: activeDorm.value.id,
+      body: {
+        target_dormitory_id: targetDormId.value ? targetDormId.value : null,
+        clear_room: clearRoomsOnTransfer.value,
+      },
+    },
+    {
+      onSuccess: (res) => {
+        transferMsg.value = t('pages.settings.transferAllDone', { count: res.moved_count });
+      },
+      onError: () => {
+        actionError.value = t('common.loadError');
+      },
+    },
+  );
 }
 
 function onSave(): void {
@@ -143,8 +239,9 @@ function onConfirmDelete(): void {
       <thead>
         <tr>
           <th class="dorms-tab__th">{{ t('pages.settings.colName') }}</th>
+          <th class="dorms-tab__th">{{ t('pages.dormitoryCheck.residentsCount') }}</th>
           <th class="dorms-tab__th">{{ t('pages.settings.colStatus') }}</th>
-          <th v-if="can('structure:write')" class="dorms-tab__th">
+          <th v-if="can('structure:write') || can('students:read')" class="dorms-tab__th">
             {{ t('pages.users.colActions') }}
           </th>
         </tr>
@@ -152,18 +249,35 @@ function onConfirmDelete(): void {
       <tbody>
         <tr v-for="d in dormitories.data.value" :key="d.id" class="dorms-tab__row">
           <td class="dorms-tab__td dorms-tab__td--strong">{{ d.name }}</td>
+          <td class="dorms-tab__td dorms-tab__td--num">
+            {{ residentCountByDorm.get(d.id) ?? 0 }}
+          </td>
           <td class="dorms-tab__td">
             <UiStatus
               :tone="d.is_active ? 'ok' : 'neutral'"
               :label="d.is_active ? t('common.active') : t('common.inactive')"
             />
           </td>
-          <td v-if="can('structure:write')" class="dorms-tab__td">
+          <td v-if="can('structure:write') || can('students:read')" class="dorms-tab__td">
             <div class="dorms-tab__actions">
-              <UiButton size="sm" variant="ghost" @click="openEdit(d)">
+              <UiButton
+                v-if="can('students:read')"
+                size="sm"
+                variant="ghost"
+                @click="openResidents(d)"
+              >
+                {{ t('pages.settings.dormResidentsButton') }}
+              </UiButton>
+              <UiButton
+                v-if="can('structure:write')"
+                size="sm"
+                variant="ghost"
+                @click="openEdit(d)"
+              >
                 {{ t('pages.groups.editButton') }}
               </UiButton>
               <UiButton
+                v-if="can('structure:write')"
                 size="sm"
                 variant="ghost"
                 :disabled="updateMut.isPending.value"
@@ -172,6 +286,7 @@ function onConfirmDelete(): void {
                 {{ d.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
               </UiButton>
               <UiButton
+                v-if="can('structure:write')"
                 size="sm"
                 variant="ghost"
                 :disabled="deleteMut.isPending.value"
@@ -184,6 +299,76 @@ function onConfirmDelete(): void {
         </tr>
       </tbody>
     </table>
+
+    <UiDialog
+      v-model:open="residentsDialogOpen"
+      :title="
+        activeDorm
+          ? `${t('pages.settings.dormResidentsTitle')} — ${activeDorm.name}`
+          : t('pages.settings.dormResidentsTitle')
+      "
+    >
+      <div class="dorms-tab__residents-body">
+        <div
+          v-if="can('students:write') && activeDormResidents.length > 0"
+          class="dorms-tab__transfer-box"
+        >
+          <p class="dorms-tab__hint">{{ t('pages.settings.transferAllHint') }}</p>
+          <UiSelect
+            v-model="targetDormId"
+            :label="t('pages.settings.transferTargetLabel')"
+            :options="transferTargetOptions"
+          />
+          <UiCheckbox
+            v-if="targetDormId"
+            v-model="clearRoomsOnTransfer"
+            :label="t('pages.settings.clearRoomsOnTransfer')"
+          />
+          <div class="dorms-tab__transfer-actions">
+            <UiButton size="sm" :loading="transferMut.isPending.value" @click="onTransferAll">
+              {{ t('pages.settings.transferAllButton') }}
+            </UiButton>
+          </div>
+        </div>
+
+        <UiStatus v-if="transferMsg" tone="ok" :label="transferMsg" />
+
+        <div v-if="dormStudentsQuery.isPending.value" class="dorms-tab__center">
+          <UiSpinner />
+        </div>
+        <UiEmptyState v-else-if="activeDormResidents.length === 0" :title="t('common.empty')" />
+        <div v-else class="dorms-tab__residents-list">
+          <div v-for="st in activeDormResidents" :key="st.id" class="dorms-tab__resident-row">
+            <div class="dorms-tab__resident-info">
+              <strong>{{ st.full_name }}</strong>
+              <span class="dorms-tab__resident-meta">
+                {{ groupNameById.get(st.group_id) ?? '—' }} ·
+                {{
+                  st.dormitory_room
+                    ? t('pages.dormitoryCheck.roomLabel', { room: st.dormitory_room })
+                    : t('pages.dormitoryCheck.noRoom')
+                }}
+              </span>
+            </div>
+            <UiButton
+              v-if="can('students:write')"
+              size="sm"
+              variant="ghost"
+              @click="openMoveStudent(st)"
+            >
+              {{ t('pages.dormitoryCheck.changeRoomButton') }}
+            </UiButton>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <UiButton variant="ghost" @click="residentsDialogOpen = false">
+          {{ t('ui.close') }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <MoveDormitoryDialog v-model:open="moveStudentOpen" :student="movingStudent" />
 
     <UiDialog
       v-model:open="dialogOpen"
@@ -292,6 +477,10 @@ function onConfirmDelete(): void {
   color: var(--color-ink-900);
 }
 
+.dorms-tab__td--num {
+  font-variant-numeric: tabular-nums;
+}
+
 .dorms-tab__actions {
   display: flex;
   flex-wrap: wrap;
@@ -308,6 +497,65 @@ function onConfirmDelete(): void {
 .dorms-tab__hint {
   margin: 0;
   font-size: var(--font-size-sm);
+  color: var(--color-ink-500);
+}
+
+.dorms-tab__residents-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dorms-tab__transfer-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-bg-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.dorms-tab__transfer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dorms-tab__residents-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.dorms-tab__resident-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.dorms-tab__resident-row:last-child {
+  border-bottom: 0;
+}
+
+.dorms-tab__resident-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.dorms-tab__resident-meta {
+  font-size: var(--font-size-xs);
   color: var(--color-ink-500);
 }
 </style>

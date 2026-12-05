@@ -2,7 +2,11 @@
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useInstitutionSettingsQuery, useUpdateInstitutionMutation } from '@/entities/settings';
+import {
+  useInstitutionSettingsQuery,
+  useUpdateInstitutionMutation,
+  type DormitoryCheckMode,
+} from '@/entities/settings';
 import { UiButton, UiCheckbox, UiSelect, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
 const { t } = useI18n();
@@ -16,6 +20,7 @@ const timezone = ref('Asia/Ashgabat');
 const maxBackdateDays = ref('7');
 const riskThreshold = ref('5');
 const allowAdhoc = ref(true);
+const dormCheckMode = ref<DormitoryCheckMode>('by_group');
 const saved = ref(false);
 
 watch(
@@ -29,6 +34,7 @@ watch(
     maxBackdateDays.value = String(val.max_backdate_days);
     riskThreshold.value = String(val.risk_absences_threshold);
     allowAdhoc.value = val.allow_adhoc_reports;
+    dormCheckMode.value = val.dormitory_check_mode;
   },
   { immediate: true },
 );
@@ -36,6 +42,11 @@ watch(
 const localeOptions = [
   { value: 'tk', label: 'Türkmençe' },
   { value: 'ru', label: 'Русский' },
+];
+
+const dormModeOptions = [
+  { value: 'by_group', label: t('pages.settings.dormModeByGroup') },
+  { value: 'by_room', label: t('pages.settings.dormModeByRoom') },
 ];
 
 function onSave(): void {
@@ -49,6 +60,7 @@ function onSave(): void {
       max_backdate_days: Number(maxBackdateDays.value) || 0,
       risk_absences_threshold: Number(riskThreshold.value) || 5,
       allow_adhoc_reports: allowAdhoc.value,
+      dormitory_check_mode: dormCheckMode.value,
     },
     {
       onSuccess: () => {
@@ -78,6 +90,11 @@ function onSave(): void {
       <UiTextField v-model="timezone" :label="t('pages.settings.timezone')" />
       <UiTextField v-model="maxBackdateDays" :label="t('pages.settings.maxBackdateDays')" />
       <UiTextField v-model="riskThreshold" :label="t('pages.settings.riskThreshold')" />
+      <UiSelect
+        v-model="dormCheckMode"
+        :label="t('pages.settings.dormCheckModeLabel')"
+        :options="dormModeOptions"
+      />
       <UiCheckbox v-model="allowAdhoc" :label="t('pages.settings.allowAdhoc')" />
 
       <div class="inst-tab__actions">

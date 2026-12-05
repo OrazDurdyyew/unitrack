@@ -4,6 +4,7 @@ export type {
   CustomField,
   CustomFieldEntityType,
   CustomFieldType,
+  DormitoryCheckMode,
   InstitutionSettings,
   ManageReportType,
   RolePermissionsItem,

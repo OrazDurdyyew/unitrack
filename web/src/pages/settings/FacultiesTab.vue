@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
@@ -11,7 +11,15 @@ import {
 } from '@/entities/structure';
 import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
-import { UiButton, UiDialog, UiEmptyState, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
+import {
+  UiButton,
+  UiDialog,
+  UiEmptyState,
+  UiSelect,
+  UiSpinner,
+  UiStatus,
+  UiTextField,
+} from '@/shared/ui';
 
 const { t } = useI18n();
 const { can } = useAccess();
@@ -24,12 +32,26 @@ const dialogOpen = ref(false);
 const editingId = ref<string | null>(null);
 const code = ref('');
 const name = ref('');
+const dormMode = ref('');
 const errorMsg = ref('');
+
+const dormModeOptions = computed(() => [
+  { value: '', label: t('pages.settings.dormModeDefault') },
+  { value: 'by_group', label: t('pages.settings.dormModeByGroup') },
+  { value: 'by_room', label: t('pages.settings.dormModeByRoom') },
+]);
+
+function formatDormMode(mode: string | null | undefined): string {
+  if (mode === 'by_group') return t('pages.settings.dormModeByGroup');
+  if (mode === 'by_room') return t('pages.settings.dormModeByRoom');
+  return t('pages.settings.dormModeDefault');
+}
 
 function openCreate(): void {
   editingId.value = null;
   code.value = '';
   name.value = '';
+  dormMode.value = '';
   errorMsg.value = '';
   dialogOpen.value = true;
 }
@@ -38,6 +60,7 @@ function openEdit(f: Faculty): void {
   editingId.value = f.id;
   code.value = f.code;
   name.value = localizeFaculty(f.name);
+  dormMode.value = f.dormitory_check_mode ?? '';
   errorMsg.value = '';
   dialogOpen.value = true;
 }
@@ -54,11 +77,12 @@ function onSave(): void {
   if (name.value.trim().length < 2) return;
   errorMsg.value = '';
   const finalCode = code.value.trim().toUpperCase() || slugCode(name.value.trim());
+  const modeVal = dormMode.value || null;
   if (editingId.value) {
     updateMut.mutate(
       {
         id: editingId.value,
-        body: { code: finalCode, name: name.value.trim() },
+        body: { code: finalCode, name: name.value.trim(), dormitory_check_mode: modeVal },
       },
       {
         onSuccess: () => {
@@ -72,7 +96,7 @@ function onSave(): void {
     return;
   }
   createMut.mutate(
-    { code: finalCode, name: name.value.trim() },
+    { code: finalCode, name: name.value.trim(), dormitory_check_mode: modeVal },
     {
       onSuccess: () => {
         dialogOpen.value = false;
@@ -113,6 +137,7 @@ function toggleActive(f: Faculty): void {
         <tr>
           <th class="fac-tab__th">{{ t('pages.settings.colName') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colCode') }}</th>
+          <th class="fac-tab__th">{{ t('pages.settings.colDormCheckMode') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colStatus') }}</th>
           <th v-if="can('structure:write') || can('groups:read')" class="fac-tab__th">
             {{ t('pages.users.colActions') }}
@@ -132,6 +157,7 @@ function toggleActive(f: Faculty): void {
             <span v-else>{{ localizeFaculty(f.name) }}</span>
           </td>
           <td class="fac-tab__td">{{ f.code }}</td>
+          <td class="fac-tab__td">{{ formatDormMode(f.dormitory_check_mode) }}</td>
           <td class="fac-tab__td">
             <UiStatus
               :tone="f.is_active ? 'ok' : 'neutral'"
@@ -179,6 +205,11 @@ function toggleActive(f: Faculty): void {
       <form class="fac-tab__form" @submit.prevent="onSave">
         <UiTextField v-model="name" :label="t('pages.groups.facultyNameLabel')" />
         <UiTextField v-model="code" :label="t('pages.groups.facultyCodeLabel')" />
+        <UiSelect
+          v-model="dormMode"
+          :label="t('pages.settings.dormCheckModeLabel')"
+          :options="dormModeOptions"
+        />
       </form>
       <template #footer>
         <UiButton variant="ghost" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
