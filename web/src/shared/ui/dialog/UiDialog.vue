@@ -126,7 +126,16 @@ function onPreventClose(event: Event): void {
 
 .ui-dialog__footer {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+
+@media (width <= 640px) {
+  .ui-dialog {
+    width: calc(100vw - var(--space-4));
+    max-height: calc(100vh - var(--space-4));
+    padding: var(--space-4);
+  }
 }
 </style>

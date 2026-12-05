@@ -181,7 +181,7 @@ function statusTone(status: ReportStatus): 'ok' | 'wait' | 'danger' | 'neutral' 
 }
 
 .home-page__panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;

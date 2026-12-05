@@ -189,7 +189,7 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
 }
 
 .groups-page__panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
@@ -200,7 +200,7 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
 
 .groups-page__toolbar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 320px));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: var(--space-3);
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-line-default);

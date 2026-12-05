@@ -247,7 +247,7 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
 }
 
 .students-page__panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
@@ -258,7 +258,7 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
 
 .students-page__toolbar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
   gap: var(--space-3);
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-line-default);

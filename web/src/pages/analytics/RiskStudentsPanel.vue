@@ -112,7 +112,7 @@ async function onExportXLSX(): Promise<void> {
 
 <style scoped>
 .risk-panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;

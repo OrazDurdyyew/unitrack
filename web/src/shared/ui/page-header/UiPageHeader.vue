@@ -22,11 +22,16 @@ defineProps<{ title: string; subtitle?: string }>();
   margin-bottom: var(--space-5);
 }
 
+.ui-page-header__text {
+  min-width: 0;
+}
+
 .ui-page-header__title {
   font-size: var(--font-size-2xl);
   font-weight: 600;
-  letter-spacing: -0.015em;
   color: var(--color-ink-900);
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
 }
 
 .ui-page-header__subtitle {
@@ -39,5 +44,16 @@ defineProps<{ title: string; subtitle?: string }>();
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+@media (width <= 640px) {
+  .ui-page-header {
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+
+  .ui-page-header__title {
+    font-size: var(--font-size-xl);
+  }
 }
 </style>

@@ -173,7 +173,7 @@ function statusTone(item: DisciplineItem): 'ok' | 'wait' | 'danger' | 'neutral' 
 }
 
 .disc-panel__card {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;

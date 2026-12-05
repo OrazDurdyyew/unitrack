@@ -277,7 +277,7 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
 
 .group-detail-page__meta {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
   padding: var(--space-4);
   background: var(--color-surface-default);
@@ -302,7 +302,7 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
 }
 
 .group-detail-page__panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;

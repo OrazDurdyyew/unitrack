@@ -168,7 +168,7 @@ function pct(val: number): string {
 }
 
 .dyn-panel__card {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
@@ -267,5 +267,16 @@ function pct(val: number): string {
 
 .dyn-panel__td--num {
   font-variant-numeric: tabular-nums;
+}
+
+@media (width <= 640px) {
+  .dyn-panel__bar-row {
+    grid-template-columns: 84px 1fr;
+  }
+
+  .dyn-panel__bar-val {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
 }
 </style>

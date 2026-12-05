@@ -214,7 +214,7 @@ function formatChangeSummary(ch: ChangeRequestItem): string {
 }
 
 .cr-page__panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;

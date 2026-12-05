@@ -156,7 +156,7 @@ function toggleActive(f: CustomField): void {
 
 <style scoped>
 .cf-tab {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
@@ -167,7 +167,8 @@ function toggleActive(f: CustomField): void {
 
 .cf-tab__header {
   display: flex;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
   padding: var(--space-4);

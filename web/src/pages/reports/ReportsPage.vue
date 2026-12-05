@@ -324,7 +324,7 @@ function attendancePercent(present: number, total: number): string {
 }
 
 .reports-page__panel {
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
@@ -343,7 +343,7 @@ function attendancePercent(present: number, total: number): string {
 
 .reports-page__controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-line-default);

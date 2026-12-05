@@ -158,7 +158,9 @@ watch(
 .app-shell {
   display: grid;
   grid-template-columns: 240px 1fr;
-  min-height: 100vh;
+  max-width: 100%;
+  min-height: 100dvh;
+  overflow-x: clip;
   background: var(--color-bg-default);
 }
 
@@ -274,7 +276,9 @@ watch(
 }
 
 .app-shell__content {
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
   padding: var(--space-6);
 }
 
@@ -322,6 +326,16 @@ watch(
 
   .app-shell__content {
     padding: var(--space-4);
+  }
+}
+
+@media (width <= 640px) {
+  .app-shell__topbar {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .app-shell__content {
+    padding: var(--space-3);
   }
 }
 </style>

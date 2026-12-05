@@ -426,7 +426,7 @@ function onSave(): void {
 
 .rp-tab__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: var(--space-2);
 }
 

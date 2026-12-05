@@ -1,10 +1,21 @@
 /* Базовые стили приложения на токенах. Шрифт Inter подключается из пакета @fontsource-variable/inter в main.ts. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   font-family: var(--font-family-base);
   font-size: var(--font-size-md);
   line-height: 1.45;
   color: var(--color-ink-900);
   background: var(--color-bg-default);
+}
+
+main {
+  width: 100%;
+  min-width: 0;
 }
 
 a {
@@ -26,9 +37,11 @@ a:hover {
   z-index: 100 !important;
 }
 
-/* На узких экранах таблицы прокручиваются по горизонтали без обрезки. */
-@media (width <= 860px) {
-  [class$='__panel'] {
-    overflow-x: auto;
+/* На узких экранах таблицы прокручиваются по горизонтали и имеют компактные отступы. */
+@media (width <= 640px) {
+  table th,
+  table td {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
   }
 }
