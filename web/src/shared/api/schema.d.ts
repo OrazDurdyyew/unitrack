@@ -1098,7 +1098,7 @@ export interface paths {
         put?: never;
         /**
          * Предпросмотр и валидация импорта
-         * @description Разбирает загруженный .xlsx или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+         * @description Разбирает загруженный Excel (.xlsx), Word (.docx) или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
          */
         post: operations["previewImport"];
         delete?: never;
@@ -1126,7 +1126,7 @@ export interface paths {
         put?: never;
         /**
          * Применить импорт данных
-         * @description Создаёт корректные записи студентов, групп или пользователей из проверенного файла .xlsx или CSV.
+         * @description Создаёт корректные записи студентов, групп или пользователей из проверенного файла Excel (.xlsx), Word (.docx) или CSV.
          */
         post: operations["applyImport"];
         delete?: never;
@@ -1854,6 +1854,8 @@ export interface components {
         ImportPayload: {
             csv?: string;
             xlsx_base64?: string;
+            /** Format: uuid */
+            group_id?: string | null;
         };
         ImportRowError: {
             row: number;
@@ -4876,6 +4878,11 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
+                    /**
+                     * Format: uuid
+                     * @description Целевая учебная группа для импорта студентов (если group_name не указан в файле).
+                     */
+                    group_id?: string;
                 };
                 "application/json": components["schemas"]["ImportPayload"];
             };
@@ -4939,6 +4946,11 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
+                    /**
+                     * Format: uuid
+                     * @description Целевая учебная группа для импорта студентов (если group_name не указан в файле).
+                     */
+                    group_id?: string;
                 };
                 "application/json": components["schemas"]["ImportPayload"];
             };

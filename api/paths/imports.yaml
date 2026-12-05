@@ -44,7 +44,7 @@ importPreview:
     operationId: previewImport
     tags: [imports]
     summary: Предпросмотр и валидация импорта
-    description: Разбирает загруженный .xlsx или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+    description: Разбирает загруженный Excel (.xlsx), Word (.docx) или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
     requestBody:
       required: true
       content:
@@ -56,6 +56,10 @@ importPreview:
               file:
                 type: string
                 format: binary
+              group_id:
+                type: string
+                format: uuid
+                description: Целевая учебная группа для импорта студентов (если group_name не указан в файле).
         application/json:
           schema:
             $ref: "#/ImportPayload"
@@ -97,7 +101,7 @@ importApply:
     operationId: applyImport
     tags: [imports]
     summary: Применить импорт данных
-    description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла .xlsx или CSV.
+    description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла Excel (.xlsx), Word (.docx) или CSV.
     requestBody:
       required: true
       content:
@@ -109,6 +113,10 @@ importApply:
               file:
                 type: string
                 format: binary
+              group_id:
+                type: string
+                format: uuid
+                description: Целевая учебная группа для импорта студентов (если group_name не указан в файле).
         application/json:
           schema:
             $ref: "#/ImportPayload"
@@ -150,6 +158,11 @@ ImportPayload:
       type: string
     xlsx_base64:
       type: string
+    group_id:
+      type:
+        - string
+        - "null"
+      format: uuid
 
 ImportRowError:
   type: object

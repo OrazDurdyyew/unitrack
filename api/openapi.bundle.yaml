@@ -2476,7 +2476,7 @@ paths:
       tags:
         - imports
       summary: Предпросмотр и валидация импорта
-      description: Разбирает загруженный .xlsx или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+      description: Разбирает загруженный Excel (.xlsx), Word (.docx) или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
       requestBody:
         required: true
         content:
@@ -2489,6 +2489,10 @@ paths:
                 file:
                   type: string
                   format: binary
+                group_id:
+                  type: string
+                  format: uuid
+                  description: Целевая учебная группа для импорта студентов (если group_name не указан в файле).
           application/json:
             schema:
               $ref: '#/components/schemas/ImportPayload'
@@ -2530,7 +2534,7 @@ paths:
       tags:
         - imports
       summary: Применить импорт данных
-      description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла .xlsx или CSV.
+      description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла Excel (.xlsx), Word (.docx) или CSV.
       requestBody:
         required: true
         content:
@@ -2543,6 +2547,10 @@ paths:
                 file:
                   type: string
                   format: binary
+                group_id:
+                  type: string
+                  format: uuid
+                  description: Целевая учебная группа для импорта студентов (если group_name не указан в файле).
           application/json:
             schema:
               $ref: '#/components/schemas/ImportPayload'
@@ -4285,6 +4293,11 @@ components:
           type: string
         xlsx_base64:
           type: string
+        group_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
     ImportRowError:
       type: object
       required:
