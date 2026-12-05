@@ -889,7 +889,7 @@ paths:
       tags:
         - structure
       summary: Изменить учебный год
-      description: Обновляет даты или признак текущего учебного года.
+      description: Обновляет название, начальный год, даты или признак текущего учебного года.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -905,6 +905,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AcademicYear'
+        '400':
+          description: Некорректные даты или параметры.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: Не авторизован.
           content:
@@ -919,6 +925,47 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: Учебный год не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Учебный год с таким названием уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteAcademicYear
+      tags:
+        - structure
+      summary: Удалить учебный год
+      description: Удаляет учебный год, если он не отмечен как текущий. Доступно с правом calendar:write.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '204':
+          description: Учебный год удалён.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Учебный год не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Нельзя удалить текущий учебный год.
           content:
             application/problem+json:
               schema:
@@ -3140,6 +3187,10 @@ components:
           type: string
           minLength: 4
           maxLength: 32
+        start_year:
+          type: integer
+          minimum: 2000
+          maximum: 2100
         starts_at:
           type: string
           format: date

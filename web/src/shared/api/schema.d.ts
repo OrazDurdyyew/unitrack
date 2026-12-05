@@ -378,12 +378,16 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Удалить учебный год
+         * @description Удаляет учебный год, если он не отмечен как текущий. Доступно с правом calendar:write.
+         */
+        delete: operations["deleteAcademicYear"];
         options?: never;
         head?: never;
         /**
          * Изменить учебный год
-         * @description Обновляет даты или признак текущего учебного года.
+         * @description Обновляет название, начальный год, даты или признак текущего учебного года.
          */
         patch: operations["updateAcademicYear"];
         trace?: never;
@@ -1406,6 +1410,7 @@ export interface components {
         };
         UpdateAcademicYearRequest: {
             name?: string;
+            start_year?: number;
             /** Format: date */
             starts_at?: string;
             /** Format: date */
@@ -3001,6 +3006,68 @@ export interface operations {
             };
         };
     };
+    deleteAcademicYear: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Учебный год удалён. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Учебный год не найден. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Нельзя удалить текущий учебный год. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     updateAcademicYear: {
         parameters: {
             query?: never;
@@ -3031,6 +3098,15 @@ export interface operations {
                     "application/json": components["schemas"]["AcademicYear"];
                 };
             };
+            /** @description Некорректные даты или параметры. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Не авторизован. */
             401: {
                 headers: {
@@ -3051,6 +3127,15 @@ export interface operations {
             };
             /** @description Учебный год не найден. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Учебный год с таким названием уже существует. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
