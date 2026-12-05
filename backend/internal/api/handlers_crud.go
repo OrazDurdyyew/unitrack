@@ -482,7 +482,16 @@ func (s *Server) UpdateDormitory(w http.ResponseWriter, r *http.Request, id open
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	d, err := s.structure.UpdateDormitory(r.Context(), id, body.Name, body.IsActive)
+	var namePtr *string
+	if body.Name != nil {
+		trimmed := strings.TrimSpace(*body.Name)
+		if len(trimmed) < 2 {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Название общежития должно быть не короче 2 символов", "")
+			return
+		}
+		namePtr = &trimmed
+	}
+	d, err := s.structure.UpdateDormitory(r.Context(), id, namePtr, body.IsActive)
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Общежитие не найдено", "")
 		return
@@ -497,6 +506,29 @@ func (s *Server) UpdateDormitory(w http.ResponseWriter, r *http.Request, id open
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "dormitory", &d.ID, nil, map[string]any{"name": d.Name, "is_active": d.IsActive})
 	httpserver.WriteJSON(w, http.StatusOK, gen.Dormitory{Id: d.ID, Name: d.Name, IsActive: d.IsActive})
+}
+
+func (s *Server) DeleteDormitory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.DeleteDormitoryParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID, _ := uuid.Parse(claims.Subject)
+	err := s.structure.DeleteDormitory(r.Context(), id)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Общежитие не найдено", "")
+		return
+	}
+	if errors.Is(err, structure.ErrDormitoryInUse) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Нельзя удалить общежитие — в нём числятся студенты. Открепите студентов или отключите общежитие", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления общежития", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "dormitory", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) GetStudyGroup(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {

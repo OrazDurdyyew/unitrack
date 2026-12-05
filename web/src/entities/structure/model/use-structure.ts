@@ -8,6 +8,7 @@ import {
   createStudyGroup,
   deleteAcademicCalendarDay,
   deleteAcademicYear,
+  deleteDormitory,
   getAcademicCalendar,
   getStudyGroup,
   listAcademicYears,
@@ -16,6 +17,7 @@ import {
   listStudyGroups,
   rolloverAcademicYear,
   updateAcademicYear,
+  updateDormitory,
   updateFaculty,
   updateStudyGroup,
   upsertAcademicCalendarDay,
@@ -25,6 +27,7 @@ import {
   type CreateStudyGroupRequest,
   type RolloverAcademicYearRequest,
   type UpdateAcademicYearRequest,
+  type UpdateDormitoryRequest,
   type UpdateFacultyRequest,
   type UpdateStudyGroupRequest,
   type UpsertAcademicCalendarDayRequest,
@@ -121,6 +124,27 @@ export function useCreateDormitoryMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateDormitoryRequest) => createDormitory(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure', 'dormitories'] });
+    },
+  });
+}
+
+export function useUpdateDormitoryMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateDormitoryRequest }) =>
+      updateDormitory(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure', 'dormitories'] });
+    },
+  });
+}
+
+export function useDeleteDormitoryMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteDormitory(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['structure', 'dormitories'] });
     },

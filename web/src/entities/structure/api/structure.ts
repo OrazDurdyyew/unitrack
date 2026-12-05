@@ -5,6 +5,7 @@ export type CreateFacultyRequest = components['schemas']['CreateFacultyRequest']
 export type UpdateFacultyRequest = components['schemas']['UpdateFacultyRequest'];
 export type Dormitory = components['schemas']['Dormitory'];
 export type CreateDormitoryRequest = components['schemas']['CreateDormitoryRequest'];
+export type UpdateDormitoryRequest = components['schemas']['UpdateDormitoryRequest'];
 export type AcademicYear = components['schemas']['AcademicYear'];
 export type CreateAcademicYearRequest = components['schemas']['CreateAcademicYearRequest'];
 export type UpdateAcademicYearRequest = components['schemas']['UpdateAcademicYearRequest'];
@@ -102,6 +103,25 @@ export async function createDormitory(body: CreateDormitoryRequest): Promise<Dor
   const { data, response } = await api.POST('/dormitories', { body });
   if (data === undefined) throw new Error(`dormitory_create_failed:${String(response.status)}`);
   return data;
+}
+
+export async function updateDormitory(
+  id: string,
+  body: UpdateDormitoryRequest,
+): Promise<Dormitory> {
+  const { data, response } = await api.PATCH('/dormitories/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) throw new Error(`dormitory_update_failed:${String(response.status)}`);
+  return data;
+}
+
+export async function deleteDormitory(id: string): Promise<void> {
+  const { response } = await api.DELETE('/dormitories/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) throw new Error(`dormitory_delete_failed:${String(response.status)}`);
 }
 
 export async function listAcademicYears(): Promise<AcademicYear[]> {

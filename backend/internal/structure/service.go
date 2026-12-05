@@ -20,6 +20,7 @@ var (
 	ErrConflict            = errors.New("конфликт уникальности записи структуры")
 	ErrInvalidDates        = errors.New("дата окончания должна быть позже даты начала")
 	ErrCannotDeleteCurrent = errors.New("нельзя удалить текущий учебный год")
+	ErrDormitoryInUse      = errors.New("в общежитии есть прикреплённые студенты")
 )
 
 type Faculty struct {
@@ -154,6 +155,36 @@ func (s *Service) UpdateDormitory(ctx context.Context, id uuid.UUID, name *strin
 		return Dormitory{}, mapPGError("обновление общежития", err)
 	}
 	return d, nil
+}
+
+// DeleteDormitory полностью удаляет общежитие, если к нему не привязаны студенты.
+func (s *Service) DeleteDormitory(ctx context.Context, id uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("начало транзакции удаления общежития: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var dummy uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM dormitories WHERE id = $1 FOR UPDATE`, id).Scan(&dummy); err != nil {
+		return mapPGError("поиск общежития", err)
+	}
+
+	var inUse bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM students WHERE dormitory_id = $1)`, id).Scan(&inUse); err != nil {
+		return fmt.Errorf("проверка студентов общежития: %w", err)
+	}
+	if inUse {
+		return ErrDormitoryInUse
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM dormitories WHERE id = $1`, id); err != nil {
+		return fmt.Errorf("удаление общежития: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("фиксация удаления общежития: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) ListAcademicYears(ctx context.Context) ([]AcademicYear, error) {

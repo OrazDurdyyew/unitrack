@@ -2,21 +2,13 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { useCreateDormitoryMutation, useDormitoriesQuery } from '@/entities/structure';
 import { useAccess } from '@/shared/lib/access';
-import {
-  UiButton,
-  UiDialog,
-  UiEmptyState,
-  UiPageHeader,
-  UiSpinner,
-  UiStatus,
-  UiTextField,
-} from '@/shared/ui';
+import { UiPageHeader } from '@/shared/ui';
 
 import AcademicYearsTab from './AcademicYearsTab.vue';
 import CalendarTab from './CalendarTab.vue';
 import CustomFieldsTab from './CustomFieldsTab.vue';
+import DormitoriesTab from './DormitoriesTab.vue';
 import FacultiesTab from './FacultiesTab.vue';
 import InstitutionTab from './InstitutionTab.vue';
 import ReportTypesTab from './ReportTypesTab.vue';
@@ -34,35 +26,11 @@ type SettingsTab =
   | 'years'
   | 'dormitories';
 const activeTab = ref<SettingsTab>('institution');
-const dormitories = useDormitoriesQuery();
-const createDormMut = useCreateDormitoryMutation();
-
-const dormDialogOpen = ref(false);
-const dormName = ref('');
-
-function onCreateDorm(): void {
-  if (dormName.value.trim().length < 2) return;
-  createDormMut.mutate(
-    { name: dormName.value.trim() },
-    {
-      onSuccess: () => {
-        dormName.value = '';
-        dormDialogOpen.value = false;
-      },
-    },
-  );
-}
 </script>
 
 <template>
   <main class="settings-page">
-    <UiPageHeader :title="t('pages.settings.title')" :subtitle="t('pages.settings.subtitle')">
-      <template #actions>
-        <UiButton v-if="activeTab === 'dormitories'" @click="dormDialogOpen = true">
-          {{ t('pages.settings.addDormitory') }}
-        </UiButton>
-      </template>
-    </UiPageHeader>
+    <UiPageHeader :title="t('pages.settings.title')" :subtitle="t('pages.settings.subtitle')" />
 
     <div class="settings-page__tabs">
       <button
@@ -132,24 +100,6 @@ function onCreateDorm(): void {
       </button>
     </div>
 
-    <UiDialog v-model:open="dormDialogOpen" :title="t('pages.settings.addDormitory')">
-      <form class="settings-page__form" @submit.prevent="onCreateDorm">
-        <UiTextField v-model="dormName" :label="t('pages.settings.dormitoryName')" />
-      </form>
-      <template #footer>
-        <UiButton variant="ghost" @click="dormDialogOpen = false">{{
-          t('common.cancel')
-        }}</UiButton>
-        <UiButton
-          :loading="createDormMut.isPending.value"
-          :disabled="dormName.trim().length < 2"
-          @click="onCreateDorm"
-        >
-          {{ t('common.create') }}
-        </UiButton>
-      </template>
-    </UiDialog>
-
     <InstitutionTab v-if="activeTab === 'institution'" />
     <FacultiesTab v-else-if="activeTab === 'faculties'" />
     <ReportTypesTab v-else-if="activeTab === 'report_types'" />
@@ -157,23 +107,7 @@ function onCreateDorm(): void {
     <CustomFieldsTab v-else-if="activeTab === 'custom_fields'" />
     <RolePermissionsTab v-else-if="activeTab === 'role_permissions'" />
     <AcademicYearsTab v-else-if="activeTab === 'years'" />
-
-    <section v-else class="settings-page__panel">
-      <div v-if="dormitories.isPending.value" class="settings-page__state"><UiSpinner /></div>
-      <UiEmptyState
-        v-else-if="!dormitories.data.value || dormitories.data.value.length === 0"
-        :title="t('common.empty')"
-      />
-      <div v-else class="settings-page__list">
-        <div v-for="d in dormitories.data.value" :key="d.id" class="settings-page__row">
-          <strong>{{ d.name }}</strong>
-          <UiStatus
-            :tone="d.is_active ? 'ok' : 'neutral'"
-            :label="d.is_active ? t('common.active') : t('common.inactive')"
-          />
-        </div>
-      </div>
-    </section>
+    <DormitoriesTab v-else />
   </main>
 </template>
 
@@ -206,59 +140,5 @@ function onCreateDorm(): void {
   color: var(--color-green-700);
   background: var(--color-green-50);
   border-color: var(--color-green-600);
-}
-
-.settings-page__form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.settings-page__panel {
-  overflow: hidden;
-  background: var(--color-surface-default);
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--color-line-default);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-}
-
-.settings-page__state {
-  display: flex;
-  justify-content: center;
-  padding: var(--space-7);
-}
-
-.settings-page__row {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  font-size: var(--font-size-md);
-  color: var(--color-ink-900);
-  border-bottom: 1px solid var(--color-line-default);
-}
-
-.settings-page__row:last-child {
-  border-bottom: 0;
-}
-
-.settings-page__dates {
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-500);
-  font-variant-numeric: tabular-nums;
-}
-
-.settings-page__notice {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-line-default);
-}
-
-.settings-page__hint {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-500);
 }
 </style>
