@@ -68,6 +68,8 @@ paths:
     $ref: ./paths/structure.yaml#/dormitories
   /dormitories/{id}:
     $ref: ./paths/structure.yaml#/dormitoryById
+  /dormitories/{id}/transfer-students:
+    $ref: ./paths/structure.yaml#/dormitoryTransferStudents
   /study-groups:
     $ref: ./paths/structure.yaml#/studyGroups
   /study-groups/{id}:

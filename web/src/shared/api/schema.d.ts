@@ -296,6 +296,28 @@ export interface paths {
         patch: operations["updateDormitory"];
         trace?: never;
     };
+    "/dormitories/{id}/transfer-students": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перевести или выселить жильцов общежития
+         * @description Переводит всех студентов из указанного общежития в другое общежитие или полностью открепляет их (target_dormitory_id: null). Доступно с правом students:write.
+         */
+        post: operations["transferDormitoryStudents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/study-groups": {
         parameters: {
             query?: never;
@@ -1322,15 +1344,21 @@ export interface components {
             code: string;
             name: string;
             is_active: boolean;
+            /** @description Режим вечерней проверки для факультета (`by_group`, `by_room` или `null` — по настройке университета). */
+            dormitory_check_mode?: string | null;
         };
         CreateFacultyRequest: {
             code: string;
             name: string;
+            /** @description Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`). */
+            dormitory_check_mode?: string | null;
         };
         UpdateFacultyRequest: {
             code?: string;
             name?: string;
             is_active?: boolean;
+            /** @description Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`). */
+            dormitory_check_mode?: string | null;
         };
         Dormitory: {
             /** Format: uuid */
@@ -1881,6 +1909,21 @@ export interface components {
             created_count: number;
             skipped_count: number;
             errors: components["schemas"]["ImportRowError"][];
+        };
+        TransferDormitoryStudentsRequest: {
+            /**
+             * Format: uuid
+             * @description Целевое общежитие (null — открепить всех жильцов от общежития).
+             */
+            target_dormitory_id?: string | null;
+            /**
+             * @description Сбросить номера комнат при переносе в другое общежитие.
+             * @default false
+             */
+            clear_room: boolean;
+        };
+        TransferDormitoryStudentsResponse: {
+            moved_count: number;
         };
         RolloverAcademicYearRequest: {
             /** Format: uuid */
@@ -2789,6 +2832,74 @@ export interface operations {
             };
             /** @description Общежитие с таким названием уже существует. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    transferDormitoryStudents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferDormitoryStudentsRequest"];
+            };
+        };
+        responses: {
+            /** @description Перевод выполнен. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferDormitoryStudentsResponse"];
+                };
+            };
+            /** @description Ошибка валидации. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Общежитие не найдено. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

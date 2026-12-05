@@ -690,6 +690,59 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /dormitories/{id}/transfer-students:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: transferDormitoryStudents
+      tags:
+        - structure
+      summary: Перевести или выселить жильцов общежития
+      description: 'Переводит всех студентов из указанного общежития в другое общежитие или полностью открепляет их (target_dormitory_id: null). Доступно с правом students:write.'
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferDormitoryStudentsRequest'
+      responses:
+        '200':
+          description: Перевод выполнен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferDormitoryStudentsResponse'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Общежитие не найдено.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /study-groups:
     get:
       operationId: listStudyGroups
@@ -3014,6 +3067,11 @@ components:
           type: string
         is_active:
           type: boolean
+        dormitory_check_mode:
+          type:
+            - string
+            - 'null'
+          description: Режим вечерней проверки для факультета (`by_group`, `by_room` или `null` — по настройке университета).
     CreateFacultyRequest:
       type: object
       required:
@@ -3028,6 +3086,11 @@ components:
           type: string
           minLength: 2
           maxLength: 200
+        dormitory_check_mode:
+          type:
+            - string
+            - 'null'
+          description: Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`).
     UpdateFacultyRequest:
       type: object
       properties:
@@ -3041,6 +3104,11 @@ components:
           maxLength: 200
         is_active:
           type: boolean
+        dormitory_check_mode:
+          type:
+            - string
+            - 'null'
+          description: Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`).
     Dormitory:
       type: object
       required:
@@ -4442,6 +4510,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportRowError'
+    TransferDormitoryStudentsRequest:
+      type: object
+      properties:
+        target_dormitory_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Целевое общежитие (null — открепить всех жильцов от общежития).
+        clear_room:
+          type: boolean
+          default: false
+          description: Сбросить номера комнат при переносе в другое общежитие.
+    TransferDormitoryStudentsResponse:
+      type: object
+      required:
+        - moved_count
+      properties:
+        moved_count:
+          type: integer
     RolloverAcademicYearRequest:
       type: object
       required:
