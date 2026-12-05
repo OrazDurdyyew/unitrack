@@ -625,6 +625,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Dormitory'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: Не авторизован.
           content:
@@ -639,6 +645,47 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: Общежитие не найдено.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Общежитие с таким названием уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteDormitory
+      tags:
+        - structure
+      summary: Удалить общежитие
+      description: Полностью удаляет общежитие, если к нему не привязаны студенты. Доступно с правом structure:write.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '204':
+          description: Общежитие удалено.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Общежитие не найдено.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: К общежитию привязаны студенты.
           content:
             application/problem+json:
               schema:

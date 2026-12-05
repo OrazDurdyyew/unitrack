@@ -215,6 +215,12 @@ dormitoryById:
           application/json:
             schema:
               $ref: "#/Dormitory"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
       "401":
         description: Не авторизован.
         content:
@@ -229,6 +235,46 @@ dormitoryById:
               $ref: ../components/problem.yaml#/Problem
       "404":
         description: Общежитие не найдено.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Общежитие с таким названием уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  delete:
+    operationId: deleteDormitory
+    tags: [structure]
+    summary: Удалить общежитие
+    description: Полностью удаляет общежитие, если к нему не привязаны студенты. Доступно с правом structure:write.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    responses:
+      "204":
+        description: Общежитие удалено.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Общежитие не найдено.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: К общежитию привязаны студенты.
         content:
           application/problem+json:
             schema:

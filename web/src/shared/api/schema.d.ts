@@ -282,7 +282,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Удалить общежитие
+         * @description Полностью удаляет общежитие, если к нему не привязаны студенты. Доступно с правом structure:write.
+         */
+        delete: operations["deleteDormitory"];
         options?: never;
         head?: never;
         /**
@@ -2655,6 +2659,68 @@ export interface operations {
             };
         };
     };
+    deleteDormitory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Общежитие удалено. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Общежитие не найдено. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description К общежитию привязаны студенты. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     updateDormitory: {
         parameters: {
             query?: never;
@@ -2685,6 +2751,15 @@ export interface operations {
                     "application/json": components["schemas"]["Dormitory"];
                 };
             };
+            /** @description Ошибка валидации. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Не авторизован. */
             401: {
                 headers: {
@@ -2705,6 +2780,15 @@ export interface operations {
             };
             /** @description Общежитие не найдено. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Общежитие с таким названием уже существует. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
