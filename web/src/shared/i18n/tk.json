@@ -431,7 +431,108 @@
       "rolloverTargetYear": "Maksatly okuw ýyly",
       "rolloverMaxCourse": "Uçurym kurs (meselem, 5)",
       "rolloverSubmit": "Geçirişi ýerine ýetirmek",
-      "rolloverDone": "{year} ýyly: geçirilen topar {promoted}, uçurym topar {graduated}, uçurym talyp {students}."
+      "rolloverDone": "{year} ýyly: geçirilen topar {promoted}, uçurym topar {graduated}, uçurym talyp {students}.",
+      "permissionsUi": {
+        "title": "Rollaryň hukuklaryny sazlamak",
+        "desc": "Roly saýlaň we bu roldaky işgärleriň ulgamda ýerine ýetirip biljek işlerini belläň.",
+        "selectAll": "Ählisini saýla",
+        "clearAll": "Ählisini aýyr",
+        "selectedCount": "Açyk hukuklar: {enabled} / {total}",
+        "groups": {
+          "reports": "Gatnaşyk hasabatlary",
+          "changeRequests": "Hasabaty üýtgetme haýyşlary",
+          "studentsGroups": "Talyplar we okuw toparlary",
+          "analyticsAudit": "Analitika we audit žurnaly",
+          "systemUsers": "Işgärler we uniwersitet sazlamalary",
+          "other": "Goşmaça hukuklar"
+        },
+        "items": {
+          "reports_create": {
+            "title": "Hasabat döretmek",
+            "desc": "Täze gatnaşyk hasabatyny açyp we talyplary belläp bilýär."
+          },
+          "reports_submit": {
+            "title": "Tassyklamaga ibermek",
+            "desc": "Taýýar hasabatlary tassyklama zynjyryna ugradyp bilýär."
+          },
+          "reports_read": {
+            "title": "Hasabatlary görmek",
+            "desc": "Öz ygtyýar çäginde hasabatlary we agşamky barlag ekranyny görýär."
+          },
+          "reports_approve_dean": {
+            "title": "Dekan tarapyndan tassyklamak",
+            "desc": "Fakultet derejesinde hasabatlary tassyklap ýa-da düzedişe gaýtaryp bilýär."
+          },
+          "reports_approve_rectorate": {
+            "title": "Rektorat tarapyndan gutarnykly tassyklamak",
+            "desc": "Institut boýunça hasabatlary jemleýji tassyklap ýa-da yzyna gaýtaryp bilýär."
+          },
+          "change_requests_create": {
+            "title": "Üýtgetme haýyşyny bermek",
+            "desc": "Öň iberilen ýa-da tassyklanan hasabata düzediş sorap bilýär."
+          },
+          "change_requests_resolve_dean": {
+            "title": "Dekan derejesinde haýyş çözmek",
+            "desc": "Fakultet tapgyryndaky üýtgetme haýyşlaryny tassyklaýar ýa-da ret edýär."
+          },
+          "change_requests_resolve_rectorate": {
+            "title": "Rektorat derejesinde haýyş çözmek",
+            "desc": "Tassyklanan hasabatlara üýtgetme haýyşlaryny rektorat derejesinde çözýär."
+          },
+          "students_read": {
+            "title": "Talyplary görmek",
+            "desc": "Talyplaryň sanawyny, kartasyny, topar we gatnaşyk taryhyny görýär."
+          },
+          "students_write": {
+            "title": "Talyplary dolandyrmak",
+            "desc": "Talyp goşup, topar çalşyp, ýatakhana ýerleşdirip we Excel-den ýükläp bilýär."
+          },
+          "groups_read": {
+            "title": "Okuw toparlaryny görmek",
+            "desc": "Toparlaryň sanawyny, kursuny, çalşygyny we kuratoryny görýär."
+          },
+          "groups_write": {
+            "title": "Okuw toparlaryny dolandyrmak",
+            "desc": "Toparlary döredip, üýtgedip we Excel-den köpçülikleýin ýükläp bilýär."
+          },
+          "curators_assign": {
+            "title": "Kurator bellemek",
+            "desc": "Okuw toparlaryna mugallym-kuratory berkidip we üýtgedip bilýär."
+          },
+          "structure_write": {
+            "title": "Gurluş we uniwersitet sazlamalary",
+            "desc": "Fakultetleri, ýatakhanalary, barlag görnüşlerini we goşmaça meýdanlary dolandyrýar."
+          },
+          "reasons_write": {
+            "title": "Gelmänlik sebäpleri",
+            "desc": "Sebäpleriň sanawyny, kepilnama we teswir talaplaryny sazlaýar."
+          },
+          "users_read": {
+            "title": "Işgärleri görmek",
+            "desc": "Işgärleriň hasaplaryny, rollaryny we işjeňlik ýagdaýyny görýär."
+          },
+          "users_write": {
+            "title": "Işgärleri dolandyrmak",
+            "desc": "Täze işgär döredip, üýtgedip, ýükläp we işleri başga işgäre geçirip bilýär."
+          },
+          "calendar_write": {
+            "title": "Okuw senenamasy we ýyllar",
+            "desc": "Baýramçylyklary we sessiýalary belleýär, täze okuw ýylyna geçirýär."
+          },
+          "analytics_read": {
+            "title": "Analitika we jemlemeler",
+            "desc": "Baş sahypany, tabşyryş tertibini, dinamikany, töwekgelçiligi we Excel eksportyny görýär."
+          },
+          "audit_read": {
+            "title": "Audit žurnaly",
+            "desc": "Ulgamdaky ähli üýtgeşmeleriň we girişleriň taryhyny görýär."
+          },
+          "admins_manage": {
+            "title": "Administratorlary we hukuklary dolandyrmak",
+            "desc": "Beýleki administratorlary belläp we şu rol hukuklaryny üýtgedip bilýär."
+          }
+        }
+      }
     },
     "reasons": {
       "title": "Gelmänligiň sebäpleri",
