@@ -7,6 +7,7 @@ export type Dormitory = components['schemas']['Dormitory'];
 export type CreateDormitoryRequest = components['schemas']['CreateDormitoryRequest'];
 export type AcademicYear = components['schemas']['AcademicYear'];
 export type CreateAcademicYearRequest = components['schemas']['CreateAcademicYearRequest'];
+export type UpdateAcademicYearRequest = components['schemas']['UpdateAcademicYearRequest'];
 export type RolloverAcademicYearRequest = components['schemas']['RolloverAcademicYearRequest'];
 export type RolloverAcademicYearResponse = components['schemas']['RolloverAcademicYearResponse'];
 export type AcademicCalendarDay = components['schemas']['AcademicCalendarDay'];
@@ -113,6 +114,25 @@ export async function createAcademicYear(body: CreateAcademicYearRequest): Promi
   const { data, response } = await api.POST('/academic-years', { body });
   if (data === undefined) throw new Error(`academic_year_create_failed:${String(response.status)}`);
   return data;
+}
+
+export async function updateAcademicYear(
+  id: string,
+  body: UpdateAcademicYearRequest,
+): Promise<AcademicYear> {
+  const { data, response } = await api.PATCH('/academic-years/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) throw new Error(`academic_year_update_failed:${String(response.status)}`);
+  return data;
+}
+
+export async function deleteAcademicYear(id: string): Promise<void> {
+  const { response } = await api.DELETE('/academic-years/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) throw new Error(`academic_year_delete_failed:${String(response.status)}`);
 }
 
 export async function rolloverAcademicYear(

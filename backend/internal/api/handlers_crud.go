@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -391,6 +392,11 @@ func (s *Server) CreateAcademicYear(w http.ResponseWriter, r *http.Request, _ ge
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	name := strings.TrimSpace(body.Name)
+	if len(name) < 4 {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Название учебного года должно быть не короче 4 символов", "")
+		return
+	}
 	startsAt := body.StartsAt.Time
 	endsAt := body.EndsAt.Time
 	if startsAt.IsZero() {
@@ -400,7 +406,11 @@ func (s *Server) CreateAcademicYear(w http.ResponseWriter, r *http.Request, _ ge
 		endsAt = startsAt.AddDate(1, 0, 0)
 	}
 	isCur := body.IsCurrent != nil && *body.IsCurrent
-	y, err := s.structure.CreateAcademicYear(r.Context(), body.Name, body.StartYear, startsAt, endsAt, isCur)
+	y, err := s.structure.CreateAcademicYear(r.Context(), name, body.StartYear, startsAt, endsAt, isCur)
+	if errors.Is(err, structure.ErrInvalidDates) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_dates", "Дата окончания должна быть позже даты начала", "")
+		return
+	}
 	if errors.Is(err, structure.ErrConflict) {
 		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Учебный год уже существует", "")
 		return
@@ -521,6 +531,15 @@ func (s *Server) UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id o
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	var namePtr *string
+	if body.Name != nil {
+		trimmed := strings.TrimSpace(*body.Name)
+		if len(trimmed) < 4 {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Название учебного года должно быть не короче 4 символов", "")
+			return
+		}
+		namePtr = &trimmed
+	}
 	var startsAt, endsAt *time.Time
 	if body.StartsAt != nil {
 		t := body.StartsAt.Time
@@ -530,7 +549,11 @@ func (s *Server) UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id o
 		t := body.EndsAt.Time
 		endsAt = &t
 	}
-	y, err := s.structure.UpdateAcademicYear(r.Context(), id, body.Name, startsAt, endsAt, body.IsCurrent)
+	y, err := s.structure.UpdateAcademicYear(r.Context(), id, namePtr, body.StartYear, startsAt, endsAt, body.IsCurrent)
+	if errors.Is(err, structure.ErrInvalidDates) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_dates", "Дата окончания должна быть позже даты начала", "")
+		return
+	}
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")
 		return
@@ -552,6 +575,29 @@ func (s *Server) UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id o
 		EndsAt:    toOpenAPIDate(y.EndsAt),
 		IsCurrent: y.IsCurrent,
 	})
+}
+
+func (s *Server) DeleteAcademicYear(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.DeleteAcademicYearParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermCalendarWrite)
+	if !ok {
+		return
+	}
+	actorID, _ := uuid.Parse(claims.Subject)
+	err := s.structure.DeleteAcademicYear(r.Context(), id)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")
+		return
+	}
+	if errors.Is(err, structure.ErrCannotDeleteCurrent) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Нельзя удалить текущий учебный год — сначала выберите другой год текущим", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления учебного года", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "academic_year", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ gen.RolloverAcademicYearParams) {

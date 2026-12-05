@@ -16,8 +16,10 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("запись структуры не найдена")
-	ErrConflict = errors.New("конфликт уникальности записи структуры")
+	ErrNotFound            = errors.New("запись структуры не найдена")
+	ErrConflict            = errors.New("конфликт уникальности записи структуры")
+	ErrInvalidDates        = errors.New("дата окончания должна быть позже даты начала")
+	ErrCannotDeleteCurrent = errors.New("нельзя удалить текущий учебный год")
 )
 
 type Faculty struct {
@@ -177,6 +179,9 @@ func (s *Service) ListAcademicYears(ctx context.Context) ([]AcademicYear, error)
 }
 
 func (s *Service) CreateAcademicYear(ctx context.Context, name string, startYear int, startsAt, endsAt time.Time, isCurrent bool) (AcademicYear, error) {
+	if !endsAt.After(startsAt) {
+		return AcademicYear{}, ErrInvalidDates
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return AcademicYear{}, fmt.Errorf("начало транзакции учебного года: %w", err)
@@ -206,12 +211,28 @@ func (s *Service) CreateAcademicYear(ctx context.Context, name string, startYear
 	return y, nil
 }
 
-func (s *Service) UpdateAcademicYear(ctx context.Context, id uuid.UUID, name *string, startsAt, endsAt *time.Time, isCurrent *bool) (AcademicYear, error) {
+func (s *Service) UpdateAcademicYear(ctx context.Context, id uuid.UUID, name *string, startYear *int, startsAt, endsAt *time.Time, isCurrent *bool) (AcademicYear, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return AcademicYear{}, fmt.Errorf("начало транзакции обновления учебного года: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	var curStart, curEnd time.Time
+	if err := tx.QueryRow(ctx, `SELECT starts_at, ends_at FROM academic_years WHERE id = $1 FOR UPDATE`, id).Scan(&curStart, &curEnd); err != nil {
+		return AcademicYear{}, mapPGError("поиск учебного года", err)
+	}
+	effStart := curStart
+	if startsAt != nil {
+		effStart = *startsAt
+	}
+	effEnd := curEnd
+	if endsAt != nil {
+		effEnd = *endsAt
+	}
+	if !effEnd.After(effStart) {
+		return AcademicYear{}, ErrInvalidDates
+	}
 
 	if isCurrent != nil && *isCurrent {
 		if _, err := tx.Exec(ctx, `UPDATE academic_years SET is_current = false WHERE is_current = true AND id <> $1`, id); err != nil {
@@ -223,13 +244,14 @@ func (s *Service) UpdateAcademicYear(ctx context.Context, id uuid.UUID, name *st
 	err = tx.QueryRow(ctx, `
 		UPDATE academic_years
 		SET name = COALESCE($2, name),
-		    starts_at = COALESCE($3, starts_at),
-		    ends_at = COALESCE($4, ends_at),
-		    is_current = COALESCE($5, is_current),
+		    start_year = COALESCE($3, start_year),
+		    starts_at = COALESCE($4, starts_at),
+		    ends_at = COALESCE($5, ends_at),
+		    is_current = COALESCE($6, is_current),
 		    updated_at = now()
 		WHERE id = $1
 		RETURNING id, name, start_year, starts_at, ends_at, is_current
-	`, id, name, startsAt, endsAt, isCurrent).Scan(
+	`, id, name, startYear, startsAt, endsAt, isCurrent).Scan(
 		&y.ID, &y.Name, &y.StartYear, &y.StartsAt, &y.EndsAt, &y.IsCurrent,
 	)
 	if err != nil {
@@ -239,6 +261,30 @@ func (s *Service) UpdateAcademicYear(ctx context.Context, id uuid.UUID, name *st
 		return AcademicYear{}, fmt.Errorf("фиксация обновления учебного года: %w", err)
 	}
 	return y, nil
+}
+
+// DeleteAcademicYear удаляет учебный год, если он не отмечен как текущий.
+func (s *Service) DeleteAcademicYear(ctx context.Context, id uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("начало транзакции удаления учебного года: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var isCurrent bool
+	if err := tx.QueryRow(ctx, `SELECT is_current FROM academic_years WHERE id = $1 FOR UPDATE`, id).Scan(&isCurrent); err != nil {
+		return mapPGError("поиск учебного года", err)
+	}
+	if isCurrent {
+		return ErrCannotDeleteCurrent
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM academic_years WHERE id = $1`, id); err != nil {
+		return fmt.Errorf("удаление учебного года: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("фиксация удаления учебного года: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) GetStudyGroup(ctx context.Context, id uuid.UUID) (StudyGroup, error) {

@@ -1,28 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import {
-  useAcademicYearsQuery,
-  useCreateAcademicYearMutation,
-  useCreateDormitoryMutation,
-  useDormitoriesQuery,
-  useRolloverAcademicYearMutation,
-  type RolloverAcademicYearResponse,
-} from '@/entities/structure';
+import { useCreateDormitoryMutation, useDormitoriesQuery } from '@/entities/structure';
 import { useAccess } from '@/shared/lib/access';
 import {
   UiButton,
-  UiCheckbox,
   UiDialog,
   UiEmptyState,
   UiPageHeader,
-  UiSelect,
   UiSpinner,
   UiStatus,
   UiTextField,
 } from '@/shared/ui';
 
+import AcademicYearsTab from './AcademicYearsTab.vue';
 import CalendarTab from './CalendarTab.vue';
 import CustomFieldsTab from './CustomFieldsTab.vue';
 import FacultiesTab from './FacultiesTab.vue';
@@ -42,77 +34,11 @@ type SettingsTab =
   | 'years'
   | 'dormitories';
 const activeTab = ref<SettingsTab>('institution');
-const years = useAcademicYearsQuery();
 const dormitories = useDormitoriesQuery();
-const createYearMut = useCreateAcademicYearMutation();
 const createDormMut = useCreateDormitoryMutation();
-const rolloverMut = useRolloverAcademicYearMutation();
-
-const yearDialogOpen = ref(false);
-const yearName = ref('');
-const startsOn = ref('2026-09-01');
-const endsOn = ref('2027-06-30');
-const isCurrent = ref(true);
-
-const rolloverDialogOpen = ref(false);
-const rolloverYearId = ref('');
-const rolloverMaxCourse = ref('5');
-const rolloverResult = ref<RolloverAcademicYearResponse | null>(null);
 
 const dormDialogOpen = ref(false);
 const dormName = ref('');
-
-const yearOptions = computed(() =>
-  (years.data.value ?? []).map((y) => ({
-    value: y.id,
-    label: y.is_current ? `${y.name} (${t('pages.settings.currentBadge')})` : y.name,
-  })),
-);
-
-function openRolloverDialog(): void {
-  const list = years.data.value ?? [];
-  const next = list.find((y) => !y.is_current) ?? list[0];
-  rolloverYearId.value = next ? next.id : '';
-  rolloverMaxCourse.value = '5';
-  rolloverDialogOpen.value = true;
-}
-
-function onRollover(): void {
-  const mc = Number(rolloverMaxCourse.value);
-  if (!rolloverYearId.value || !Number.isInteger(mc) || mc < 1 || mc > 8) return;
-  rolloverMut.mutate(
-    {
-      academic_year_id: rolloverYearId.value,
-      max_course: mc,
-    },
-    {
-      onSuccess: (res) => {
-        rolloverResult.value = res;
-        rolloverDialogOpen.value = false;
-      },
-    },
-  );
-}
-
-function onCreateYear(): void {
-  if (yearName.value.trim().length < 4 || !startsOn.value || !endsOn.value) return;
-  const startYear = Number(startsOn.value.slice(0, 4)) || new Date().getFullYear();
-  createYearMut.mutate(
-    {
-      name: yearName.value.trim(),
-      start_year: startYear,
-      starts_at: startsOn.value,
-      ends_at: endsOn.value,
-      is_current: isCurrent.value,
-    },
-    {
-      onSuccess: () => {
-        yearName.value = '';
-        yearDialogOpen.value = false;
-      },
-    },
-  );
-}
 
 function onCreateDorm(): void {
   if (dormName.value.trim().length < 2) return;
@@ -132,15 +58,7 @@ function onCreateDorm(): void {
   <main class="settings-page">
     <UiPageHeader :title="t('pages.settings.title')" :subtitle="t('pages.settings.subtitle')">
       <template #actions>
-        <template v-if="activeTab === 'years' && can('calendar:write')">
-          <UiButton variant="ghost" @click="openRolloverDialog">
-            {{ t('pages.settings.rolloverButton') }}
-          </UiButton>
-          <UiButton @click="yearDialogOpen = true">
-            {{ t('pages.settings.addYear') }}
-          </UiButton>
-        </template>
-        <UiButton v-else-if="activeTab === 'dormitories'" @click="dormDialogOpen = true">
+        <UiButton v-if="activeTab === 'dormitories'" @click="dormDialogOpen = true">
           {{ t('pages.settings.addDormitory') }}
         </UiButton>
       </template>
@@ -214,52 +132,6 @@ function onCreateDorm(): void {
       </button>
     </div>
 
-    <UiDialog v-model:open="yearDialogOpen" :title="t('pages.settings.addYear')">
-      <form class="settings-page__form" @submit.prevent="onCreateYear">
-        <UiTextField v-model="yearName" :label="t('pages.settings.yearName')" />
-        <UiTextField v-model="startsOn" :label="t('pages.settings.startsOn')" />
-        <UiTextField v-model="endsOn" :label="t('pages.settings.endsOn')" />
-        <UiCheckbox v-model="isCurrent" :label="t('pages.settings.isCurrent')" />
-      </form>
-      <template #footer>
-        <UiButton variant="ghost" @click="yearDialogOpen = false">{{
-          t('common.cancel')
-        }}</UiButton>
-        <UiButton
-          :loading="createYearMut.isPending.value"
-          :disabled="yearName.trim().length < 4"
-          @click="onCreateYear"
-        >
-          {{ t('common.create') }}
-        </UiButton>
-      </template>
-    </UiDialog>
-
-    <UiDialog v-model:open="rolloverDialogOpen" :title="t('pages.settings.rolloverTitle')">
-      <form class="settings-page__form" @submit.prevent="onRollover">
-        <p class="settings-page__hint">{{ t('pages.settings.rolloverHint') }}</p>
-        <UiSelect
-          v-model="rolloverYearId"
-          :label="t('pages.settings.rolloverTargetYear')"
-          :options="yearOptions"
-        />
-        <UiTextField v-model="rolloverMaxCourse" :label="t('pages.settings.rolloverMaxCourse')" />
-        <UiStatus v-if="rolloverMut.isError.value" tone="danger" :label="t('common.loadError')" />
-      </form>
-      <template #footer>
-        <UiButton variant="ghost" @click="rolloverDialogOpen = false">{{
-          t('common.cancel')
-        }}</UiButton>
-        <UiButton
-          :loading="rolloverMut.isPending.value"
-          :disabled="!rolloverYearId"
-          @click="onRollover"
-        >
-          {{ t('pages.settings.rolloverSubmit') }}
-        </UiButton>
-      </template>
-    </UiDialog>
-
     <UiDialog v-model:open="dormDialogOpen" :title="t('pages.settings.addDormitory')">
       <form class="settings-page__form" @submit.prevent="onCreateDorm">
         <UiTextField v-model="dormName" :label="t('pages.settings.dormitoryName')" />
@@ -284,34 +156,7 @@ function onCreateDorm(): void {
     <CalendarTab v-else-if="activeTab === 'calendar'" />
     <CustomFieldsTab v-else-if="activeTab === 'custom_fields'" />
     <RolePermissionsTab v-else-if="activeTab === 'role_permissions'" />
-
-    <section v-else-if="activeTab === 'years'" class="settings-page__panel">
-      <div v-if="rolloverResult" class="settings-page__notice">
-        <UiStatus
-          tone="ok"
-          :label="
-            t('pages.settings.rolloverDone', {
-              year: rolloverResult.academic_year_name,
-              promoted: rolloverResult.groups_promoted,
-              graduated: rolloverResult.groups_graduated,
-              students: rolloverResult.students_graduated,
-            })
-          "
-        />
-      </div>
-      <div v-if="years.isPending.value" class="settings-page__state"><UiSpinner /></div>
-      <UiEmptyState
-        v-else-if="!years.data.value || years.data.value.length === 0"
-        :title="t('common.empty')"
-      />
-      <div v-else class="settings-page__list">
-        <div v-for="y in years.data.value" :key="y.id" class="settings-page__row">
-          <strong>{{ y.name }}</strong>
-          <span class="settings-page__dates">{{ y.starts_at }} — {{ y.ends_at }}</span>
-          <UiStatus v-if="y.is_current" tone="ok" :label="t('pages.settings.currentBadge')" />
-        </div>
-      </div>
-    </section>
+    <AcademicYearsTab v-else-if="activeTab === 'years'" />
 
     <section v-else class="settings-page__panel">
       <div v-if="dormitories.isPending.value" class="settings-page__state"><UiSpinner /></div>

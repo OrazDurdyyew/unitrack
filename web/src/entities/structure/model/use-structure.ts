@@ -7,6 +7,7 @@ import {
   createFaculty,
   createStudyGroup,
   deleteAcademicCalendarDay,
+  deleteAcademicYear,
   getAcademicCalendar,
   getStudyGroup,
   listAcademicYears,
@@ -14,6 +15,7 @@ import {
   listFaculties,
   listStudyGroups,
   rolloverAcademicYear,
+  updateAcademicYear,
   updateFaculty,
   updateStudyGroup,
   upsertAcademicCalendarDay,
@@ -22,6 +24,7 @@ import {
   type CreateFacultyRequest,
   type CreateStudyGroupRequest,
   type RolloverAcademicYearRequest,
+  type UpdateAcademicYearRequest,
   type UpdateFacultyRequest,
   type UpdateStudyGroupRequest,
   type UpsertAcademicCalendarDayRequest,
@@ -136,7 +139,28 @@ export function useCreateAcademicYearMutation() {
   return useMutation({
     mutationFn: (body: CreateAcademicYearRequest) => createAcademicYear(body),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['structure', 'academic-years'] });
+      void qc.invalidateQueries({ queryKey: ['structure'] });
+    },
+  });
+}
+
+export function useUpdateAcademicYearMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateAcademicYearRequest }) =>
+      updateAcademicYear(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure'] });
+    },
+  });
+}
+
+export function useDeleteAcademicYearMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteAcademicYear(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['structure'] });
     },
   });
 }
