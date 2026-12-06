@@ -25,3 +25,5 @@ export {
   useUpdateReportTypeMutation,
   useUpdateRolePermissionsMutation,
 } from './model/use-settings';
+export { default as CustomFieldsInputs } from './ui/CustomFieldsInputs.vue';
+export { default as CustomFieldsView } from './ui/CustomFieldsView.vue';

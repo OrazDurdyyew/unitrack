@@ -75,7 +75,10 @@ function pct(val: number): string {
             />
           </div>
           <span class="dyn-panel__bar-val">
-            {{ pct(pt.attendance_percent) }} ({{ pt.present_count }}/{{ pt.total_students }})
+            {{ pct(pt.attendance_percent) }} ({{ pt.present_count }}/{{ pt.total_students
+            }}<template v-if="pt.late_count > 0">
+              · {{ t('pages.analytics.colLate') }}: {{ pt.late_count }}</template
+            >)
           </span>
         </div>
       </div>

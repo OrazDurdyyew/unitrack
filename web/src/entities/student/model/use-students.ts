@@ -4,6 +4,7 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 import {
   createStudent,
   getStudent,
+  listAllStudents,
   listStudentAttendance,
   listStudentGroupHistory,
   listStudents,
@@ -18,6 +19,15 @@ export function useStudentsPageQuery(params: MaybeRefOrGetter<ListStudentsParams
   return useQuery({
     queryKey: ['students', 'page', () => toValue(params)],
     queryFn: () => listStudentsPage(toValue(params)),
+  });
+}
+
+export function useAllStudentsQuery(
+  params?: MaybeRefOrGetter<Omit<ListStudentsParams, 'cursor' | 'limit'>>,
+) {
+  return useQuery({
+    queryKey: ['students', 'all', () => (params ? toValue(params) : {})],
+    queryFn: () => listAllStudents(params ? toValue(params) : undefined),
   });
 }
 

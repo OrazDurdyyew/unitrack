@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 
 import {
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
   useNotificationsQuery,
+  type Notification,
 } from '@/entities/notification';
 import { formatAshgabatDateTime } from '@/shared/lib/date';
 import { UiButton, UiDialog, UiEmptyState, UiSpinner } from '@/shared/ui';
 
-const { t } = useI18n();
+const i18n = useI18n();
+const { t } = i18n;
+const router = useRouter();
 const open = ref(false);
 const notifications = useNotificationsQuery();
 const markOne = useMarkNotificationReadMutation();
@@ -18,6 +22,26 @@ const markAll = useMarkAllNotificationsReadMutation();
 
 const unreadCount = computed(() => notifications.data.value?.unread_count ?? 0);
 const items = computed(() => notifications.data.value?.items ?? []);
+
+function localizedTitle(n: Notification): string {
+  const key = `pages.notifications.events.${n.event_type}`;
+  return i18n.te(key) ? t(key) : n.title;
+}
+
+function onSelectNotification(n: Notification): void {
+  if (!n.is_read) {
+    markOne.mutate(n.id);
+  }
+  if (n.entity_type === 'report' && n.entity_id) {
+    open.value = false;
+    void router.push(`/reports/${n.entity_id}`);
+    return;
+  }
+  if (n.entity_type === 'change_request') {
+    open.value = false;
+    void router.push('/change-requests');
+  }
+}
 </script>
 
 <template>
@@ -38,9 +62,9 @@ const items = computed(() => notifications.data.value?.items ?? []);
         type="button"
         class="notif-list__item"
         :class="{ 'notif-list__item--unread': !n.is_read }"
-        @click="!n.is_read && markOne.mutate(n.id)"
+        @click="onSelectNotification(n)"
       >
-        <strong class="notif-list__title">{{ n.title }}</strong>
+        <strong class="notif-list__title">{{ localizedTitle(n) }}</strong>
         <span class="notif-list__body">{{ n.body }}</span>
         <span class="notif-list__time">{{ formatAshgabatDateTime(n.created_at) }}</span>
       </button>

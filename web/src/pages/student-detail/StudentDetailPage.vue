@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
+import { CustomFieldsView } from '@/entities/settings';
 import { useDormitoriesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import {
   useStudentAttendanceQuery,
@@ -88,6 +89,7 @@ function stateTone(state: string): 'ok' | 'wait' | 'danger' | 'neutral' {
           <span class="student-detail-page__label">{{ t('pages.students.phoneLabel') }}</span>
           <strong>{{ student.data.value.phone || '—' }}</strong>
         </div>
+        <CustomFieldsView entity-type="student" :values="student.data.value.custom_fields" />
       </section>
 
       <section class="student-detail-page__panel">

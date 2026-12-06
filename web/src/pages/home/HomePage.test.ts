@@ -15,6 +15,7 @@ const analyticsData = ref<
   | {
       attendance_percent: number;
       absent_count: number;
+      late_count: number;
       pending_approval_count: number;
       missing_reports_count: number;
     }
@@ -44,7 +45,18 @@ vi.mock('@/entities/analytics', () => ({
 vi.mock('@/entities/report', () => ({
   useReportsPageQuery: () => ({ data: reportsData, isPending: ref(false) }),
   useReportTypesQuery: () => ({ data: ref([]) }),
-  useCreateReportMutation: () => ({ isPending: ref(false), isError: ref(false), mutate: vi.fn() }),
+  useCreateReportMutation: () => ({
+    isPending: ref(false),
+    isError: ref(false),
+    error: ref(null),
+    reset: vi.fn(),
+    mutate: vi.fn(),
+  }),
+}));
+
+vi.mock('@/entities/settings', () => ({
+  useInstitutionSettingsQuery: () => ({ data: ref(undefined) }),
+  useManageReportTypesQuery: () => ({ data: ref([]) }),
 }));
 
 vi.mock('@/entities/structure', () => ({
@@ -88,6 +100,7 @@ describe('HomePage', () => {
     analyticsData.value = {
       attendance_percent: 92.5,
       absent_count: 3,
+      late_count: 1,
       pending_approval_count: 2,
       missing_reports_count: 1,
     };

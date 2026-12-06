@@ -17,6 +17,7 @@ export {
   type UpdateReportItemPatch,
 } from './api/reports';
 export {
+  useAllReportsQuery,
   useApproveReportMutation,
   useBatchApproveReportsMutation,
   useCreateReportMutation,

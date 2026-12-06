@@ -11,7 +11,7 @@ import {
   useUpdateDormitoryMutation,
   type Dormitory,
 } from '@/entities/structure';
-import { useStudentsPageQuery, type Student } from '@/entities/student';
+import { useAllStudentsQuery, type Student } from '@/entities/student';
 import { MoveDormitoryDialog } from '@/features/move-dormitory';
 import { useAccess } from '@/shared/lib/access';
 import {
@@ -53,9 +53,8 @@ const transferMsg = ref('');
 const moveStudentOpen = ref(false);
 const movingStudent = ref<Student | null>(null);
 
-const dormStudentsQuery = useStudentsPageQuery(() => ({
+const dormStudentsQuery = useAllStudentsQuery(() => ({
   lives_in_dormitory: true,
-  limit: 100,
 }));
 
 const groupNameById = computed(() => {
@@ -68,7 +67,7 @@ const groupNameById = computed(() => {
 
 const residentCountByDorm = computed(() => {
   const m = new Map<string, number>();
-  for (const st of dormStudentsQuery.data.value?.items ?? []) {
+  for (const st of dormStudentsQuery.data.value ?? []) {
     if (st.dormitory_id) {
       m.set(st.dormitory_id, (m.get(st.dormitory_id) ?? 0) + 1);
     }
@@ -79,7 +78,7 @@ const residentCountByDorm = computed(() => {
 const activeDormResidents = computed(() => {
   const id = activeDorm.value?.id;
   if (!id) return [];
-  return (dormStudentsQuery.data.value?.items ?? []).filter((st) => st.dormitory_id === id);
+  return (dormStudentsQuery.data.value ?? []).filter((st) => st.dormitory_id === id);
 });
 
 const transferTargetOptions = computed(() => [

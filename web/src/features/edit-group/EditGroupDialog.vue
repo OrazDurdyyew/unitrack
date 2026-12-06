@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { CustomFieldsInputs } from '@/entities/settings';
 import {
   useUpdateStudyGroupMutation,
   type StudyGroup,
@@ -31,6 +32,7 @@ const name = ref('');
 const shift = ref<StudyShift>('morning');
 const status = ref<StudyGroupStatus>('active');
 const curatorId = ref('');
+const customFields = ref<Record<string, unknown>>({});
 
 const shiftOptions = computed<{ value: StudyShift; label: string }[]>(() => [
   { value: 'morning', label: t('common.shifts.morning') },
@@ -69,6 +71,7 @@ watch(
     shift.value = grp.shift;
     status.value = grp.status;
     curatorId.value = grp.curator_id ?? '';
+    customFields.value = grp.custom_fields ? { ...grp.custom_fields } : {};
   },
   { immediate: true },
 );
@@ -79,6 +82,7 @@ function onSubmit(): void {
     name: name.value.trim(),
     shift: shift.value,
     status: status.value,
+    custom_fields: customFields.value,
   };
   if (canAssignCurator.value) {
     body.curator_id = curatorId.value ? curatorId.value : null;
@@ -109,6 +113,7 @@ function onSubmit(): void {
         :label="t('pages.groups.curatorLabel')"
         :options="curatorOptions"
       />
+      <CustomFieldsInputs v-model="customFields" entity-type="study_group" />
     </form>
     <template #footer>
       <UiButton variant="ghost" @click="open = false">{{ t('common.cancel') }}</UiButton>

@@ -33,6 +33,24 @@ export async function listReports(params?: ListReportsParams): Promise<ReportSum
   return res.items;
 }
 
+const MAX_REPORT_PAGES = 50;
+
+export async function listAllReports(
+  params?: Omit<ListReportsParams, 'cursor' | 'limit'>,
+): Promise<ReportSummary[]> {
+  const out: ReportSummary[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_REPORT_PAGES; i++) {
+    const query: ListReportsParams = { ...params, limit: 100 };
+    if (cursor) query.cursor = cursor;
+    const res = await listReportsPage(query);
+    out.push(...res.items);
+    if (!res.page.has_more || !res.page.next_cursor) break;
+    cursor = res.page.next_cursor;
+  }
+  return out;
+}
+
 export async function getReport(id: string): Promise<ReportDetail> {
   const { data, response } = await api.GET('/reports/{id}', { params: { path: { id } } });
   if (data === undefined) throw new Error(`report_load_failed:${String(response.status)}`);
@@ -44,6 +62,9 @@ export async function createReport(body: CreateReportRequest): Promise<ReportDet
   if (data === undefined) {
     if (response.status === 409 && error.detail) {
       throw new Error(`report_exists:${error.detail}`);
+    }
+    if (response.status === 400 && (error.detail ?? error.title)) {
+      throw new Error(`report_validation:${error.detail ?? error.title}`);
     }
     throw new Error(`report_create_failed:${String(response.status)}`);
   }

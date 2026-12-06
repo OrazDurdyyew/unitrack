@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { useSessionStore } from '@/entities/session';
-import { supportedLocales, type Locale } from '@/shared/i18n';
+import { supportedLocales, writeStoredLocale, type Locale } from '@/shared/i18n';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton } from '@/shared/ui';
 
@@ -36,6 +36,7 @@ const roleLabel = computed(() => {
 
 function setLocale(next: Locale): void {
   locale.value = next;
+  writeStoredLocale(next);
 }
 
 async function onLogout(): Promise<void> {

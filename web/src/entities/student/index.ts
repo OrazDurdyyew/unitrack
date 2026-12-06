@@ -9,6 +9,7 @@ export type {
   UpdateStudentRequest,
 } from './api/students';
 export {
+  useAllStudentsQuery,
   useCreateStudentMutation,
   useStudentAttendanceQuery,
   useStudentDetailQuery,

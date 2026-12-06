@@ -1,12 +1,32 @@
-// Единая утилита форматирования дат в часовом поясе Asia/Ashgabat (UTC+5, без летнего времени).
-// Все даты на сервере хранятся в UTC и показываются пользователю в местном времени (CLAUDE.md).
+// Единая утилита форматирования дат в часовом поясе университета (по умолчанию Asia/Ashgabat, UTC+5).
+// Все даты на сервере хранятся в UTC и показываются пользователю в местном времени (CLAUDE.md, ADR 0015).
 export const ASHGABAT_TZ = 'Asia/Ashgabat';
+
+let activeTimezone = ASHGABAT_TZ;
+
+export function getActiveTimezone(): string {
+  return activeTimezone;
+}
+
+export function setActiveTimezone(tz: string): void {
+  const trimmed = tz.trim();
+  if (!trimmed) {
+    activeTimezone = ASHGABAT_TZ;
+    return;
+  }
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: trimmed });
+    activeTimezone = trimmed;
+  } catch {
+    activeTimezone = ASHGABAT_TZ;
+  }
+}
 
 export function formatAshgabatDate(iso: string, locale = 'ru-RU'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat(locale, {
-    timeZone: ASHGABAT_TZ,
+    timeZone: activeTimezone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -17,7 +37,7 @@ export function formatAshgabatDateTime(iso: string, locale = 'ru-RU'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat(locale, {
-    timeZone: ASHGABAT_TZ,
+    timeZone: activeTimezone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -28,7 +48,7 @@ export function formatAshgabatDateTime(iso: string, locale = 'ru-RU'): string {
 
 export function todayAshgabatISO(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ASHGABAT_TZ,
+    timeZone: activeTimezone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

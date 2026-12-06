@@ -339,11 +339,13 @@
       "preliminary": "Deslapky maglumatlar (tassyklanmadyk hasabatlar bar)",
       "kpiAttendance": "Gatnaşyk",
       "kpiAbsent": "Ýoklar",
+      "kpiLate": "Gijä galanlar",
       "kpiPending": "Tassyklamada",
       "kpiMissing": "Tabşyrylmadyk",
       "colFaculty": "Fakultet",
       "colPresent": "Bar",
       "colAbsent": "Ýok",
+      "colLate": "Gijä galan",
       "colPercent": "Göterim",
       "colReports": "Hasabatlar",
       "colStudent": "Talyp",
@@ -362,7 +364,16 @@
       "title": "Bildirişler",
       "button": "Bildirişler",
       "markAllRead": "Ählisini oka",
-      "empty": "Täze bildiriş ýok"
+      "empty": "Täze bildiriş ýok",
+      "events": {
+        "report_submitted": "Tassyklamak üçin täze hasabat",
+        "report_approved_dean": "Hasabat dekanat tarapyndan tassyklandy",
+        "report_approved": "Hasabat tassyklandy",
+        "report_returned": "Hasabat düzetmäge gaýtaryldy",
+        "change_request_created": "Üýtgetmek üçin täze haýyş",
+        "change_request_resolved": "Üýtgetme haýyşy boýunça karar",
+        "change_request_reminder": "Üýtgetme haýyşy barada ýatlatma"
+      }
     },
     "settings": {
       "title": "Uniwersitetiň sazlamalary",

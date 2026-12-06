@@ -24,6 +24,24 @@ export async function listStudents(params?: ListStudentsParams): Promise<Student
   return res.items;
 }
 
+const MAX_AUTO_PAGES = 50;
+
+export async function listAllStudents(
+  params?: Omit<ListStudentsParams, 'cursor' | 'limit'>,
+): Promise<Student[]> {
+  const out: Student[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_AUTO_PAGES; i++) {
+    const query: ListStudentsParams = { ...params, limit: 100 };
+    if (cursor) query.cursor = cursor;
+    const res = await listStudentsPage(query);
+    out.push(...res.items);
+    if (!res.page.has_more || !res.page.next_cursor) break;
+    cursor = res.page.next_cursor;
+  }
+  return out;
+}
+
 export async function getStudent(id: string): Promise<Student> {
   const { data, response } = await api.GET('/students/{id}', {
     params: { path: { id } },

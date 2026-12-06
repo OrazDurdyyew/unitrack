@@ -8,8 +8,8 @@ import {
   createReport,
   getReport,
   updateReportItems,
+  useAllReportsQuery,
   useCreateReportMutation,
-  useReportsPageQuery,
   useReportTypesQuery,
   type AttendanceState,
   type ReportItem,
@@ -19,7 +19,7 @@ import {
 import { useSessionStore } from '@/entities/session';
 import { useInstitutionSettingsQuery, type DormitoryCheckMode } from '@/entities/settings';
 import { useDormitoriesQuery, useFacultiesQuery, useStudyGroupsQuery } from '@/entities/structure';
-import { useStudentsPageQuery, type Student } from '@/entities/student';
+import { useAllStudentsQuery, type Student } from '@/entities/student';
 import { MarkAbsenceDialog } from '@/features/mark-absence';
 import { MoveDormitoryDialog } from '@/features/move-dormitory';
 import { useAccess } from '@/shared/lib/access';
@@ -65,16 +65,14 @@ const dormReportType = computed(() =>
   (reportTypes.data.value ?? []).find((rt) => rt.dormitory_only && rt.is_active),
 );
 
-const reports = useReportsPageQuery(() => ({
+const reports = useAllReportsQuery(() => ({
   date_from: today,
   date_to: today,
-  limit: 100,
   ...(dormReportType.value ? { report_type_id: dormReportType.value.id } : {}),
 }));
 
-const dormStudentsQuery = useStudentsPageQuery(() => ({
+const dormStudentsQuery = useAllStudentsQuery(() => ({
   lives_in_dormitory: true,
-  limit: 100,
 }));
 
 const configuredMode = computed<DormitoryCheckMode>(() => {
@@ -125,7 +123,7 @@ const groupNameById = computed(() => {
 });
 
 const filteredStudents = computed(() => {
-  const list = dormStudentsQuery.data.value?.items ?? [];
+  const list = dormStudentsQuery.data.value ?? [];
   const q = search.value.trim().toLowerCase();
   return list.filter((st) => {
     if (selectedDormId.value && st.dormitory_id !== selectedDormId.value) return false;
@@ -139,7 +137,7 @@ const filteredStudents = computed(() => {
 const todayDormReports = computed(() => {
   const rt = dormReportType.value;
   if (!rt) return [];
-  return (reports.data.value?.items ?? []).filter(
+  return (reports.data.value ?? []).filter(
     (r) => r.report_type_id === rt.id && r.report_date === today,
   );
 });

@@ -1,16 +1,25 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { z } from 'zod';
 
 import { AuthApiError, useSessionStore } from '@/entities/session';
+import { useInstitutionSettingsQuery } from '@/entities/settings';
 import { UiButton, UiTextField } from '@/shared/ui';
 
 const { t } = useI18n();
 const router = useRouter();
 const route = useRoute();
 const session = useSessionStore();
+const institution = useInstitutionSettingsQuery();
+
+const brandTitle = computed(
+  () => institution.data.value?.institution_short_name ?? t('pages.login.title'),
+);
+const brandSubtitle = computed(
+  () => institution.data.value?.institution_name ?? t('pages.login.subtitle'),
+);
 
 const username = ref('');
 const password = ref('');
@@ -96,8 +105,8 @@ async function onSubmit(): Promise<void> {
           </svg>
         </div>
         <div>
-          <h1 class="login-page__title">{{ t('pages.login.title') }}</h1>
-          <p class="login-page__subtitle">{{ t('pages.login.subtitle') }}</p>
+          <h1 class="login-page__title">{{ brandTitle }}</h1>
+          <p class="login-page__subtitle">{{ brandSubtitle }}</p>
         </div>
       </header>
 

@@ -20,6 +20,10 @@ vi.mock('@/entities/session', async () => {
   };
 });
 
+vi.mock('@/entities/settings', () => ({
+  useInstitutionSettingsQuery: () => ({ data: { value: undefined } }),
+}));
+
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: mockReplace }),
   useRoute: () => ({ query: mockQuery }),

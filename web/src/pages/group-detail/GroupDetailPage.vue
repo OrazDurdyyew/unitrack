@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
+import { CustomFieldsView } from '@/entities/settings';
 import { useFacultiesQuery, useStudyGroupQuery } from '@/entities/structure';
 import { useStudentsPageQuery, type ListStudentsParams, type Student } from '@/entities/student';
 import { useUsersQuery } from '@/entities/user';
@@ -172,6 +173,7 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
             :label="t(`common.groupStatuses.${group.data.value.status}`)"
           />
         </div>
+        <CustomFieldsView entity-type="study_group" :values="group.data.value.custom_fields" />
       </section>
 
       <section v-if="can('students:read')" class="group-detail-page__panel">

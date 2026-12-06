@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { CustomFieldsInputs } from '@/entities/settings';
 import { useDormitoriesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import { useUpdateStudentMutation, type Student, type StudentStatus } from '@/entities/student';
 import { UiButton, UiCheckbox, UiDialog, UiSelect, UiTextField } from '@/shared/ui';
@@ -24,6 +25,7 @@ const dormitoryRoom = ref('');
 const phone = ref('');
 const status = ref<StudentStatus>('studying');
 const isLeader = ref(false);
+const customFields = ref<Record<string, unknown>>({});
 
 const groupOptions = computed(() =>
   (groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
@@ -54,6 +56,7 @@ watch(
     phone.value = st.phone ?? '';
     status.value = st.status;
     isLeader.value = st.is_group_leader;
+    customFields.value = st.custom_fields ? { ...st.custom_fields } : {};
   },
   { immediate: true },
 );
@@ -73,6 +76,7 @@ function onSubmit(): void {
         phone: trimmedPhone ? trimmedPhone : null,
         status: status.value,
         is_group_leader: isLeader.value,
+        custom_fields: customFields.value,
       },
     },
     {
@@ -105,6 +109,7 @@ function onSubmit(): void {
         :label="t('pages.students.dormitoryRoomLabel')"
       />
       <UiTextField v-model="phone" :label="t('pages.students.phoneLabel')" />
+      <CustomFieldsInputs v-model="customFields" entity-type="student" />
       <UiCheckbox v-model="isLeader" :label="t('pages.students.leaderLabel')" />
     </form>
     <template #footer>

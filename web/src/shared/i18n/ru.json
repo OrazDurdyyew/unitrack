@@ -339,11 +339,13 @@
       "preliminary": "Предварительные данные (есть неутверждённые отчёты)",
       "kpiAttendance": "Посещаемость",
       "kpiAbsent": "Отсутствуют",
+      "kpiLate": "Опоздания",
       "kpiPending": "На утверждении",
       "kpiMissing": "Не сданы",
       "colFaculty": "Факультет",
       "colPresent": "Присутствуют",
       "colAbsent": "Отсутствуют",
+      "colLate": "Опоздали",
       "colPercent": "Процент",
       "colReports": "Отчёты",
       "colStudent": "Студент",
@@ -362,7 +364,16 @@
       "title": "Уведомления",
       "button": "Уведомления",
       "markAllRead": "Прочитать все",
-      "empty": "Новых уведомлений нет"
+      "empty": "Новых уведомлений нет",
+      "events": {
+        "report_submitted": "Новый отчёт на утверждение",
+        "report_approved_dean": "Отчёт утверждён деканатом",
+        "report_approved": "Отчёт утверждён",
+        "report_returned": "Отчёт возвращён на доработку",
+        "change_request_created": "Новый запрос на изменение",
+        "change_request_resolved": "Решение по запросу на изменение",
+        "change_request_reminder": "Напоминание о запросе на изменение"
+      }
     },
     "settings": {
       "title": "Настройки университета",

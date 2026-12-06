@@ -32,6 +32,7 @@ function onExportCSV(): void {
       t('pages.analytics.colFaculty'),
       t('pages.analytics.colPresent'),
       t('pages.analytics.colAbsent'),
+      t('pages.analytics.colLate'),
       t('pages.analytics.colPercent'),
       t('pages.analytics.colReports'),
     ],
@@ -39,6 +40,7 @@ function onExportCSV(): void {
       localizeFaculty(r.faculty_name),
       r.present_count,
       r.absent_count,
+      r.late_count,
       formatPct(r.attendance_percent),
       `${String(r.reports_approved)}/${String(r.reports_expected)}`,
     ]),
@@ -157,6 +159,10 @@ async function onExportXLSX(): Promise<void> {
             <strong class="analytics-page__kpi-value">{{ summary.data.value.absent_count }}</strong>
           </article>
           <article class="analytics-page__kpi">
+            <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiLate') }}</span>
+            <strong class="analytics-page__kpi-value">{{ summary.data.value.late_count }}</strong>
+          </article>
+          <article class="analytics-page__kpi">
             <span class="analytics-page__kpi-label">{{ t('pages.analytics.kpiPending') }}</span>
             <strong class="analytics-page__kpi-value">
               {{ summary.data.value.pending_approval_count }}
@@ -181,6 +187,7 @@ async function onExportXLSX(): Promise<void> {
                 <th class="analytics-page__th">{{ t('pages.analytics.colFaculty') }}</th>
                 <th class="analytics-page__th">{{ t('pages.analytics.colPresent') }}</th>
                 <th class="analytics-page__th">{{ t('pages.analytics.colAbsent') }}</th>
+                <th class="analytics-page__th">{{ t('pages.analytics.colLate') }}</th>
                 <th class="analytics-page__th">{{ t('pages.analytics.colPercent') }}</th>
                 <th class="analytics-page__th">{{ t('pages.analytics.colReports') }}</th>
               </tr>
@@ -198,6 +205,7 @@ async function onExportXLSX(): Promise<void> {
                   {{ row.present_count }}
                 </td>
                 <td class="analytics-page__td analytics-page__td--num">{{ row.absent_count }}</td>
+                <td class="analytics-page__td analytics-page__td--num">{{ row.late_count }}</td>
                 <td class="analytics-page__td analytics-page__td--num">
                   {{ formatPct(row.attendance_percent) }}
                 </td>
@@ -259,7 +267,7 @@ async function onExportXLSX(): Promise<void> {
 
 .analytics-page__kpis {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-5);
 }

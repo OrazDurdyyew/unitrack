@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
+import { useInstitutionSettingsQuery } from '@/entities/settings';
 import { useAccess } from '@/shared/lib/access';
 
 import AppShellFooter from './AppShellFooter.vue';
@@ -10,7 +11,13 @@ import AppShellFooter from './AppShellFooter.vue';
 const { t } = useI18n();
 const { can } = useAccess();
 const route = useRoute();
+const institution = useInstitutionSettingsQuery();
 const menuOpen = ref(false);
+
+const brandName = computed(() => institution.data.value?.institution_short_name ?? t('app.name'));
+const brandInstitute = computed(
+  () => institution.data.value?.institution_name ?? t('app.institute'),
+);
 
 watch(
   () => route.fullPath,
@@ -33,7 +40,7 @@ watch(
           <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
-      <strong class="app-shell__brand-name">{{ t('app.name') }}</strong>
+      <strong class="app-shell__brand-name">{{ brandName }}</strong>
     </header>
 
     <div v-if="menuOpen" class="app-shell__backdrop" aria-hidden="true" @click="menuOpen = false" />
@@ -54,8 +61,8 @@ watch(
           </svg>
         </div>
         <div>
-          <strong class="app-shell__brand-name">{{ t('app.name') }}</strong>
-          <span class="app-shell__brand-sub">{{ t('app.institute') }}</span>
+          <strong class="app-shell__brand-name">{{ brandName }}</strong>
+          <span class="app-shell__brand-sub">{{ brandInstitute }}</span>
         </div>
       </div>
 

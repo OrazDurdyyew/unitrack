@@ -6,6 +6,7 @@ import {
   batchApproveReports,
   createReport,
   getReport,
+  listAllReports,
   listReports,
   listReportsPage,
   listReportTypes,
@@ -32,6 +33,17 @@ export function useReportsPageQuery(
   return useQuery({
     queryKey: ['reports', 'page', () => toValue(params)],
     queryFn: () => listReportsPage(toValue(params)),
+    enabled,
+  });
+}
+
+export function useAllReportsQuery(
+  params?: MaybeRefOrGetter<Omit<ListReportsParams, 'cursor' | 'limit'>>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  return useQuery({
+    queryKey: ['reports', 'all', () => (params ? toValue(params) : {})],
+    queryFn: () => listAllReports(params ? toValue(params) : undefined),
     enabled,
   });
 }

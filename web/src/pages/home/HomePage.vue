@@ -81,6 +81,10 @@ function statusTone(status: ReportStatus): 'ok' | 'wait' | 'danger' | 'neutral' 
         <strong class="home-page__kpi-value">{{ summary.data.value.absent_count }}</strong>
       </article>
       <article class="home-page__kpi">
+        <span class="home-page__kpi-label">{{ t('pages.analytics.kpiLate') }}</span>
+        <strong class="home-page__kpi-value">{{ summary.data.value.late_count }}</strong>
+      </article>
+      <article class="home-page__kpi">
         <span class="home-page__kpi-label">{{ t('pages.analytics.kpiPending') }}</span>
         <strong class="home-page__kpi-value">
           {{ summary.data.value.pending_approval_count }}
@@ -147,7 +151,7 @@ function statusTone(status: ReportStatus): 'ok' | 'wait' | 'danger' | 'neutral' 
 
 .home-page__kpis {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-4);
   margin-bottom: var(--space-5);
 }

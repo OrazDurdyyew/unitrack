@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { CustomFieldsInputs } from '@/entities/settings';
 import {
   useCreateStudyGroupMutation,
   useFacultiesQuery,
@@ -32,6 +33,7 @@ const name = ref('');
 const admissionYear = ref(String(new Date().getFullYear()));
 const shift = ref<StudyShift>('morning');
 const curatorId = ref('');
+const customFields = ref<Record<string, unknown>>({});
 
 const facultyOptions = computed(() =>
   (faculties.data.value ?? []).map((f) => ({
@@ -87,6 +89,7 @@ function onSubmit(): void {
     name: name.value.trim(),
     admission_year: year,
     shift: shift.value,
+    custom_fields: customFields.value,
   };
   if (canAssignCurator.value && curatorId.value) {
     body.curator_id = curatorId.value;
@@ -95,6 +98,7 @@ function onSubmit(): void {
     onSuccess: () => {
       name.value = '';
       curatorId.value = '';
+      customFields.value = {};
       open.value = false;
     },
   });
@@ -118,6 +122,7 @@ function onSubmit(): void {
         :label="t('pages.groups.curatorLabel')"
         :options="curatorOptions"
       />
+      <CustomFieldsInputs v-model="customFields" entity-type="study_group" />
       <UiStatus v-if="createMut.isError.value" tone="danger" :label="t('common.loadError')" />
     </form>
     <template #footer>

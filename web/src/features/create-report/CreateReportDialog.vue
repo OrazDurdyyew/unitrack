@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
-import { useCreateReportMutation, useReportTypesQuery } from '@/entities/report';
+import { useCreateReportMutation } from '@/entities/report';
+import { useInstitutionSettingsQuery, useManageReportTypesQuery } from '@/entities/settings';
 import { useStudyGroupsQuery } from '@/entities/structure';
 import { todayAshgabatISO } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
@@ -14,7 +15,8 @@ const open = defineModel<boolean>('open', { required: true });
 const { t } = useI18n();
 const { localizeReportType } = useLocalizer();
 const router = useRouter();
-const reportTypes = useReportTypesQuery();
+const institution = useInstitutionSettingsQuery();
+const manageReportTypes = useManageReportTypesQuery(false);
 const groups = useStudyGroupsQuery();
 const createMut = useCreateReportMutation();
 
@@ -23,8 +25,21 @@ const groupId = ref('');
 const reportDate = ref(todayAshgabatISO());
 const title = ref('');
 
+const selectedGroup = computed(() => (groups.data.value ?? []).find((g) => g.id === groupId.value));
+
+const availableTypes = computed(() => {
+  const allowAdhoc = institution.data.value?.allow_adhoc_reports ?? true;
+  const facId = selectedGroup.value?.faculty_id;
+  return (manageReportTypes.data.value ?? []).filter((rt) => {
+    if (!rt.is_active) return false;
+    if (!allowAdhoc && !rt.expected_daily) return false;
+    if (rt.faculty_id && facId && rt.faculty_id !== facId) return false;
+    return true;
+  });
+});
+
 const selectedType = computed(() =>
-  (reportTypes.data.value ?? []).find((rt) => rt.id === reportTypeId.value),
+  availableTypes.value.find((rt) => rt.id === reportTypeId.value),
 );
 const requiresTitle = computed(() => Boolean(selectedType.value?.requires_title));
 
@@ -36,8 +51,16 @@ const existingReportId = computed(() => {
   return '';
 });
 
+const validationErrorText = computed(() => {
+  const msg = createMut.error.value instanceof Error ? createMut.error.value.message : '';
+  if (msg.startsWith('report_validation:')) {
+    return msg.slice('report_validation:'.length).trim();
+  }
+  return '';
+});
+
 const typeOptions = computed(() =>
-  (reportTypes.data.value ?? []).map((rt) => ({
+  availableTypes.value.map((rt) => ({
     value: rt.id,
     label: localizeReportType(rt.code || rt.name),
   })),
@@ -47,12 +70,14 @@ const groupOptions = computed(() =>
 );
 
 watch(
-  () => [open.value, reportTypes.data.value, groups.data.value] as const,
+  () => [open.value, availableTypes.value, groups.data.value] as const,
   ([isOpen, types, grpList]) => {
     if (!isOpen) return;
     createMut.reset();
-    if (!reportTypeId.value && types?.[0]) reportTypeId.value = types[0].id;
     if (!groupId.value && grpList?.[0]) groupId.value = grpList[0].id;
+    if (!types.some((rt) => rt.id === reportTypeId.value)) {
+      reportTypeId.value = types[0]?.id ?? '';
+    }
   },
   { immediate: true },
 );
@@ -107,6 +132,7 @@ function openExisting(): void {
           {{ t('pages.reports.openExisting') }}
         </UiButton>
       </div>
+      <UiStatus v-else-if="validationErrorText" tone="danger" :label="validationErrorText" />
       <UiStatus v-else-if="createMut.isError.value" tone="danger" :label="t('common.loadError')" />
     </form>
     <template #footer>
