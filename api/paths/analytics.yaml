@@ -306,6 +306,7 @@ FacultyAttendanceRow:
     - total_students
     - present_count
     - absent_count
+    - late_count
     - attendance_percent
     - reports_expected
     - reports_submitted
@@ -321,6 +322,8 @@ FacultyAttendanceRow:
     present_count:
       type: integer
     absent_count:
+      type: integer
+    late_count:
       type: integer
     attendance_percent:
       type: number
@@ -341,6 +344,7 @@ TodayAnalyticsResponse:
     - attendance_percent
     - total_students
     - absent_count
+    - late_count
     - pending_approval_count
     - missing_reports_count
     - by_faculty
@@ -360,6 +364,8 @@ TodayAnalyticsResponse:
     total_students:
       type: integer
     absent_count:
+      type: integer
+    late_count:
       type: integer
     pending_approval_count:
       type: integer
@@ -436,7 +442,7 @@ AuditLogListResponse:
 
 DynamicsPoint:
   type: object
-  required: [date, total_students, present_count, absent_count, attendance_percent, reports_count]
+  required: [date, total_students, present_count, absent_count, late_count, attendance_percent, reports_count]
   properties:
     date:
       type: string
@@ -446,6 +452,8 @@ DynamicsPoint:
     present_count:
       type: integer
     absent_count:
+      type: integer
+    late_count:
       type: integer
     attendance_percent:
       type: number

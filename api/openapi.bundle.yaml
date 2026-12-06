@@ -3187,6 +3187,10 @@ components:
           format: uuid
         status:
           $ref: '#/components/schemas/StudyGroupStatus'
+        custom_fields:
+          type: object
+          additionalProperties: true
+          description: Дополнительные поля карточки группы.
     StudyGroupListResponse:
       type: object
       required:
@@ -3225,6 +3229,9 @@ components:
             - string
             - 'null'
           format: uuid
+        custom_fields:
+          type: object
+          additionalProperties: true
     UpdateStudyGroupRequest:
       type: object
       properties:
@@ -3241,6 +3248,9 @@ components:
           format: uuid
         status:
           $ref: '#/components/schemas/StudyGroupStatus'
+        custom_fields:
+          type: object
+          additionalProperties: true
     AcademicYear:
       type: object
       required:
@@ -3363,6 +3373,10 @@ components:
           $ref: '#/components/schemas/StudentStatus'
         is_active:
           type: boolean
+        custom_fields:
+          type: object
+          additionalProperties: true
+          description: Дополнительные поля карточки студента.
     StudentListResponse:
       type: object
       required:
@@ -3411,6 +3425,9 @@ components:
             - string
             - 'null'
           maxLength: 32
+        custom_fields:
+          type: object
+          additionalProperties: true
     UpdateStudentRequest:
       type: object
       properties:
@@ -3446,6 +3463,9 @@ components:
           $ref: '#/components/schemas/StudentStatus'
         is_active:
           type: boolean
+        custom_fields:
+          type: object
+          additionalProperties: true
     StudentGroupHistoryEntry:
       type: object
       required:
@@ -4134,6 +4154,7 @@ components:
         - total_students
         - present_count
         - absent_count
+        - late_count
         - attendance_percent
         - reports_expected
         - reports_submitted
@@ -4149,6 +4170,8 @@ components:
         present_count:
           type: integer
         absent_count:
+          type: integer
+        late_count:
           type: integer
         attendance_percent:
           type: number
@@ -4168,6 +4191,7 @@ components:
         - attendance_percent
         - total_students
         - absent_count
+        - late_count
         - pending_approval_count
         - missing_reports_count
         - by_faculty
@@ -4187,6 +4211,8 @@ components:
         total_students:
           type: integer
         absent_count:
+          type: integer
+        late_count:
           type: integer
         pending_approval_count:
           type: integer
@@ -4223,6 +4249,7 @@ components:
         - total_students
         - present_count
         - absent_count
+        - late_count
         - attendance_percent
         - reports_count
       properties:
@@ -4234,6 +4261,8 @@ components:
         present_count:
           type: integer
         absent_count:
+          type: integer
+        late_count:
           type: integer
         attendance_percent:
           type: number

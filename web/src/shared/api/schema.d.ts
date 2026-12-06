@@ -1396,6 +1396,10 @@ export interface components {
             /** Format: uuid */
             curator_id?: string | null;
             status: components["schemas"]["StudyGroupStatus"];
+            /** @description Дополнительные поля карточки группы. */
+            custom_fields?: {
+                [key: string]: unknown;
+            };
         };
         StudyGroupListResponse: {
             items: components["schemas"]["StudyGroup"][];
@@ -1409,6 +1413,9 @@ export interface components {
             shift: components["schemas"]["StudyShift"];
             /** Format: uuid */
             curator_id?: string | null;
+            custom_fields?: {
+                [key: string]: unknown;
+            };
         };
         UpdateStudyGroupRequest: {
             name?: string;
@@ -1416,6 +1423,9 @@ export interface components {
             /** Format: uuid */
             curator_id?: string | null;
             status?: components["schemas"]["StudyGroupStatus"];
+            custom_fields?: {
+                [key: string]: unknown;
+            };
         };
         AcademicYear: {
             /** Format: uuid */
@@ -1469,6 +1479,10 @@ export interface components {
             phone?: string | null;
             status: components["schemas"]["StudentStatus"];
             is_active: boolean;
+            /** @description Дополнительные поля карточки студента. */
+            custom_fields?: {
+                [key: string]: unknown;
+            };
         };
         StudentListResponse: {
             items: components["schemas"]["Student"][];
@@ -1485,6 +1499,9 @@ export interface components {
             dormitory_id?: string | null;
             dormitory_room?: string | null;
             phone?: string | null;
+            custom_fields?: {
+                [key: string]: unknown;
+            };
         };
         UpdateStudentRequest: {
             full_name?: string;
@@ -1498,6 +1515,9 @@ export interface components {
             phone?: string | null;
             status?: components["schemas"]["StudentStatus"];
             is_active?: boolean;
+            custom_fields?: {
+                [key: string]: unknown;
+            };
         };
         StudentGroupHistoryEntry: {
             /** Format: uuid */
@@ -1772,6 +1792,7 @@ export interface components {
             total_students: number;
             present_count: number;
             absent_count: number;
+            late_count: number;
             attendance_percent: number;
             reports_expected: number;
             reports_submitted: number;
@@ -1787,6 +1808,7 @@ export interface components {
             attendance_percent: number;
             total_students: number;
             absent_count: number;
+            late_count: number;
             pending_approval_count: number;
             missing_reports_count: number;
             by_faculty: components["schemas"]["FacultyAttendanceRow"][];
@@ -1805,6 +1827,7 @@ export interface components {
             total_students: number;
             present_count: number;
             absent_count: number;
+            late_count: number;
             attendance_percent: number;
             reports_count: number;
         };

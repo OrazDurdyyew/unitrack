@@ -310,6 +310,10 @@ Student:
       $ref: "#/StudentStatus"
     is_active:
       type: boolean
+    custom_fields:
+      type: object
+      additionalProperties: true
+      description: Дополнительные поля карточки студента.
 
 StudentListResponse:
   type: object
@@ -355,6 +359,9 @@ CreateStudentRequest:
         - string
         - "null"
       maxLength: 32
+    custom_fields:
+      type: object
+      additionalProperties: true
 
 UpdateStudentRequest:
   type: object
@@ -391,6 +398,9 @@ UpdateStudentRequest:
       $ref: "#/StudentStatus"
     is_active:
       type: boolean
+    custom_fields:
+      type: object
+      additionalProperties: true
 
 StudentGroupHistoryEntry:
   type: object

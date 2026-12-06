@@ -850,6 +850,10 @@ StudyGroup:
       format: uuid
     status:
       $ref: "#/StudyGroupStatus"
+    custom_fields:
+      type: object
+      additionalProperties: true
+      description: Дополнительные поля карточки группы.
 
 StudyGroupListResponse:
   type: object
@@ -884,6 +888,9 @@ CreateStudyGroupRequest:
         - string
         - "null"
       format: uuid
+    custom_fields:
+      type: object
+      additionalProperties: true
 
 UpdateStudyGroupRequest:
   type: object
@@ -901,6 +908,9 @@ UpdateStudyGroupRequest:
       format: uuid
     status:
       $ref: "#/StudyGroupStatus"
+    custom_fields:
+      type: object
+      additionalProperties: true
 
 AcademicYear:
   type: object
