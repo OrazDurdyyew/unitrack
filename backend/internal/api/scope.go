@@ -137,6 +137,11 @@ func mapStudentScoped(st students.Student, allowed map[uuid.UUID]struct{}) gen.S
 			phone = nil
 		}
 	}
+	var customFields *map[string]any
+	if len(st.CustomFields) > 0 {
+		cf := st.CustomFields
+		customFields = &cf
+	}
 	return gen.Student{
 		Id:                st.ID,
 		FullName:          st.FullName,
@@ -148,6 +153,7 @@ func mapStudentScoped(st students.Student, allowed map[uuid.UUID]struct{}) gen.S
 		Phone:             phone,
 		Status:            gen.StudentStatus(st.Status),
 		IsActive:          st.IsActive,
+		CustomFields:      customFields,
 	}
 }
 

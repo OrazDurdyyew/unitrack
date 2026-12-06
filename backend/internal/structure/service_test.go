@@ -41,21 +41,21 @@ func TestStructure_FacultiesGroupsCuratorClearAndHistory(t *testing.T) {
 		t.Fatalf("insert teacher: %v", err)
 	}
 
-	g, err := svc.CreateStudyGroup(ctx, fac.ID, "YK-101", 2025, "morning", &curatorID)
+	g, err := svc.CreateStudyGroupWithCustomFields(ctx, fac.ID, "YK-101", 2025, "morning", &curatorID, map[string]any{"specialization": "Финансы"})
 	if err != nil {
 		t.Fatalf("CreateStudyGroup: %v", err)
 	}
-	if g.Course != 2 || g.CuratorID == nil || *g.CuratorID != curatorID {
+	if g.Course != 2 || g.CuratorID == nil || *g.CuratorID != curatorID || g.CustomFields["specialization"] != "Финансы" {
 		t.Fatalf("unexpected group after create: %+v", g)
 	}
 
-	// Переименование и снятие куратора (clearCurator = true).
-	renamed, err := svc.UpdateStudyGroup(ctx, g.ID, new("YK-101-A"), nil, nil, nil, true)
+	// Переименование и снятие куратора (clearCurator = true) + сохранение custom_fields.
+	renamed, err := svc.UpdateStudyGroupWithCustomFields(ctx, g.ID, new("YK-101-A"), nil, nil, nil, true, nil, false)
 	if err != nil {
 		t.Fatalf("UpdateStudyGroup: %v", err)
 	}
-	if renamed.Name != "YK-101-A" || renamed.CuratorID != nil {
-		t.Fatalf("expected renamed group with nil curator, got %+v", renamed)
+	if renamed.Name != "YK-101-A" || renamed.CuratorID != nil || renamed.CustomFields["specialization"] != "Финансы" {
+		t.Fatalf("expected renamed group with nil curator and preserved custom_fields, got %+v", renamed)
 	}
 
 	var histCount int
@@ -73,6 +73,19 @@ func TestStructure_FacultiesGroupsCuratorClearAndHistory(t *testing.T) {
 	allowed, err := svc.ListAllowedGroupIDs(ctx, &fac.ID, nil)
 	if err != nil || len(allowed) != 1 || allowed[0] != g.ID {
 		t.Fatalf("unexpected ListAllowedGroupIDs: %v err=%v", allowed, err)
+	}
+
+	g2, err := svc.CreateStudyGroup(ctx, fac.ID, "YK-102", 2026, "morning", nil)
+	if err != nil {
+		t.Fatalf("CreateStudyGroup g2: %v", err)
+	}
+	p1, more1, err := svc.ListStudyGroupsPaginated(ctx, &fac.ID, nil, 1, 0)
+	if err != nil || len(p1) != 1 || !more1 {
+		t.Fatalf("expected page 1 len=1 hasMore=true, got len=%d more=%v err=%v", len(p1), more1, err)
+	}
+	p2, more2, err := svc.ListStudyGroupsPaginated(ctx, &fac.ID, nil, 1, 1)
+	if err != nil || len(p2) != 1 || more2 || p2[0].ID != g2.ID {
+		t.Fatalf("expected page 2 len=1 hasMore=false id=%s, got %+v more=%v err=%v", g2.ID, p2, more2, err)
 	}
 }
 

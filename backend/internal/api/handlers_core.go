@@ -14,6 +14,7 @@ import (
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
@@ -287,10 +288,8 @@ func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params 
 	if !ok {
 		return
 	}
-	limit := 50
-	if params.Limit != nil {
-		limit = *params.Limit
-	}
+	limit := normalizePageLimit(params.Limit)
+	offset := parseOffsetCursor(params.Cursor)
 	scope := platformauth.ScopeForRole(claims.Role)
 	facultyID := params.FacultyId
 	var curatorID *uuid.UUID
@@ -317,25 +316,19 @@ func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params 
 	case platformauth.ScopeAll:
 	}
 
-	items, err := s.structure.ListStudyGroupsScoped(r.Context(), facultyID, curatorID, limit)
+	items, hasMore, err := s.structure.ListStudyGroupsPaginated(r.Context(), facultyID, curatorID, limit, offset)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
 		return
 	}
 	out := make([]gen.StudyGroup, 0, len(items))
 	for _, g := range items {
-		out = append(out, gen.StudyGroup{
-			Id:            g.ID,
-			FacultyId:     g.FacultyID,
-			Name:          g.Name,
-			AdmissionYear: g.AdmissionYear,
-			Course:        g.Course,
-			Shift:         gen.StudyShift(g.Shift),
-			CuratorId:     g.CuratorID,
-			Status:        gen.StudyGroupStatus(g.Status),
-		})
+		out = append(out, mapStudyGroup(g))
 	}
-	httpserver.WriteJSON(w, http.StatusOK, gen.StudyGroupListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+	httpserver.WriteJSON(w, http.StatusOK, gen.StudyGroupListResponse{
+		Items: out,
+		Page:  gen.PageInfo{HasMore: hasMore, NextCursor: makeNextCursor(offset, len(out), hasMore)},
+	})
 }
 
 // --- Students ---
@@ -442,6 +435,19 @@ func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.Cre
 	if body.IsGroupLeader != nil {
 		isLeader = *body.IsGroupLeader
 	}
+	var customFields map[string]any
+	if body.CustomFields != nil {
+		customFields = *body.CustomFields
+	}
+	if s.settings != nil {
+		if vErr := s.settings.ValidateCustomFieldValues(r.Context(), "student", customFields, true); errors.Is(vErr, settings.ErrValidation) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации дополнительных полей", vErr.Error())
+			return
+		} else if vErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки дополнительных полей", "")
+			return
+		}
+	}
 	st, err := s.students.Create(r.Context(), students.CreateInput{
 		FullName:          body.FullName,
 		StudentCardNumber: body.StudentCardNumber,
@@ -450,6 +456,7 @@ func (s *Server) CreateStudent(w http.ResponseWriter, r *http.Request, _ gen.Cre
 		DormitoryID:       body.DormitoryId,
 		DormitoryRoom:     body.DormitoryRoom,
 		Phone:             body.Phone,
+		CustomFields:      customFields,
 	})
 	if errors.Is(err, students.ErrConflict) {
 		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Номер студенческого уже занят", "")
@@ -590,15 +597,12 @@ func (s *Server) GetAcademicCalendar(w http.ResponseWriter, r *http.Request, par
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
-var ashgabatTZ = time.FixedZone("Asia/Ashgabat", 5*3600)
-
 func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params gen.GetTodayAnalyticsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
 	if !ok {
 		return
 	}
-	nowAsh := time.Now().In(ashgabatTZ)
-	date := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+	date := s.institutionTodayUTC(r.Context())
 	if params.Date != nil {
 		date = time.Date(params.Date.Year(), params.Date.Month(), params.Date.Day(), 0, 0, 0, 0, time.UTC)
 	}
@@ -630,6 +634,7 @@ func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, param
 			TotalStudents:     row.TotalStudents,
 			PresentCount:      row.PresentCount,
 			AbsentCount:       row.AbsentCount,
+			LateCount:         row.LateCount,
 			AttendancePercent: float32(row.AttendancePercent),
 			ReportsExpected:   row.ReportsExpected,
 			ReportsSubmitted:  row.ReportsSubmitted,
@@ -644,6 +649,7 @@ func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, param
 		AttendancePercent:    float32(summary.AttendancePercent),
 		TotalStudents:        summary.TotalStudents,
 		AbsentCount:          summary.AbsentCount,
+		LateCount:            summary.LateCount,
 		PendingApprovalCount: summary.PendingApprovalCount,
 		MissingReportsCount:  summary.MissingReportsCount,
 		ByFaculty:            byFaculty,

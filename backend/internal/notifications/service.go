@@ -175,5 +175,10 @@ func (s *Service) RunScheduledMaintenance(ctx context.Context) error {
 	}
 
 	_, _ = s.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE created_at < now() - interval '7 days'`)
+	_, _ = s.pool.Exec(ctx, `
+		DELETE FROM refresh_tokens
+		WHERE expires_at < now() - interval '7 days'
+		   OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')
+	`)
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 )
 
 const (
@@ -82,13 +83,59 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
 
+type institutionRule struct {
+	MaxBackdateDays   int
+	AllowAdhocReports bool
+	Location          *time.Location
+}
+
+func (s *Service) loadInstitutionRule(ctx context.Context) institutionRule {
+	rule := institutionRule{
+		MaxBackdateDays:   defaultMaxBackdateDays,
+		AllowAdhocReports: true,
+		Location:          ashgabatTZ,
+	}
+	var days int
+	var allowAdhoc bool
+	var tz string
+	if err := s.pool.QueryRow(ctx, `
+		SELECT max_backdate_days, allow_adhoc_reports, timezone
+		FROM institution_settings
+		WHERE id = 1
+	`).Scan(&days, &allowAdhoc, &tz); err == nil {
+		if days >= 0 {
+			rule.MaxBackdateDays = days
+		}
+		rule.AllowAdhocReports = allowAdhoc
+		rule.Location = settings.LoadLocationOrDefault(tz)
+	}
+	return rule
+}
+
+func isoWeekday(d time.Time) int16 {
+	wd := d.Weekday()
+	if wd == time.Sunday {
+		return 7
+	}
+	return int16(wd)
+}
+
+func containsWeekday(days []int16, target int16) bool {
+	for _, d := range days {
+		if d == target {
+			return true
+		}
+	}
+	return false
+}
+
 // Create создаёт черновик отчёта и фиксирует снимок активных студентов группы (ADR 0010).
 func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error) {
-	nowAsh := time.Now().In(ashgabatTZ)
-	today := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+	rule := s.loadInstitutionRule(ctx)
+	nowLocal := time.Now().In(rule.Location)
+	today := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, time.UTC)
 	repDate := time.Date(in.ReportDate.Year(), in.ReportDate.Month(), in.ReportDate.Day(), 0, 0, 0, 0, time.UTC)
-	backdateDays := s.maxBackdateDays(ctx)
-	if repDate.After(today) || repDate.Before(today.AddDate(0, 0, -backdateDays)) {
+	if repDate.After(today) || repDate.Before(today.AddDate(0, 0, -rule.MaxBackdateDays)) {
 		return uuid.Nil, ErrInvalidDate
 	}
 
@@ -98,13 +145,30 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var dormitoryOnly, requiresTitle bool
-	if err := tx.QueryRow(ctx, `SELECT dormitory_only, requires_title FROM report_types WHERE id = $1 AND is_active = true`, in.ReportTypeID).Scan(&dormitoryOnly, &requiresTitle); err != nil {
+	var dormitoryOnly, requiresTitle, expectedDaily, allowMultiple bool
+	var rtFacultyID *uuid.UUID
+	var weekdays []int16
+	if err := tx.QueryRow(ctx, `
+		SELECT dormitory_only, requires_title, expected_daily, faculty_id, weekdays, allow_multiple_per_day
+		FROM report_types
+		WHERE id = $1 AND is_active = true
+	`, in.ReportTypeID).Scan(&dormitoryOnly, &requiresTitle, &expectedDaily, &rtFacultyID, &weekdays, &allowMultiple); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, ErrNotFound
 		}
 		return uuid.Nil, fmt.Errorf("проверка типа отчёта: %w", err)
 	}
+	if !expectedDaily && !rule.AllowAdhocReports {
+		return uuid.Nil, fmt.Errorf("%w: внеплановые отчёты отключены в настройках университета", ErrValidation)
+	}
+	if expectedDaily && !dormitoryOnly && len(weekdays) > 0 && !containsWeekday(weekdays, isoWeekday(repDate)) {
+		var calWorking bool
+		calErr := tx.QueryRow(ctx, `SELECT is_working_day FROM academic_calendar WHERE date = $1`, repDate).Scan(&calWorking)
+		if calErr != nil || !calWorking {
+			return uuid.Nil, fmt.Errorf("%w: выбранный тип проверки не проводится в этот день недели", ErrValidation)
+		}
+	}
+
 	trimmedTitle := strings.TrimSpace(in.Title)
 	if requiresTitle && trimmedTitle == "" {
 		return uuid.Nil, fmt.Errorf("%w: для данного типа отчёта обязательно название", ErrValidation)
@@ -117,6 +181,23 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (uuid.UUID, error)
 			return uuid.Nil, ErrNotFound
 		}
 		return uuid.Nil, fmt.Errorf("проверка учебной группы: %w", err)
+	}
+	if rtFacultyID != nil && *rtFacultyID != facultyID {
+		return uuid.Nil, fmt.Errorf("%w: выбранный тип проверки не относится к факультету группы", ErrValidation)
+	}
+	if !allowMultiple {
+		var existingID uuid.UUID
+		err := tx.QueryRow(ctx, `
+			SELECT id FROM reports
+			WHERE group_id = $1 AND report_type_id = $2 AND report_date = $3
+			LIMIT 1
+		`, in.GroupID, in.ReportTypeID, repDate).Scan(&existingID)
+		if err == nil {
+			return uuid.Nil, &AlreadyExistsError{ExistingID: existingID}
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, fmt.Errorf("проверка уникальности отчёта: %w", err)
+		}
 	}
 
 	reportID := uuid.New()
@@ -544,11 +625,7 @@ func (s *Service) BatchApprove(ctx context.Context, reportIDs []uuid.UUID, actor
 }
 
 func (s *Service) maxBackdateDays(ctx context.Context) int {
-	var days int
-	if err := s.pool.QueryRow(ctx, `SELECT max_backdate_days FROM institution_settings WHERE id = 1`).Scan(&days); err != nil || days < 0 {
-		return defaultMaxBackdateDays
-	}
-	return days
+	return s.loadInstitutionRule(ctx).MaxBackdateDays
 }
 
 // SyncUnmarked дописывает в редактируемый отчёт (draft/returned) студентов группы,
@@ -610,16 +687,13 @@ func canEditReport(status string, authorID, actorID uuid.UUID, role platformauth
 }
 
 func nextStatusOnSubmit(role platformauth.Role) string {
-	switch role {
-	case platformauth.RoleAdmin, platformauth.RoleRector, platformauth.RoleProrector, platformauth.RoleRectorateStaff:
+	if platformauth.HasPermission(role, platformauth.PermReportsApproveRectorate) {
 		return StatusApproved
-	case platformauth.RoleDean:
-		return StatusAtRectorate
-	case platformauth.RoleViceDean, platformauth.RoleTeacher:
-		return StatusAtDean
-	default:
-		return StatusAtDean
 	}
+	if platformauth.HasPermission(role, platformauth.PermReportsApproveDean) {
+		return StatusAtRectorate
+	}
+	return StatusAtDean
 }
 
 func nextStatusOnApprove(status string, role platformauth.Role) (string, bool) {

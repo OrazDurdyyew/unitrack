@@ -103,17 +103,21 @@ func TestHTTP_CursorPaginationAndScopedFilters(t *testing.T) {
 
 	ashTZ := time.FixedZone("Asia/Ashgabat", 5*3600)
 	nowAsh := time.Now().In(ashTZ)
-	today := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+	d := time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
 	repSvc := reports.NewService(pool)
 	for i := 0; i < 3; i++ {
+		for d.Weekday() == time.Sunday {
+			d = d.AddDate(0, 0, -1)
+		}
 		if _, err := repSvc.Create(ctx, reports.CreateInput{
 			ReportTypeID: rtID,
 			GroupID:      grpA,
-			ReportDate:   today.AddDate(0, 0, -i),
+			ReportDate:   d,
 			AuthorID:     deanA,
 		}); err != nil {
 			t.Fatalf("create report %d: %v", i, err)
 		}
+		d = d.AddDate(0, 0, -1)
 		if err := auditSvc.Record(ctx, deanA, "report_created", "report", nil, nil, map[string]int{"i": i}); err != nil {
 			t.Fatalf("record audit %d: %v", i, err)
 		}

@@ -86,6 +86,17 @@ func TestAnalytics_TodayPreliminaryAndRiskCountsAsAbsence(t *testing.T) {
 	if todayD1After.IsPreliminary {
 		t.Fatalf("expected is_preliminary=false after all expected reports approved, got %+v", todayD1After)
 	}
+	todayD2, err := svc.Today(ctx, d2, &facID)
+	if err != nil {
+		t.Fatalf("Today d2: %v", err)
+	}
+	if todayD2.AbsentCount != 0 || todayD2.LateCount != 1 || todayD2.AttendancePercent != 100 {
+		t.Fatalf("expected late to count in LateCount=1 with AbsentCount=0 and 100%% attendance, got %+v", todayD2)
+	}
+	dyn, err := svc.Dynamics(ctx, d1, d2, &facID)
+	if err != nil || len(dyn) != 2 || dyn[1].LateCount != 1 || dyn[1].AbsentCount != 0 || dyn[1].AttendancePercent != 100 {
+		t.Fatalf("expected dynamics late_count=1 absent=0 attendance=100, got %+v err=%v", dyn, err)
+	}
 	riskAfter, err := svc.RiskStudents(ctx, d1, d2, 1, &facID)
 	if err != nil {
 		t.Fatalf("RiskStudents after approve: %v", err)

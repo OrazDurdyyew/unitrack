@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/imports"
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 )
 
@@ -56,9 +58,15 @@ func (s *Server) resolveAnalyticsScope(
 	return facultyID, groupIDs, false, true
 }
 
-func (s *Server) ashgabatTodayUTC() time.Time {
-	nowAsh := time.Now().In(ashgabatTZ)
-	return time.Date(nowAsh.Year(), nowAsh.Month(), nowAsh.Day(), 0, 0, 0, 0, time.UTC)
+func (s *Server) institutionTodayUTC(ctx context.Context) time.Time {
+	loc := settings.LoadLocationOrDefault("")
+	if s.settings != nil {
+		if inst, err := s.settings.GetInstitution(ctx); err == nil {
+			loc = settings.LoadLocationOrDefault(inst.Timezone)
+		}
+	}
+	nowLocal := time.Now().In(loc)
+	return time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func toDateRange(dateFrom, dateTo *openapi_types.Date, fallbackToday time.Time) (time.Time, time.Time) {
@@ -86,7 +94,7 @@ func (s *Server) GetAnalyticsDynamics(w http.ResponseWriter, r *http.Request, pa
 		httpserver.WriteJSON(w, http.StatusOK, gen.DynamicsResponse{Items: []gen.DynamicsPoint{}})
 		return
 	}
-	from, to := toDateRange(params.DateFrom, params.DateTo, s.ashgabatTodayUTC())
+	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
 	items, err := s.analytics.Dynamics(r.Context(), from, to, facultyID, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка расчёта динамики", "")
@@ -99,6 +107,7 @@ func (s *Server) GetAnalyticsDynamics(w http.ResponseWriter, r *http.Request, pa
 			TotalStudents:     p.TotalStudents,
 			PresentCount:      p.PresentCount,
 			AbsentCount:       p.AbsentCount,
+			LateCount:         p.LateCount,
 			AttendancePercent: float32(p.AttendancePercent),
 			ReportsCount:      p.ReportsCount,
 		})
@@ -122,7 +131,7 @@ func (s *Server) GetAnalyticsReasons(w http.ResponseWriter, r *http.Request, par
 		})
 		return
 	}
-	from, to := toDateRange(params.DateFrom, params.DateTo, s.ashgabatTodayUTC())
+	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
 	res, err := s.analytics.ReasonsBreakdown(r.Context(), from, to, facultyID, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка анализа причин", "")
@@ -161,7 +170,7 @@ func (s *Server) GetAnalyticsDiscipline(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	date := s.ashgabatTodayUTC()
+	date := s.institutionTodayUTC(r.Context())
 	if params.Date != nil {
 		date = time.Date(params.Date.Year(), params.Date.Month(), params.Date.Day(), 0, 0, 0, 0, time.UTC)
 	}
@@ -220,7 +229,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 	if !ok {
 		return
 	}
-	from, to := toDateRange(params.DateFrom, params.DateTo, s.ashgabatTodayUTC())
+	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
 	kind := gen.Dynamics
 	if params.Kind != nil {
 		kind = *params.Kind
@@ -234,7 +243,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 	case gen.Today:
 		sheet = "Today"
 		filename = fmt.Sprintf("unitrack-today-%s.xlsx", to.Format("2006-01-02"))
-		rows = append(rows, []string{"Faculty", "TotalStudents", "Present", "Absent", "AttendancePercent", "ReportsSubmitted", "ReportsApproved", "ReportsExpected"})
+		rows = append(rows, []string{"Faculty", "TotalStudents", "Present", "Absent", "Late", "AttendancePercent", "ReportsSubmitted", "ReportsApproved", "ReportsExpected"})
 		if !empty {
 			summary, err := s.analytics.Today(r.Context(), to, facultyID, groupIDs...)
 			if err != nil {
@@ -247,6 +256,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 					strconv.Itoa(f.TotalStudents),
 					strconv.Itoa(f.PresentCount),
 					strconv.Itoa(f.AbsentCount),
+					strconv.Itoa(f.LateCount),
 					fmt.Sprintf("%.1f%%", f.AttendancePercent),
 					strconv.Itoa(f.ReportsSubmitted),
 					strconv.Itoa(f.ReportsApproved),
@@ -282,7 +292,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 	case gen.Dynamics:
 		sheet = "Dynamics"
 		filename = fmt.Sprintf("unitrack-dynamics-%s-%s.xlsx", from.Format("2006-01-02"), to.Format("2006-01-02"))
-		rows = append(rows, []string{"Date", "Reports", "TotalStudents", "Present", "Absent", "AttendancePercent"})
+		rows = append(rows, []string{"Date", "Reports", "TotalStudents", "Present", "Absent", "Late", "AttendancePercent"})
 		if !empty {
 			dyn, err := s.analytics.Dynamics(r.Context(), from, to, facultyID, groupIDs...)
 			if err != nil {
@@ -301,6 +311,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 					strconv.Itoa(p.TotalStudents),
 					strconv.Itoa(p.PresentCount),
 					strconv.Itoa(p.AbsentCount),
+					strconv.Itoa(p.LateCount),
 					fmt.Sprintf("%.1f%%", p.AttendancePercent),
 				})
 			}

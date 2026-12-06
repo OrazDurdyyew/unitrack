@@ -18,6 +18,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
 )
@@ -61,7 +62,20 @@ func (s *Server) CreateStudyGroup(w http.ResponseWriter, r *http.Request, _ gen.
 			return
 		}
 	}
-	g, err := s.structure.CreateStudyGroup(r.Context(), body.FacultyId, body.Name, body.AdmissionYear, string(body.Shift), body.CuratorId)
+	var customFields map[string]any
+	if body.CustomFields != nil {
+		customFields = *body.CustomFields
+	}
+	if s.settings != nil {
+		if vErr := s.settings.ValidateCustomFieldValues(r.Context(), "study_group", customFields, true); errors.Is(vErr, settings.ErrValidation) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации дополнительных полей", vErr.Error())
+			return
+		} else if vErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки дополнительных полей", "")
+			return
+		}
+	}
+	g, err := s.structure.CreateStudyGroupWithCustomFields(r.Context(), body.FacultyId, body.Name, body.AdmissionYear, string(body.Shift), body.CuratorId, customFields)
 	if errors.Is(err, structure.ErrConflict) {
 		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Группа с таким названием уже существует", "")
 		return
@@ -132,7 +146,21 @@ func (s *Server) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id ope
 		v := string(*body.Status)
 		statusStr = &v
 	}
-	g, err := s.structure.UpdateStudyGroup(r.Context(), id, body.Name, shiftStr, statusStr, body.CuratorId, clearCurator)
+	_, hasCustomFields := rawKeys["custom_fields"]
+	var customFields map[string]any
+	if body.CustomFields != nil {
+		customFields = *body.CustomFields
+	}
+	if hasCustomFields && s.settings != nil {
+		if vErr := s.settings.ValidateCustomFieldValues(r.Context(), "study_group", customFields, false); errors.Is(vErr, settings.ErrValidation) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации дополнительных полей", vErr.Error())
+			return
+		} else if vErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки дополнительных полей", "")
+			return
+		}
+	}
+	g, err := s.structure.UpdateStudyGroupWithCustomFields(r.Context(), id, body.Name, shiftStr, statusStr, body.CuratorId, clearCurator, customFields, hasCustomFields)
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Группа не найдена", "")
 		return
@@ -205,6 +233,20 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 		v := string(*body.Status)
 		statusStr = &v
 	}
+	_, hasCustomFields := rawMap["custom_fields"]
+	var customFields map[string]any
+	if body.CustomFields != nil {
+		customFields = *body.CustomFields
+	}
+	if hasCustomFields && s.settings != nil {
+		if vErr := s.settings.ValidateCustomFieldValues(r.Context(), "student", customFields, false); errors.Is(vErr, settings.ErrValidation) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации дополнительных полей", vErr.Error())
+			return
+		} else if vErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки дополнительных полей", "")
+			return
+		}
+	}
 	st, err := s.students.Update(r.Context(), id, students.UpdateInput{
 		FullName:          body.FullName,
 		StudentCardNumber: body.StudentCardNumber,
@@ -215,6 +257,8 @@ func (s *Server) UpdateStudent(w http.ResponseWriter, r *http.Request, id openap
 		DormitoryRoom:     body.DormitoryRoom,
 		Phone:             body.Phone,
 		Status:            statusStr,
+		CustomFields:      customFields,
+		HasCustomFields:   hasCustomFields,
 	})
 	if errors.Is(err, students.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Студент не найден", "")
@@ -431,6 +475,11 @@ func (s *Server) CreateAcademicYear(w http.ResponseWriter, r *http.Request, _ ge
 }
 
 func mapStudyGroup(g structure.StudyGroup) gen.StudyGroup {
+	var customFields *map[string]any
+	if len(g.CustomFields) > 0 {
+		cf := g.CustomFields
+		customFields = &cf
+	}
 	return gen.StudyGroup{
 		Id:            g.ID,
 		FacultyId:     g.FacultyID,
@@ -440,6 +489,7 @@ func mapStudyGroup(g structure.StudyGroup) gen.StudyGroup {
 		Shift:         gen.StudyShift(g.Shift),
 		CuratorId:     g.CuratorID,
 		Status:        gen.StudyGroupStatus(g.Status),
+		CustomFields:  customFields,
 	}
 }
 

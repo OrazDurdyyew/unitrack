@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 )
 
 // ashgabatZone фиксирует часовой пояс Туркменистана (UTC+5) независимо от tzdata в контейнере.
@@ -22,6 +24,7 @@ type FacultyRow struct {
 	TotalStudents     int
 	PresentCount      int
 	AbsentCount       int
+	LateCount         int
 	AttendancePercent float64
 	ReportsExpected   int
 	ReportsSubmitted  int
@@ -36,6 +39,7 @@ type TodaySummary struct {
 	AttendancePercent    float64
 	TotalStudents        int
 	AbsentCount          int
+	LateCount            int
 	PendingApprovalCount int
 	MissingReportsCount  int
 	ByFaculty            []FacultyRow
@@ -54,6 +58,7 @@ type DynamicsPoint struct {
 	TotalStudents     int
 	PresentCount      int
 	AbsentCount       int
+	LateCount         int
 	AttendancePercent float64
 	ReportsCount      int
 }
@@ -170,7 +175,8 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 			f.name,
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
-			COUNT(ri.id) FILTER (WHERE ri.state = 'absent')::int AS absent_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count,
 			(
 				SELECT COUNT(*)::int
 				FROM study_groups sg
@@ -199,6 +205,7 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 			AND r.status IN ('at_dean', 'at_rectorate', 'approved')
 			AND ($5::boolean = false OR r.group_id = ANY($6))
 		LEFT JOIN report_items ri ON ri.report_id = r.id
+		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
 		WHERE f.is_active = true
 		  AND ($2::uuid IS NULL OR f.id = $2)
 		GROUP BY f.id, f.name
@@ -224,6 +231,7 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 			&row.TotalStudents,
 			&row.PresentCount,
 			&row.AbsentCount,
+			&row.LateCount,
 			&row.ReportsExpected,
 			&row.ReportsSubmitted,
 			&row.ReportsApproved,
@@ -231,11 +239,12 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 			return TodaySummary{}, fmt.Errorf("чтение строки сводки по факультету: %w", err)
 		}
 		if row.TotalStudents > 0 {
-			row.AttendancePercent = float64(row.PresentCount) * 100 / float64(row.TotalStudents)
+			row.AttendancePercent = float64(row.PresentCount+row.LateCount) * 100 / float64(row.TotalStudents)
 		}
 		summary.TotalStudents += row.TotalStudents
 		totalPresent += row.PresentCount
 		summary.AbsentCount += row.AbsentCount
+		summary.LateCount += row.LateCount
 		summary.PendingApprovalCount += row.ReportsSubmitted - row.ReportsApproved
 		if missing := row.ReportsExpected - row.ReportsSubmitted; missing > 0 {
 			summary.MissingReportsCount += missing
@@ -247,7 +256,7 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 	}
 
 	if summary.TotalStudents > 0 {
-		summary.AttendancePercent = float64(totalPresent) * 100 / float64(summary.TotalStudents)
+		summary.AttendancePercent = float64(totalPresent+summary.LateCount) * 100 / float64(summary.TotalStudents)
 	}
 	summary.IsPreliminary = summary.PendingApprovalCount > 0 || summary.MissingReportsCount > 0
 	return summary, nil
@@ -306,10 +315,12 @@ func (s *Service) Dynamics(ctx context.Context, from, to time.Time, facultyID *u
 			r.report_date,
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
-			COUNT(ri.id) FILTER (WHERE ri.state = 'absent')::int AS absent_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count,
 			COUNT(DISTINCT r.id)::int AS reports_count
 		FROM reports r
 		JOIN report_items ri ON ri.report_id = r.id
+		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
 		WHERE r.status = 'approved'
 		  AND r.report_date BETWEEN $1 AND $2
 		  AND ($3::uuid IS NULL OR r.faculty_id = $3)
@@ -326,11 +337,11 @@ func (s *Service) Dynamics(ctx context.Context, from, to time.Time, facultyID *u
 	out := make([]DynamicsPoint, 0)
 	for rows.Next() {
 		var p DynamicsPoint
-		if err := rows.Scan(&p.Date, &p.TotalStudents, &p.PresentCount, &p.AbsentCount, &p.ReportsCount); err != nil {
+		if err := rows.Scan(&p.Date, &p.TotalStudents, &p.PresentCount, &p.AbsentCount, &p.LateCount, &p.ReportsCount); err != nil {
 			return nil, fmt.Errorf("чтение точки динамики: %w", err)
 		}
 		if p.TotalStudents > 0 {
-			p.AttendancePercent = float64(p.PresentCount) * 100 / float64(p.TotalStudents)
+			p.AttendancePercent = float64(p.PresentCount+p.LateCount) * 100 / float64(p.TotalStudents)
 		}
 		out = append(out, p)
 	}
@@ -417,8 +428,17 @@ func (s *Service) ReasonsBreakdown(ctx context.Context, from, to time.Time, facu
 	return res, cRows.Err()
 }
 
+func (s *Service) loadLocation(ctx context.Context) *time.Location {
+	var tz string
+	if err := s.pool.QueryRow(ctx, `SELECT timezone FROM institution_settings WHERE id = 1`).Scan(&tz); err == nil {
+		return settings.LoadLocationOrDefault(tz)
+	}
+	return ashgabatZone
+}
+
 // Discipline проверяет дисциплину сдачи отчётов за дату с учётом календаря и due_time (§4.7).
 func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uuid.UUID, groupIDs ...uuid.UUID) (DisciplineSummary, error) {
+	loc := s.loadLocation(ctx)
 	isWorking, dayType, dayTitle, err := s.isWorkingDay(ctx, date)
 	if err != nil {
 		return DisciplineSummary{}, err
@@ -499,7 +519,7 @@ func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uui
 			item.Status = "draft"
 			summary.MissingCount++
 		default:
-			if isSubmissionLate(dateStr, *subAt, item.DueTime) {
+			if isSubmissionLate(dateStr, *subAt, item.DueTime, loc) {
 				item.Status = "late"
 				item.IsLate = true
 				summary.LateCount++
@@ -513,7 +533,7 @@ func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uui
 	return summary, rows.Err()
 }
 
-func isSubmissionLate(reportDate string, submittedAt time.Time, dueTime *string) bool {
+func isSubmissionLate(reportDate string, submittedAt time.Time, dueTime *string, loc *time.Location) bool {
 	if dueTime == nil {
 		return false
 	}
@@ -521,7 +541,10 @@ func isSubmissionLate(reportDate string, submittedAt time.Time, dueTime *string)
 	if len(due) != 5 {
 		return false
 	}
-	subLocal := submittedAt.In(ashgabatZone)
+	if loc == nil {
+		loc = ashgabatZone
+	}
+	subLocal := submittedAt.In(loc)
 	subDate := subLocal.Format("2006-01-02")
 	if subDate > reportDate {
 		return true

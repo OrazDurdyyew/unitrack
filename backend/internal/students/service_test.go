@@ -180,21 +180,30 @@ func TestService_UpdateDormitorySetChangeAndClear(t *testing.T) {
 		FullName:          "Дурдыев Аман",
 		StudentCardNumber: "DC-1",
 		GroupID:           grpID,
+		CustomFields:      map[string]any{"scholarship": "повышенная"},
 	})
 	if err != nil {
 		t.Fatalf("create student: %v", err)
 	}
+	if st.CustomFields["scholarship"] != "повышенная" {
+		t.Fatalf("expected custom_fields scholarship on create, got %+v", st.CustomFields)
+	}
 
 	room1 := "204"
 	updated, err := svc.Update(ctx, st.ID, students.UpdateInput{
-		DormitoryID:   &dormID,
-		DormitoryRoom: &room1,
+		DormitoryID:     &dormID,
+		DormitoryRoom:   &room1,
+		CustomFields:    map[string]any{"scholarship": "обычная", "hostel_floor": float64(2)},
+		HasCustomFields: true,
 	})
 	if err != nil {
 		t.Fatalf("assign dormitory: %v", err)
 	}
 	if updated.DormitoryID == nil || *updated.DormitoryID != dormID || updated.DormitoryRoom == nil || *updated.DormitoryRoom != "204" {
 		t.Fatalf("expected dorm %s room 204, got %+v", dormID, updated)
+	}
+	if updated.CustomFields["scholarship"] != "обычная" || updated.CustomFields["hostel_floor"] != float64(2) {
+		t.Fatalf("expected updated custom_fields, got %+v", updated.CustomFields)
 	}
 
 	cleared, err := svc.Update(ctx, st.ID, students.UpdateInput{

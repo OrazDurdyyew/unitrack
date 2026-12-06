@@ -3,6 +3,7 @@ package structure
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -56,6 +57,7 @@ type StudyGroup struct {
 	Shift         string
 	CuratorID     *uuid.UUID
 	Status        string
+	CustomFields  map[string]any
 }
 
 type Service struct {
@@ -384,14 +386,16 @@ func (s *Service) DeleteAcademicYear(ctx context.Context, id uuid.UUID) error {
 func (s *Service) GetStudyGroup(ctx context.Context, id uuid.UUID) (StudyGroup, error) {
 	startYear := s.currentStartYear(ctx)
 	var g StudyGroup
+	var cfRaw []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, faculty_id, name, admission_year, shift, curator_id, status
+		SELECT id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
 		FROM study_groups WHERE id = $1
-	`, id).Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status)
+	`, id).Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw)
 	if err != nil {
 		return StudyGroup{}, mapPGError("чтение группы", err)
 	}
 	g.Course = computeCourse(startYear, g.AdmissionYear)
+	g.CustomFields = decodeCustomFields(cfRaw)
 	return g, nil
 }
 
@@ -443,55 +447,80 @@ func (s *Service) ListStudyGroups(ctx context.Context, facultyID *uuid.UUID, lim
 }
 
 func (s *Service) ListStudyGroupsScoped(ctx context.Context, facultyID, curatorID *uuid.UUID, limit int) ([]StudyGroup, error) {
+	items, _, err := s.ListStudyGroupsPaginated(ctx, facultyID, curatorID, limit, 0)
+	return items, err
+}
+
+// ListStudyGroupsPaginated возвращает страницу групп с поддержкой курсорного смещения.
+func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curatorID *uuid.UUID, limit, offset int) ([]StudyGroup, bool, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	startYear := s.currentStartYear(ctx)
 
 	const q = `
-		SELECT id, faculty_id, name, admission_year, shift, curator_id, status
+		SELECT id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
 		FROM study_groups
 		WHERE ($1::uuid IS NULL OR faculty_id = $1)
 		  AND ($2::uuid IS NULL OR curator_id = $2)
-		ORDER BY name
-		LIMIT $3
+		ORDER BY name ASC, id ASC
+		LIMIT $3 OFFSET $4
 	`
-	rows, err := s.pool.Query(ctx, q, facultyID, curatorID, limit)
+	rows, err := s.pool.Query(ctx, q, facultyID, curatorID, limit+1, offset)
 	if err != nil {
-		return nil, fmt.Errorf("список групп: %w", err)
+		return nil, false, fmt.Errorf("список групп: %w", err)
 	}
 	defer rows.Close()
 
 	var items []StudyGroup
 	for rows.Next() {
 		var g StudyGroup
-		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status); err != nil {
-			return nil, fmt.Errorf("чтение группы: %w", err)
+		var cfRaw []byte
+		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw); err != nil {
+			return nil, false, fmt.Errorf("чтение группы: %w", err)
 		}
 		g.Course = computeCourse(startYear, g.AdmissionYear)
+		g.CustomFields = decodeCustomFields(cfRaw)
 		items = append(items, g)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return items, hasMore, nil
 }
 
 func (s *Service) CreateStudyGroup(ctx context.Context, facultyID uuid.UUID, name string, admissionYear int, shift string, curatorID *uuid.UUID) (StudyGroup, error) {
+	return s.CreateStudyGroupWithCustomFields(ctx, facultyID, name, admissionYear, shift, curatorID, nil)
+}
+
+func (s *Service) CreateStudyGroupWithCustomFields(ctx context.Context, facultyID uuid.UUID, name string, admissionYear int, shift string, curatorID *uuid.UUID, customFields map[string]any) (StudyGroup, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StudyGroup{}, fmt.Errorf("начало транзакции создания группы: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	cfBytes := encodeCustomFields(customFields)
 	var g StudyGroup
+	var cfRaw []byte
 	err = tx.QueryRow(ctx, `
-		INSERT INTO study_groups (faculty_id, name, admission_year, shift, curator_id)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status
-	`, facultyID, name, admissionYear, shift, curatorID).Scan(
-		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status,
+		INSERT INTO study_groups (faculty_id, name, admission_year, shift, curator_id, custom_fields)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
+	`, facultyID, name, admissionYear, shift, curatorID, cfBytes).Scan(
+		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw,
 	)
 	if err != nil {
 		return StudyGroup{}, mapPGError("создание группы", err)
 	}
+	g.CustomFields = decodeCustomFields(cfRaw)
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO group_name_history (group_id, name, from_date)
@@ -509,6 +538,10 @@ func (s *Service) CreateStudyGroup(ctx context.Context, facultyID uuid.UUID, nam
 }
 
 func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shift, status *string, curatorID *uuid.UUID, clearCurator bool) (StudyGroup, error) {
+	return s.UpdateStudyGroupWithCustomFields(ctx, id, name, shift, status, curatorID, clearCurator, nil, false)
+}
+
+func (s *Service) UpdateStudyGroupWithCustomFields(ctx context.Context, id uuid.UUID, name, shift, status *string, curatorID *uuid.UUID, clearCurator bool, customFields map[string]any, hasCustomFields bool) (StudyGroup, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StudyGroup{}, fmt.Errorf("начало транзакции обновления группы: %w", err)
@@ -520,22 +553,30 @@ func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shif
 		return StudyGroup{}, mapPGError("поиск группы", err)
 	}
 
+	var cfBytes []byte
+	if hasCustomFields {
+		cfBytes = encodeCustomFields(customFields)
+	}
+
 	var g StudyGroup
+	var cfRaw []byte
 	err = tx.QueryRow(ctx, `
 		UPDATE study_groups
 		SET name = COALESCE($2, name),
 		    shift = COALESCE($3, shift),
 		    status = COALESCE($4, status),
 		    curator_id = CASE WHEN $6 THEN NULL ELSE COALESCE($5, curator_id) END,
+		    custom_fields = CASE WHEN $7 THEN $8 ELSE custom_fields END,
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status
-	`, id, name, shift, status, curatorID, clearCurator).Scan(
-		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status,
+		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
+	`, id, name, shift, status, curatorID, clearCurator, hasCustomFields, cfBytes).Scan(
+		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw,
 	)
 	if err != nil {
 		return StudyGroup{}, mapPGError("обновление группы", err)
 	}
+	g.CustomFields = decodeCustomFields(cfRaw)
 
 	if name != nil && *name != prevName {
 		if _, err := tx.Exec(ctx, `UPDATE group_name_history SET to_date = CURRENT_DATE WHERE group_id = $1 AND to_date IS NULL`, id); err != nil {
@@ -551,6 +592,28 @@ func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shif
 	}
 	g.Course = computeCourse(s.currentStartYear(ctx), g.AdmissionYear)
 	return g, nil
+}
+
+func encodeCustomFields(cf map[string]any) []byte {
+	if len(cf) == 0 {
+		return []byte("{}")
+	}
+	b, err := json.Marshal(cf)
+	if err != nil {
+		return []byte("{}")
+	}
+	return b
+}
+
+func decodeCustomFields(raw []byte) map[string]any {
+	if len(raw) == 0 {
+		return map[string]any{}
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
+		return map[string]any{}
+	}
+	return out
 }
 
 func mapPGError(op string, err error) error {

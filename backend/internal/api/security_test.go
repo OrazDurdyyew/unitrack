@@ -59,6 +59,13 @@ func TestSecurity_LoginRateLimitSelfPasswordAndIdempotencyUserScope(t *testing.T
 		log,
 		srv,
 		platformauth.OptionalAuth(tm),
+		platformauth.EnforcePasswordChange(func(c context.Context, userID string) (bool, error) {
+			var required bool
+			if qErr := pool.QueryRow(c, `SELECT must_change_password FROM users WHERE id = $1`, userID).Scan(&required); qErr != nil {
+				return false, nil
+			}
+			return required, nil
+		}),
 		idempotency.Middleware(idempotency.NewPGStore(pool)),
 	)
 	ts := httptest.NewServer(handler)
@@ -130,13 +137,30 @@ func TestSecurity_LoginRateLimitSelfPasswordAndIdempotencyUserScope(t *testing.T
 		t.Fatalf("IssueAccess u2: %v", err)
 	}
 
-	res := doReq(http.MethodPost, "/users/"+u1.ID.String()+"/password", tok1, "", map[string]any{
+	res := doReq(http.MethodGet, "/students", tok1, "", nil)
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 before password change on /students, got %d", res.StatusCode)
+	}
+	res = doReq(http.MethodGet, "/me", tok1, "", nil)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /me while must_change_password=true, got %d", res.StatusCode)
+	}
+
+	res = doReq(http.MethodPost, "/users/"+u1.ID.String()+"/password", tok1, "", map[string]any{
 		"new_password":         "NewSelfPassword2026!",
 		"must_change_password": true,
 	})
 	res.Body.Close()
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("self password change = %d, want 204", res.StatusCode)
+	}
+
+	res = doReq(http.MethodGet, "/students", tok1, "", nil)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /students after password change, got %d", res.StatusCode)
 	}
 
 	res = doReq(http.MethodGet, "/me", tok1, "", nil)

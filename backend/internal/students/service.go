@@ -3,6 +3,7 @@ package students
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -30,6 +31,7 @@ type Student struct {
 	Phone             *string
 	Status            string
 	IsActive          bool
+	CustomFields      map[string]any
 }
 
 type GroupHistoryEntry struct {
@@ -49,6 +51,7 @@ type CreateInput struct {
 	DormitoryID       *uuid.UUID
 	DormitoryRoom     *string
 	Phone             *string
+	CustomFields      map[string]any
 }
 
 type UpdateInput struct {
@@ -61,6 +64,8 @@ type UpdateInput struct {
 	DormitoryRoom     *string
 	Phone             *string
 	Status            *string
+	CustomFields      map[string]any
+	HasCustomFields   bool
 }
 
 type ListFilter struct {
@@ -116,7 +121,7 @@ func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Student, bo
 	}
 	const q = `
 		SELECT st.id, st.full_name, st.student_card_number, st.group_id, st.is_group_leader,
-		       st.dormitory_id, st.dormitory_room, st.phone, st.status, st.is_active
+		       st.dormitory_id, st.dormitory_room, st.phone, st.status, st.is_active, st.custom_fields
 		FROM students st
 		JOIN study_groups sg ON sg.id = st.group_id
 		WHERE ($1::uuid IS NULL OR sg.faculty_id = $1)
@@ -140,12 +145,14 @@ func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Student, bo
 	var items []Student
 	for rows.Next() {
 		var st Student
+		var cfRaw []byte
 		if err := rows.Scan(
 			&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
-			&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
+			&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
 		); err != nil {
 			return nil, false, fmt.Errorf("чтение студента: %w", err)
 		}
+		st.CustomFields = decodeCustomFields(cfRaw)
 		items = append(items, st)
 	}
 	if err := rows.Err(); err != nil {
@@ -161,14 +168,15 @@ func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Student, bo
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Student, error) {
 	const q = `
 		SELECT id, full_name, student_card_number, group_id, is_group_leader,
-		       dormitory_id, dormitory_room, phone, status, is_active
+		       dormitory_id, dormitory_room, phone, status, is_active, custom_fields
 		FROM students
 		WHERE id = $1
 	`
 	var st Student
+	var cfRaw []byte
 	err := s.pool.QueryRow(ctx, q, id).Scan(
 		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
-		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
+		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Student{}, ErrNotFound
@@ -176,6 +184,7 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Student, error) {
 	if err != nil {
 		return Student{}, fmt.Errorf("получение студента: %w", err)
 	}
+	st.CustomFields = decodeCustomFields(cfRaw)
 	return st, nil
 }
 
@@ -186,15 +195,17 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Student, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	cfBytes := encodeCustomFields(in.CustomFields)
 	var st Student
+	var cfRaw []byte
 	err = tx.QueryRow(ctx, `
-		INSERT INTO students (full_name, student_card_number, group_id, is_group_leader, dormitory_id, dormitory_room, phone)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO students (full_name, student_card_number, group_id, is_group_leader, dormitory_id, dormitory_room, phone, custom_fields)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, full_name, student_card_number, group_id, is_group_leader,
-		          dormitory_id, dormitory_room, phone, status, is_active
-	`, in.FullName, in.StudentCardNumber, in.GroupID, in.IsGroupLeader, in.DormitoryID, in.DormitoryRoom, in.Phone).Scan(
+		          dormitory_id, dormitory_room, phone, status, is_active, custom_fields
+	`, in.FullName, in.StudentCardNumber, in.GroupID, in.IsGroupLeader, in.DormitoryID, in.DormitoryRoom, in.Phone, cfBytes).Scan(
 		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
-		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
+		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -203,6 +214,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Student, error) {
 		}
 		return Student{}, fmt.Errorf("создание студента: %w", err)
 	}
+	st.CustomFields = decodeCustomFields(cfRaw)
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO student_group_history (student_id, group_id, from_date)
@@ -233,15 +245,16 @@ func (s *Service) TransferGroup(ctx context.Context, studentID, newGroupID uuid.
 	}
 
 	var st Student
+	var cfRaw []byte
 	err = tx.QueryRow(ctx, `
 		UPDATE students
 		SET group_id = $2, updated_at = now()
 		WHERE id = $1
 		RETURNING id, full_name, student_card_number, group_id, is_group_leader,
-		          dormitory_id, dormitory_room, phone, status, is_active
+		          dormitory_id, dormitory_room, phone, status, is_active, custom_fields
 	`, studentID, newGroupID).Scan(
 		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
-		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
+		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Student{}, ErrNotFound
@@ -249,6 +262,7 @@ func (s *Service) TransferGroup(ctx context.Context, studentID, newGroupID uuid.
 	if err != nil {
 		return Student{}, fmt.Errorf("обновление группы студента: %w", err)
 	}
+	st.CustomFields = decodeCustomFields(cfRaw)
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO student_group_history (student_id, group_id, from_date)
@@ -319,6 +333,11 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 		}
 	}
 
+	var cfBytes []byte
+	if in.HasCustomFields {
+		cfBytes = encodeCustomFields(in.CustomFields)
+	}
+
 	const q = `
 		UPDATE students
 		SET full_name = COALESCE($2, full_name),
@@ -329,18 +348,21 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 		    dormitory_room = CASE WHEN $6 THEN NULL ELSE COALESCE($8, dormitory_room) END,
 		    phone = COALESCE($9, phone),
 		    status = COALESCE($10, status),
+		    custom_fields = CASE WHEN $11 THEN $12 ELSE custom_fields END,
 		    updated_at = now()
 		WHERE id = $1
 		RETURNING id, full_name, student_card_number, group_id, is_group_leader,
-		          dormitory_id, dormitory_room, phone, status, is_active
+		          dormitory_id, dormitory_room, phone, status, is_active, custom_fields
 	`
 	var st Student
+	var cfRaw []byte
 	err = tx.QueryRow(ctx, q,
 		id, in.FullName, in.StudentCardNumber, in.GroupID, in.IsGroupLeader,
 		in.ClearDormitory, in.DormitoryID, in.DormitoryRoom, in.Phone, in.Status,
+		in.HasCustomFields, cfBytes,
 	).Scan(
 		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
-		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive,
+		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Student{}, ErrNotFound
@@ -352,8 +374,31 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 	if err != nil {
 		return Student{}, fmt.Errorf("обновление студента: %w", err)
 	}
+	st.CustomFields = decodeCustomFields(cfRaw)
 	if err := tx.Commit(ctx); err != nil {
 		return Student{}, fmt.Errorf("фиксация обновления студента: %w", err)
 	}
 	return st, nil
+}
+
+func encodeCustomFields(cf map[string]any) []byte {
+	if len(cf) == 0 {
+		return []byte("{}")
+	}
+	b, err := json.Marshal(cf)
+	if err != nil {
+		return []byte("{}")
+	}
+	return b
+}
+
+func decodeCustomFields(raw []byte) map[string]any {
+	if len(raw) == 0 {
+		return map[string]any{}
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
+		return map[string]any{}
+	}
+	return out
 }

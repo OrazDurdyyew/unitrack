@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/OrazDurdyyew/unitrack/backend/internal/analytics"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/api"
@@ -140,8 +141,20 @@ func run(ctx context.Context, getenv func(string) string) int {
 	handler := httpserver.NewRouter(
 		log,
 		apiServer,
-		ratelimit.Middleware(apiLimiter, ratelimit.ClientIP),
 		platformauth.OptionalAuth(tokenManager),
+		platformauth.EnforcePasswordChange(func(c context.Context, userID string) (bool, error) {
+			var required bool
+			if err := pool.QueryRow(c, `SELECT must_change_password FROM users WHERE id = $1`, userID).Scan(&required); err != nil {
+				return false, nil
+			}
+			return required, nil
+		}),
+		ratelimit.Middleware(apiLimiter, func(r *http.Request) string {
+			if claims, ok := platformauth.ClaimsFromContext(r.Context()); ok && claims.Subject != "" {
+				return "user:" + claims.Subject
+			}
+			return "ip:" + ratelimit.ClientIP(r)
+		}),
 		idempotency.Middleware(idempotency.NewPGStore(pool)),
 	)
 
