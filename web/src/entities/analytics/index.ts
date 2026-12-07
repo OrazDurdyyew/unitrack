@@ -1,8 +1,13 @@
 export {
   exportAnalyticsXLSX,
+  type AbsentStudentTodayItem,
+  type AbsentTodayResponse,
   type AuditLogEntry,
   type AuditLogListResponse,
+  type ComparisonResponse,
+  type ComparisonRow,
   type DisciplineItem,
+  type DisciplineReturnEntry,
   type DisciplineStatus,
   type DisciplineSummaryResponse,
   type DynamicsPoint,
@@ -15,6 +20,8 @@ export {
   type TodayAnalyticsResponse,
 } from './api/analytics';
 export {
+  useAbsentTodayQuery,
+  useAnalyticsComparisonQuery,
   useAnalyticsDisciplineQuery,
   useAnalyticsDynamicsQuery,
   useAnalyticsReasonsQuery,

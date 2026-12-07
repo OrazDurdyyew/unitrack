@@ -3,10 +3,13 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { downloadBinary, postFormData } from '@/shared/api';
+import { downloadBinary, postFormData, type components } from '@/shared/api';
+import { buildCSV, downloadCSV } from '@/shared/lib/export';
 import { UiButton, UiDialog, UiStatus } from '@/shared/ui';
 
 type ImportKind = 'students' | 'groups' | 'users';
+type ImportedUserCredential = components['schemas']['ImportedUserCredential'];
+type ImportApplyResponse = components['schemas']['ImportApplyResponse'];
 
 interface ImportRowError {
   row: number;
@@ -36,10 +39,12 @@ const qc = useQueryClient();
 
 const selectedFile = ref<File | null>(null);
 const preview = ref<PreviewResponse | null>(null);
+const credentials = ref<ImportedUserCredential[]>([]);
 const loading = ref(false);
 const errorMsg = ref('');
 
 const dialogTitle = computed(() => {
+  if (credentials.value.length > 0) return t('pages.users.importCredentialsTitle');
   if (props.kind === 'groups') return t('pages.groups.importTitle');
   if (props.kind === 'users') return t('pages.users.importTitle');
   return t('pages.students.importTitle');
@@ -56,6 +61,7 @@ watch(open, (isOpen) => {
   if (isOpen) {
     selectedFile.value = null;
     preview.value = null;
+    credentials.value = [];
     errorMsg.value = '';
   }
 });
@@ -79,6 +85,28 @@ function onFileChange(ev: Event): void {
   errorMsg.value = '';
 }
 
+function onDownloadCredentialsCSV(): void {
+  if (credentials.value.length === 0) return;
+  const csv = buildCSV(
+    [
+      t('pages.users.colUsername'),
+      t('pages.users.colName'),
+      t('pages.users.colRole'),
+      t('pages.users.facultyCodeCol'),
+      t('pages.users.tempPasswordCol'),
+    ],
+    credentials.value.map((c) => [
+      c.username,
+      c.full_name,
+      c.role,
+      c.faculty_code ?? '',
+      c.temporary_password,
+    ]),
+  );
+  const stamp = new Date().toISOString().slice(0, 10);
+  downloadCSV(`unitrack-users-credentials-${stamp}.csv`, csv);
+}
+
 async function callImport(step: 'preview' | 'apply'): Promise<void> {
   if (!selectedFile.value) return;
   loading.value = true;
@@ -89,21 +117,31 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
     if (props.kind === 'students' && props.defaultGroupId) {
       fd.append('group_id', props.defaultGroupId);
     }
-    const data = await postFormData<PreviewResponse>(`/imports/${props.kind}/${step}`, fd);
     if (step === 'preview') {
-      preview.value = data;
-    } else {
-      if (props.kind === 'students') {
-        await qc.invalidateQueries({ queryKey: ['students'] });
-      } else if (props.kind === 'groups') {
-        await qc.invalidateQueries({ queryKey: ['structure'] });
-      } else {
-        await qc.invalidateQueries({ queryKey: ['users'] });
-      }
-      selectedFile.value = null;
-      preview.value = null;
-      open.value = false;
+      preview.value = await postFormData<PreviewResponse>(`/imports/${props.kind}/preview`, fd);
+      return;
     }
+
+    const applyRes = await postFormData<ImportApplyResponse>(`/imports/${props.kind}/apply`, fd);
+    if (props.kind === 'students') {
+      await qc.invalidateQueries({ queryKey: ['students'] });
+    } else if (props.kind === 'groups') {
+      await qc.invalidateQueries({ queryKey: ['structure'] });
+    } else {
+      await qc.invalidateQueries({ queryKey: ['users'] });
+    }
+    selectedFile.value = null;
+    preview.value = null;
+
+    if (
+      props.kind === 'users' &&
+      applyRes.created_credentials &&
+      applyRes.created_credentials.length > 0
+    ) {
+      credentials.value = applyRes.created_credentials;
+      return;
+    }
+    open.value = false;
   } catch {
     errorMsg.value = t('common.loadError');
   } finally {
@@ -113,8 +151,36 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="dialogTitle">
-    <div class="import-form">
+  <UiDialog v-model:open="open" :title="dialogTitle" :wide="credentials.length > 0">
+    <div v-if="credentials.length > 0" class="import-form">
+      <UiStatus tone="wait" :label="t('pages.users.importCredentialsWarning')" />
+      <div class="import-form__creds-wrap">
+        <table class="import-form__creds-table">
+          <thead>
+            <tr>
+              <th class="import-form__creds-th">{{ t('pages.users.colUsername') }}</th>
+              <th class="import-form__creds-th">{{ t('pages.users.colName') }}</th>
+              <th class="import-form__creds-th">{{ t('pages.users.colRole') }}</th>
+              <th class="import-form__creds-th">{{ t('pages.users.facultyCodeCol') }}</th>
+              <th class="import-form__creds-th">{{ t('pages.users.tempPasswordCol') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="cred in credentials" :key="cred.username" class="import-form__creds-row">
+              <td class="import-form__creds-td import-form__creds-td--mono">{{ cred.username }}</td>
+              <td class="import-form__creds-td">{{ cred.full_name }}</td>
+              <td class="import-form__creds-td">{{ cred.role }}</td>
+              <td class="import-form__creds-td">{{ cred.faculty_code || '—' }}</td>
+              <td class="import-form__creds-td import-form__creds-td--mono">
+                {{ cred.temporary_password }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div v-else class="import-form">
       <div v-if="props.kind === 'students' && props.defaultGroupName" class="import-form__target">
         {{ t('pages.students.importIntoGroupHint', { group: props.defaultGroupName }) }}
       </div>
@@ -136,6 +202,9 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
 
       <p v-if="props.kind === 'students'" class="import-form__hint">
         {{ t('pages.students.wordFormatHint') }}
+      </p>
+      <p v-else-if="props.kind === 'users'" class="import-form__hint">
+        {{ t('pages.users.importAutoPasswordHint') }}
       </p>
 
       <UiStatus v-if="errorMsg" tone="danger" :label="errorMsg" />
@@ -163,23 +232,31 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
     </div>
 
     <template #footer>
-      <UiButton variant="ghost" @click="open = false">{{ t('common.cancel') }}</UiButton>
-      <UiButton
-        v-if="!preview"
-        :loading="loading"
-        :disabled="!selectedFile"
-        @click="callImport('preview')"
-      >
-        {{ t('pages.students.previewButton') }}
-      </UiButton>
-      <UiButton
-        v-else
-        :loading="loading"
-        :disabled="preview.valid_rows === 0"
-        @click="callImport('apply')"
-      >
-        {{ t('pages.students.applyButton', { count: preview.valid_rows }) }}
-      </UiButton>
+      <template v-if="credentials.length > 0">
+        <UiButton variant="ghost" @click="onDownloadCredentialsCSV">
+          {{ t('pages.users.downloadCredentialsCsv') }}
+        </UiButton>
+        <UiButton @click="open = false">{{ t('ui.close') }}</UiButton>
+      </template>
+      <template v-else>
+        <UiButton variant="ghost" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton
+          v-if="!preview"
+          :loading="loading"
+          :disabled="!selectedFile"
+          @click="callImport('preview')"
+        >
+          {{ t('pages.students.previewButton') }}
+        </UiButton>
+        <UiButton
+          v-else
+          :loading="loading"
+          :disabled="preview.valid_rows === 0"
+          @click="callImport('apply')"
+        >
+          {{ t('pages.students.applyButton', { count: preview.valid_rows }) }}
+        </UiButton>
+      </template>
     </template>
   </UiDialog>
 </template>
@@ -241,5 +318,46 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
 .import-form__err {
   font-size: var(--font-size-xs);
   color: var(--color-red-700);
+}
+
+.import-form__creds-wrap {
+  max-height: 48vh;
+  overflow: auto;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.import-form__creds-table {
+  width: 100%;
+  font-size: var(--font-size-sm);
+  border-collapse: collapse;
+}
+
+.import-form__creds-th {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-ink-400);
+  text-align: left;
+  text-transform: uppercase;
+  background: var(--color-bg-default);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.import-form__creds-td {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-ink-800);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.import-form__creds-row:last-child .import-form__creds-td {
+  border-bottom: 0;
+}
+
+.import-form__creds-td--mono {
+  font-family: var(--font-mono);
+  font-weight: 600;
 }
 </style>

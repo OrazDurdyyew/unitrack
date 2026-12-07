@@ -4,7 +4,11 @@ import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { CustomFieldsView } from '@/entities/settings';
-import { useFacultiesQuery, useStudyGroupQuery } from '@/entities/structure';
+import {
+  useFacultiesQuery,
+  useStudyGroupNameHistoryQuery,
+  useStudyGroupQuery,
+} from '@/entities/structure';
 import { useStudentsPageQuery, type ListStudentsParams, type Student } from '@/entities/student';
 import { useUsersQuery } from '@/entities/user';
 import { CreateStudentDialog } from '@/features/create-student';
@@ -29,6 +33,7 @@ const route = useRoute();
 const groupId = computed(() => String(route.params.id ?? ''));
 
 const group = useStudyGroupQuery(groupId);
+const nameHistory = useStudyGroupNameHistoryQuery(groupId);
 const faculties = useFacultiesQuery();
 const users = useUsersQuery(undefined, () => can('users:read'));
 
@@ -174,6 +179,27 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
           />
         </div>
         <CustomFieldsView entity-type="study_group" :values="group.data.value.custom_fields" />
+      </section>
+
+      <section
+        v-if="nameHistory.data.value && nameHistory.data.value.length > 0"
+        class="group-detail-page__history"
+      >
+        <h2 class="group-detail-page__section-title">
+          {{ t('pages.groups.nameHistoryTitle') }}
+        </h2>
+        <div class="group-detail-page__history-list">
+          <div
+            v-for="entry in nameHistory.data.value"
+            :key="entry.id"
+            class="group-detail-page__history-item"
+          >
+            <strong>{{ entry.name }}</strong>
+            <span class="group-detail-page__history-dates">
+              {{ entry.from_date }} — {{ entry.to_date ?? t('pages.groups.nameHistoryCurrent') }}
+            </span>
+          </div>
+        </div>
       </section>
 
       <section v-if="can('students:read')" class="group-detail-page__panel">
@@ -402,6 +428,45 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
 
 .group-detail-page__page-num {
   font-size: var(--font-size-sm);
+  color: var(--color-ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.group-detail-page__history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.group-detail-page__history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.group-detail-page__history-item {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-900);
+  background: var(--color-bg-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.group-detail-page__history-dates {
+  font-size: var(--font-size-xs);
   color: var(--color-ink-500);
   font-variant-numeric: tabular-nums;
 }

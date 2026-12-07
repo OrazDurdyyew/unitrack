@@ -14,7 +14,9 @@ import {
   listAcademicYears,
   listDormitories,
   listFaculties,
+  listStudyGroupNameHistory,
   listStudyGroups,
+  previewRolloverAcademicYear,
   rolloverAcademicYear,
   transferDormitoryStudents,
   updateAcademicYear,
@@ -27,6 +29,7 @@ import {
   type CreateFacultyRequest,
   type CreateStudyGroupRequest,
   type RolloverAcademicYearRequest,
+  type RolloverPreviewRequest,
   type TransferDormitoryStudentsRequest,
   type UpdateAcademicYearRequest,
   type UpdateDormitoryRequest,
@@ -90,6 +93,14 @@ export function useStudyGroupQuery(id: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: ['structure', 'groups', 'detail', () => toValue(id)],
     queryFn: () => getStudyGroup(toValue(id)),
+    enabled: () => Boolean(toValue(id)),
+  });
+}
+
+export function useStudyGroupNameHistoryQuery(id: MaybeRefOrGetter<string>) {
+  return useQuery({
+    queryKey: ['structure', 'groups', 'name-history', () => toValue(id)],
+    queryFn: () => listStudyGroupNameHistory(toValue(id)),
     enabled: () => Boolean(toValue(id)),
   });
 }
@@ -200,6 +211,12 @@ export function useDeleteAcademicYearMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['structure'] });
     },
+  });
+}
+
+export function usePreviewRolloverMutation() {
+  return useMutation({
+    mutationFn: (body: RolloverPreviewRequest) => previewRolloverAcademicYear(body),
   });
 }
 

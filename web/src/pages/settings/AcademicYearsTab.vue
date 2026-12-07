@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import {
   useAcademicYearsQuery,
   useCreateAcademicYearMutation,
   useDeleteAcademicYearMutation,
-  useRolloverAcademicYearMutation,
   useUpdateAcademicYearMutation,
   type AcademicYear,
   type RolloverAcademicYearResponse,
@@ -17,11 +16,12 @@ import {
   UiCheckbox,
   UiDialog,
   UiEmptyState,
-  UiSelect,
   UiSpinner,
   UiStatus,
   UiTextField,
 } from '@/shared/ui';
+
+import RolloverDialog from './RolloverDialog.vue';
 
 const { t } = useI18n();
 const { can } = useAccess();
@@ -30,7 +30,6 @@ const years = useAcademicYearsQuery();
 const createMut = useCreateAcademicYearMutation();
 const updateMut = useUpdateAcademicYearMutation();
 const deleteMut = useDeleteAcademicYearMutation();
-const rolloverMut = useRolloverAcademicYearMutation();
 
 const dialogOpen = ref(false);
 const editingId = ref<string | null>(null);
@@ -46,16 +45,7 @@ const deletingYear = ref<AcademicYear | null>(null);
 const actionError = ref('');
 
 const rolloverDialogOpen = ref(false);
-const rolloverYearId = ref('');
-const rolloverMaxCourse = ref('5');
 const rolloverResult = ref<RolloverAcademicYearResponse | null>(null);
-
-const yearOptions = computed(() =>
-  (years.data.value ?? []).map((y) => ({
-    value: y.id,
-    label: y.is_current ? `${y.name} (${t('pages.settings.currentBadge')})` : y.name,
-  })),
-);
 
 watch(startsOn, (val) => {
   if (!editingId.value && /^\d{4}/.test(val)) {
@@ -179,28 +169,11 @@ function onConfirmDelete(): void {
 }
 
 function openRolloverDialog(): void {
-  const list = years.data.value ?? [];
-  const next = list.find((y) => !y.is_current) ?? list[0];
-  rolloverYearId.value = next ? next.id : '';
-  rolloverMaxCourse.value = '5';
   rolloverDialogOpen.value = true;
 }
 
-function onRollover(): void {
-  const mc = Number(rolloverMaxCourse.value);
-  if (!rolloverYearId.value || !Number.isInteger(mc) || mc < 1 || mc > 8) return;
-  rolloverMut.mutate(
-    {
-      academic_year_id: rolloverYearId.value,
-      max_course: mc,
-    },
-    {
-      onSuccess: (res) => {
-        rolloverResult.value = res;
-        rolloverDialogOpen.value = false;
-      },
-    },
-  );
+function onRolloverDone(res: RolloverAcademicYearResponse): void {
+  rolloverResult.value = res;
 }
 </script>
 
@@ -335,30 +308,11 @@ function onRollover(): void {
       </template>
     </UiDialog>
 
-    <UiDialog v-model:open="rolloverDialogOpen" :title="t('pages.settings.rolloverTitle')">
-      <form class="years-tab__form" @submit.prevent="onRollover">
-        <p class="years-tab__hint">{{ t('pages.settings.rolloverHint') }}</p>
-        <UiSelect
-          v-model="rolloverYearId"
-          :label="t('pages.settings.rolloverTargetYear')"
-          :options="yearOptions"
-        />
-        <UiTextField v-model="rolloverMaxCourse" :label="t('pages.settings.rolloverMaxCourse')" />
-        <UiStatus v-if="rolloverMut.isError.value" tone="danger" :label="t('common.loadError')" />
-      </form>
-      <template #footer>
-        <UiButton variant="ghost" @click="rolloverDialogOpen = false">
-          {{ t('common.cancel') }}
-        </UiButton>
-        <UiButton
-          :loading="rolloverMut.isPending.value"
-          :disabled="!rolloverYearId"
-          @click="onRollover"
-        >
-          {{ t('pages.settings.rolloverSubmit') }}
-        </UiButton>
-      </template>
-    </UiDialog>
+    <RolloverDialog
+      v-model:open="rolloverDialogOpen"
+      :years="years.data.value ?? []"
+      @done="onRolloverDone"
+    />
   </section>
 </template>
 

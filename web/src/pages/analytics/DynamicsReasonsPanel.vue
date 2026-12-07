@@ -11,6 +11,13 @@ import { formatAshgabatDate, todayAshgabatISO } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiEmptyState, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
+const props = withDefaults(
+  defineProps<{
+    includeDrafts?: boolean;
+  }>(),
+  { includeDrafts: false },
+);
+
 const { t } = useI18n();
 const { localizeReason } = useLocalizer();
 
@@ -24,8 +31,8 @@ const dateFrom = ref(thirtyDaysAgoISO());
 const dateTo = ref(todayAshgabatISO());
 const exporting = ref(false);
 
-const dynamics = useAnalyticsDynamicsQuery(dateFrom, dateTo);
-const reasons = useAnalyticsReasonsQuery(dateFrom, dateTo);
+const dynamics = useAnalyticsDynamicsQuery(dateFrom, dateTo, () => props.includeDrafts);
+const reasons = useAnalyticsReasonsQuery(dateFrom, dateTo, () => props.includeDrafts);
 
 async function onExportXLSX(): Promise<void> {
   exporting.value = true;
@@ -34,6 +41,7 @@ async function onExportXLSX(): Promise<void> {
       kind: 'dynamics',
       dateFrom: dateFrom.value,
       dateTo: dateTo.value,
+      includeDrafts: props.includeDrafts,
     });
   } finally {
     exporting.value = false;

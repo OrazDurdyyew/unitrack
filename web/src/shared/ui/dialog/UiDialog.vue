@@ -11,8 +11,8 @@ import {
 import { useI18n } from 'vue-i18n';
 
 const props = withDefaults(
-  defineProps<{ title: string; description?: string; dismissible?: boolean }>(),
-  { dismissible: true },
+  defineProps<{ title: string; description?: string; dismissible?: boolean; wide?: boolean }>(),
+  { dismissible: true, wide: false },
 );
 
 const open = defineModel<boolean>('open', { required: true });
@@ -31,6 +31,7 @@ function onPreventClose(event: Event): void {
       <DialogOverlay class="ui-dialog__overlay" />
       <DialogContent
         class="ui-dialog"
+        :class="{ 'ui-dialog--wide': props.wide }"
         @escape-key-down="onPreventClose"
         @pointer-down-outside="onPreventClose"
         @interact-outside="onPreventClose"
@@ -79,6 +80,10 @@ function onPreventClose(event: Event): void {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   transform: translate(-50%, -50%);
+}
+
+.ui-dialog--wide {
+  width: min(860px, calc(100vw - var(--space-8)));
 }
 
 .ui-dialog__header {

@@ -6,9 +6,11 @@ import { exportAnalyticsXLSX, useTodayAnalyticsQuery } from '@/entities/analytic
 import { useAccess } from '@/shared/lib/access';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
 import { useLocalizer } from '@/shared/lib/localizer';
-import { UiButton, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
+import { UiButton, UiCheckbox, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
 
+import AbsentTodayPanel from './AbsentTodayPanel.vue';
 import AuditLogPanel from './AuditLogPanel.vue';
+import ComparisonPanel from './ComparisonPanel.vue';
 import DisciplinePanel from './DisciplinePanel.vue';
 import DynamicsReasonsPanel from './DynamicsReasonsPanel.vue';
 import RiskStudentsPanel from './RiskStudentsPanel.vue';
@@ -16,8 +18,11 @@ import RiskStudentsPanel from './RiskStudentsPanel.vue';
 const { t } = useI18n();
 const { can } = useAccess();
 const { localizeFaculty } = useLocalizer();
-const activeTab = ref<'today' | 'discipline' | 'dynamics' | 'risk' | 'audit'>('today');
-const summary = useTodayAnalyticsQuery();
+const activeTab = ref<
+  'today' | 'absentToday' | 'comparison' | 'discipline' | 'dynamics' | 'risk' | 'audit'
+>('today');
+const includeDrafts = ref(false);
+const summary = useTodayAnalyticsQuery(undefined, true, includeDrafts);
 const exporting = ref(false);
 
 function formatPct(value: number): string {
@@ -53,7 +58,11 @@ async function onExportXLSX(): Promise<void> {
   if (!data) return;
   exporting.value = true;
   try {
-    await exportAnalyticsXLSX({ kind: 'today', dateTo: data.date });
+    await exportAnalyticsXLSX({
+      kind: 'today',
+      dateTo: data.date,
+      includeDrafts: includeDrafts.value,
+    });
   } finally {
     exporting.value = false;
   }
@@ -75,52 +84,83 @@ async function onExportXLSX(): Promise<void> {
       </template>
     </UiPageHeader>
 
-    <div class="analytics-page__tabs">
-      <button
-        type="button"
-        class="analytics-page__tab"
-        :class="{ 'analytics-page__tab--active': activeTab === 'today' }"
-        @click="activeTab = 'today'"
-      >
-        {{ t('pages.analytics.tabToday') }}
-      </button>
-      <button
-        type="button"
-        class="analytics-page__tab"
-        :class="{ 'analytics-page__tab--active': activeTab === 'discipline' }"
-        @click="activeTab = 'discipline'"
-      >
-        {{ t('pages.analytics.tabDiscipline') }}
-      </button>
-      <button
-        type="button"
-        class="analytics-page__tab"
-        :class="{ 'analytics-page__tab--active': activeTab === 'dynamics' }"
-        @click="activeTab = 'dynamics'"
-      >
-        {{ t('pages.analytics.tabDynamics') }}
-      </button>
-      <button
-        type="button"
-        class="analytics-page__tab"
-        :class="{ 'analytics-page__tab--active': activeTab === 'risk' }"
-        @click="activeTab = 'risk'"
-      >
-        {{ t('pages.analytics.tabRisk') }}
-      </button>
-      <button
-        v-if="can('audit:read')"
-        type="button"
-        class="analytics-page__tab"
-        :class="{ 'analytics-page__tab--active': activeTab === 'audit' }"
-        @click="activeTab = 'audit'"
-      >
-        {{ t('pages.analytics.tabAudit') }}
-      </button>
+    <div class="analytics-page__bar">
+      <div class="analytics-page__tabs">
+        <button
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'today' }"
+          @click="activeTab = 'today'"
+        >
+          {{ t('pages.analytics.tabToday') }}
+        </button>
+        <button
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'absentToday' }"
+          @click="activeTab = 'absentToday'"
+        >
+          {{ t('pages.analytics.tabAbsentToday') }}
+        </button>
+        <button
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'comparison' }"
+          @click="activeTab = 'comparison'"
+        >
+          {{ t('pages.analytics.tabComparison') }}
+        </button>
+        <button
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'discipline' }"
+          @click="activeTab = 'discipline'"
+        >
+          {{ t('pages.analytics.tabDiscipline') }}
+        </button>
+        <button
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'dynamics' }"
+          @click="activeTab = 'dynamics'"
+        >
+          {{ t('pages.analytics.tabDynamics') }}
+        </button>
+        <button
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'risk' }"
+          @click="activeTab = 'risk'"
+        >
+          {{ t('pages.analytics.tabRisk') }}
+        </button>
+        <button
+          v-if="can('audit:read')"
+          type="button"
+          class="analytics-page__tab"
+          :class="{ 'analytics-page__tab--active': activeTab === 'audit' }"
+          @click="activeTab = 'audit'"
+        >
+          {{ t('pages.analytics.tabAudit') }}
+        </button>
+      </div>
+
+      <UiCheckbox
+        v-if="
+          activeTab === 'today' ||
+          activeTab === 'absentToday' ||
+          activeTab === 'comparison' ||
+          activeTab === 'dynamics'
+        "
+        v-model="includeDrafts"
+        :label="t('pages.analytics.includeDraftsToggle')"
+      />
     </div>
 
-    <DisciplinePanel v-if="activeTab === 'discipline'" />
-    <DynamicsReasonsPanel v-else-if="activeTab === 'dynamics'" />
+    <AbsentTodayPanel v-if="activeTab === 'absentToday'" :include-drafts="includeDrafts" />
+    <ComparisonPanel v-else-if="activeTab === 'comparison'" :include-drafts="includeDrafts" />
+    <DisciplinePanel v-else-if="activeTab === 'discipline'" />
+    <DynamicsReasonsPanel v-else-if="activeTab === 'dynamics'" :include-drafts="includeDrafts" />
     <RiskStudentsPanel v-else-if="activeTab === 'risk'" />
     <AuditLogPanel v-else-if="activeTab === 'audit'" />
     <template v-else>
@@ -226,11 +266,19 @@ async function onExportXLSX(): Promise<void> {
   max-width: 1180px;
 }
 
+.analytics-page__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}
+
 .analytics-page__tabs {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-bottom: var(--space-4);
 }
 
 .analytics-page__tab {

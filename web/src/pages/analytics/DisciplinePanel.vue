@@ -59,6 +59,10 @@ function statusTone(item: DisciplineItem): 'ok' | 'wait' | 'danger' | 'neutral' 
           <span class="disc-panel__kpi-label">{{ t('pages.analytics.discMissing') }}</span>
           <strong class="disc-panel__kpi-value">{{ discipline.data.value.missing_count }}</strong>
         </article>
+        <article class="disc-panel__kpi">
+          <span class="disc-panel__kpi-label">{{ t('pages.analytics.discReturned') }}</span>
+          <strong class="disc-panel__kpi-value">{{ discipline.data.value.returned_count }}</strong>
+        </article>
       </div>
 
       <div class="disc-panel__card">
@@ -71,6 +75,7 @@ function statusTone(item: DisciplineItem): 'ok' | 'wait' | 'danger' | 'neutral' 
               <th class="disc-panel__th">{{ t('pages.reports.colType') }}</th>
               <th class="disc-panel__th">{{ t('pages.settings.colDueTime') }}</th>
               <th class="disc-panel__th">{{ t('pages.reports.colStatus') }}</th>
+              <th class="disc-panel__th">{{ t('pages.analytics.colReturns') }}</th>
               <th class="disc-panel__th">{{ t('pages.analytics.submittedAtCol') }}</th>
             </tr>
           </thead>
@@ -100,7 +105,51 @@ function statusTone(item: DisciplineItem): 'ok' | 'wait' | 'danger' | 'neutral' 
                 />
               </td>
               <td class="disc-panel__td disc-panel__td--num">
+                <UiStatus
+                  v-if="item.returns_count > 0"
+                  tone="wait"
+                  :label="String(item.returns_count)"
+                />
+                <span v-else>{{ '—' }}</span>
+              </td>
+              <td class="disc-panel__td disc-panel__td--num">
                 {{ item.submitted_at ? formatAshgabatDateTime(item.submitted_at) : '—' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="discipline.data.value.returns.length > 0" class="disc-panel__card">
+        <h3 class="disc-panel__title">{{ t('pages.analytics.returnsTitle') }}</h3>
+        <table class="disc-panel__table">
+          <thead>
+            <tr>
+              <th class="disc-panel__th">{{ t('pages.analytics.colGroup') }}</th>
+              <th class="disc-panel__th">{{ t('pages.analytics.colFaculty') }}</th>
+              <th class="disc-panel__th">{{ t('pages.reports.colType') }}</th>
+              <th class="disc-panel__th">{{ t('pages.analytics.colReturnedBy') }}</th>
+              <th class="disc-panel__th">{{ t('pages.analytics.colComment') }}</th>
+              <th class="disc-panel__th">{{ t('pages.analytics.colTime') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(ret, idx) in discipline.data.value.returns"
+              :key="`${ret.report_id}-${String(idx)}`"
+              class="disc-panel__row"
+            >
+              <td class="disc-panel__td disc-panel__td--strong">
+                <RouterLink class="disc-panel__link" :to="`/reports/${ret.report_id}`">
+                  {{ ret.group_name }}
+                </RouterLink>
+              </td>
+              <td class="disc-panel__td">{{ localizeFaculty(ret.faculty_name) }}</td>
+              <td class="disc-panel__td">{{ localizeReportType(ret.report_type_name) }}</td>
+              <td class="disc-panel__td">{{ ret.actor_name }}</td>
+              <td class="disc-panel__td">{{ ret.comment || '—' }}</td>
+              <td class="disc-panel__td disc-panel__td--num">
+                {{ formatAshgabatDateTime(ret.created_at) }}
               </td>
             </tr>
           </tbody>
@@ -139,7 +188,7 @@ function statusTone(item: DisciplineItem): 'ok' | 'wait' | 'danger' | 'neutral' 
 
 .disc-panel__kpis {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: var(--space-4);
 }
 
@@ -180,6 +229,15 @@ function statusTone(item: DisciplineItem): 'ok' | 'wait' | 'danger' | 'neutral' 
   border-color: var(--color-line-default);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+}
+
+.disc-panel__title {
+  padding: var(--space-3) var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-ink-900);
+  border-bottom: 1px solid var(--color-line-default);
 }
 
 .disc-panel__table {
