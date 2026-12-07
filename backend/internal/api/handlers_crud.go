@@ -965,40 +965,35 @@ func (s *Server) CreateReportType(w http.ResponseWriter, r *http.Request, _ gen.
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	var body struct {
-		Code                string     `json:"code"`
-		Name                string     `json:"name"`
-		FacultyID           *uuid.UUID `json:"faculty_id"`
-		ByShift             bool       `json:"by_shift"`
-		DormitoryOnly       bool       `json:"dormitory_only"`
-		RequiresTitle       bool       `json:"requires_title"`
-		ExpectedDaily       bool       `json:"expected_daily"`
-		DueTime             *string    `json:"due_time"`
-		Weekdays            []int16    `json:"weekdays"`
-		SortOrder           int        `json:"sort_order"`
-		AllowMultiplePerDay bool       `json:"allow_multiple_per_day"`
-	}
+	var body gen.CreateReportTypeRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	var weekdays []int16
+	if body.Weekdays != nil {
+		weekdays = make([]int16, 0, len(*body.Weekdays))
+		for _, wd := range *body.Weekdays {
+			weekdays = append(weekdays, int16(wd))
+		}
+	}
 	rt, err := s.reports.CreateType(r.Context(), reports.CreateReportTypeInput{
 		Code:                body.Code,
 		Name:                body.Name,
-		FacultyID:           body.FacultyID,
-		ByShift:             body.ByShift,
-		DormitoryOnly:       body.DormitoryOnly,
-		RequiresTitle:       body.RequiresTitle,
-		ExpectedDaily:       body.ExpectedDaily,
+		FacultyID:           body.FacultyId,
+		ByShift:             body.ByShift != nil && *body.ByShift,
+		DormitoryOnly:       body.DormitoryOnly != nil && *body.DormitoryOnly,
+		RequiresTitle:       body.RequiresTitle != nil && *body.RequiresTitle,
+		ExpectedDaily:       body.ExpectedDaily != nil && *body.ExpectedDaily,
 		DueTime:             body.DueTime,
-		Weekdays:            body.Weekdays,
-		SortOrder:           body.SortOrder,
-		AllowMultiplePerDay: body.AllowMultiplePerDay,
+		Weekdays:            weekdays,
+		SortOrder:           derefInt(body.SortOrder, 0),
+		AllowMultiplePerDay: body.AllowMultiplePerDay != nil && *body.AllowMultiplePerDay,
 	})
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Ошибка создания типа отчёта", err.Error())
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "created", "report_type", &rt.ID, nil, map[string]any{"code": rt.Code, "name": rt.Name})
-	httpserver.WriteJSON(w, http.StatusCreated, mapReportTypeExtended(rt))
+	httpserver.WriteJSON(w, http.StatusCreated, mapManageReportType(rt))
 }

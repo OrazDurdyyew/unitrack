@@ -3,11 +3,13 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/OrazDurdyyew/unitrack/backend/internal/api/gen"
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
@@ -15,49 +17,45 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
 )
 
-func (s *Server) registerAdminConfigRoutes(r chi.Router) {
-	// Профиль университета: GET доступен всем (чтобы показать название и язык вуза на экране входа).
-	r.Get(httpserver.BasePath+"/settings/institution", s.GetInstitutionSettings)
-	r.Patch(httpserver.BasePath+"/settings/institution", s.UpdateInstitutionSettings)
-
-	// Дополнительные поля карточек студентов и групп.
-	r.Get(httpserver.BasePath+"/settings/custom-fields", s.ListCustomFields)
-	r.Post(httpserver.BasePath+"/settings/custom-fields", s.CreateCustomField)
-	r.Patch(httpserver.BasePath+"/settings/custom-fields/{id}", s.UpdateCustomField)
-
-	// Матрица прав ролей.
-	r.Get(httpserver.BasePath+"/settings/role-permissions", s.ListRolePermissions)
-	r.Put(httpserver.BasePath+"/settings/role-permissions/{role}", s.UpdateRolePermissions)
-
-	// Расширенное управление типами проверок (включая правила по факультетам и деактивацию).
-	r.Get(httpserver.BasePath+"/report-types/manage", s.ListManageReportTypes)
-	r.Patch(httpserver.BasePath+"/report-types/{id}", s.UpdateReportType)
-
-	// Передача дел при замене сотрудника.
-	r.Post(httpserver.BasePath+"/users/{id}/handover", s.HandoverUser)
-}
-
 func (s *Server) GetInstitutionSettings(w http.ResponseWriter, r *http.Request) {
 	inst, err := s.settings.GetInstitution(r.Context())
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения настроек университета", "")
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusOK, inst)
+	httpserver.WriteJSON(w, http.StatusOK, mapInstitutionSettings(inst))
 }
 
-func (s *Server) UpdateInstitutionSettings(w http.ResponseWriter, r *http.Request) {
+func (s *Server) UpdateInstitutionSettings(w http.ResponseWriter, r *http.Request, _ gen.UpdateInstitutionSettingsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
 	if !ok {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	var body settings.UpdateInstitutionInput
+	var body gen.UpdateInstitutionRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	inst, err := s.settings.UpdateInstitution(r.Context(), body)
+	var defaultLocale, dormMode *string
+	if body.DefaultLocale != nil {
+		v := string(*body.DefaultLocale)
+		defaultLocale = &v
+	}
+	if body.DormitoryCheckMode != nil {
+		v := string(*body.DormitoryCheckMode)
+		dormMode = &v
+	}
+	inst, err := s.settings.UpdateInstitution(r.Context(), settings.UpdateInstitutionInput{
+		InstitutionName:       body.InstitutionName,
+		InstitutionShortName:  body.InstitutionShortName,
+		DefaultLocale:         defaultLocale,
+		Timezone:              body.Timezone,
+		MaxBackdateDays:       body.MaxBackdateDays,
+		RiskAbsencesThreshold: body.RiskAbsencesThreshold,
+		AllowAdhocReports:     body.AllowAdhocReports,
+		DormitoryCheckMode:    dormMode,
+	})
 	if errors.Is(err, settings.ErrValidation) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации настроек", err.Error())
 		return
@@ -67,38 +65,54 @@ func (s *Server) UpdateInstitutionSettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "institution_settings", nil, nil, inst)
-	httpserver.WriteJSON(w, http.StatusOK, inst)
+	httpserver.WriteJSON(w, http.StatusOK, mapInstitutionSettings(inst))
 }
 
-func (s *Server) ListCustomFields(w http.ResponseWriter, r *http.Request) {
+func (s *Server) ListCustomFields(w http.ResponseWriter, r *http.Request, params gen.ListCustomFieldsParams) {
 	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
 		return
 	}
-	entityType := r.URL.Query().Get("entity_type")
-	includeInactive := r.URL.Query().Get("include_inactive") == "true"
+	entityType := ""
+	if params.EntityType != nil {
+		entityType = string(*params.EntityType)
+	}
+	includeInactive := params.IncludeInactive != nil && *params.IncludeInactive
 	items, err := s.settings.ListCustomFields(r.Context(), entityType, includeInactive)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения дополнительных полей", "")
 		return
 	}
-	if items == nil {
-		items = []settings.CustomField{}
+	out := make([]gen.CustomField, 0, len(items))
+	for _, f := range items {
+		out = append(out, mapCustomField(f))
 	}
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
-func (s *Server) CreateCustomField(w http.ResponseWriter, r *http.Request) {
+func (s *Server) CreateCustomField(w http.ResponseWriter, r *http.Request, _ gen.CreateCustomFieldParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
 	if !ok {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	var body settings.CreateCustomFieldInput
+	var body gen.CreateCustomFieldRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	f, err := s.settings.CreateCustomField(r.Context(), body)
+	var opts []string
+	if body.Options != nil {
+		opts = *body.Options
+	}
+	f, err := s.settings.CreateCustomField(r.Context(), settings.CreateCustomFieldInput{
+		EntityType: string(body.EntityType),
+		Code:       body.Code,
+		Label:      body.Label,
+		FieldType:  string(body.FieldType),
+		Options:    opts,
+		IsRequired: body.IsRequired != nil && *body.IsRequired,
+		SortOrder:  derefInt(body.SortOrder, 0),
+	})
 	if errors.Is(err, settings.ErrValidation) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации поля", err.Error())
 		return
@@ -112,38 +126,31 @@ func (s *Server) CreateCustomField(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "created", "custom_field", &f.ID, nil, f)
-	httpserver.WriteJSON(w, http.StatusCreated, f)
+	httpserver.WriteJSON(w, http.StatusCreated, mapCustomField(f))
 }
 
-func (s *Server) UpdateCustomField(w http.ResponseWriter, r *http.Request) {
+func (s *Server) UpdateCustomField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateCustomFieldParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
 	if !ok {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный идентификатор поля", "")
-		return
-	}
-	var raw struct {
-		Label      *string  `json:"label"`
-		Options    []string `json:"options"`
-		IsRequired *bool    `json:"is_required"`
-		SortOrder  *int     `json:"sort_order"`
-		IsActive   *bool    `json:"is_active"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+	var body gen.UpdateCustomFieldRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
+	var opts []string
+	if body.Options != nil {
+		opts = *body.Options
+	}
 	f, err := s.settings.UpdateCustomField(r.Context(), id, settings.UpdateCustomFieldInput{
-		Label:      raw.Label,
-		Options:    raw.Options,
-		HasOptions: raw.Options != nil,
-		IsRequired: raw.IsRequired,
-		SortOrder:  raw.SortOrder,
-		IsActive:   raw.IsActive,
+		Label:      body.Label,
+		Options:    opts,
+		HasOptions: body.Options != nil,
+		IsRequired: body.IsRequired,
+		SortOrder:  body.SortOrder,
+		IsActive:   body.IsActive,
 	})
 	if errors.Is(err, settings.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Дополнительное поле не найдено", "")
@@ -158,7 +165,7 @@ func (s *Server) UpdateCustomField(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "custom_field", &f.ID, nil, f)
-	httpserver.WriteJSON(w, http.StatusOK, f)
+	httpserver.WriteJSON(w, http.StatusOK, mapCustomField(f))
 }
 
 func (s *Server) ListRolePermissions(w http.ResponseWriter, r *http.Request) {
@@ -170,27 +177,34 @@ func (s *Server) ListRolePermissions(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения прав ролей", "")
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{
-		"items":           items,
-		"all_permissions": settings.AllPermissions,
+	mapped := make([]gen.RolePermissionsItem, 0, len(items))
+	for _, it := range items {
+		mapped = append(mapped, gen.RolePermissionsItem{
+			Role:        gen.UserRole(it.Role),
+			Permissions: it.Permissions,
+			IsCustom:    it.IsCustom,
+		})
+	}
+	allPerms := make([]string, len(settings.AllPermissions))
+	copy(allPerms, settings.AllPermissions)
+	httpserver.WriteJSON(w, http.StatusOK, gen.RolePermissionsResponse{
+		Items:          mapped,
+		AllPermissions: allPerms,
 	})
 }
 
-func (s *Server) UpdateRolePermissions(w http.ResponseWriter, r *http.Request) {
+func (s *Server) UpdateRolePermissions(w http.ResponseWriter, r *http.Request, role gen.UserRole, _ gen.UpdateRolePermissionsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAdminsManage)
 	if !ok {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	role := platformauth.Role(chi.URLParam(r, "role"))
-	var body struct {
-		Permissions []string `json:"permissions"`
-	}
+	var body gen.UpdateRolePermissionsRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	updated, err := s.settings.UpdateRolePermissions(r.Context(), role, body.Permissions)
+	updated, err := s.settings.UpdateRolePermissions(r.Context(), platformauth.Role(role), body.Permissions)
 	if errors.Is(err, settings.ErrValidation) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации прав роли", err.Error())
 		return
@@ -200,118 +214,71 @@ func (s *Server) UpdateRolePermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "role_permissions", nil, nil, updated)
-	httpserver.WriteJSON(w, http.StatusOK, updated)
+	httpserver.WriteJSON(w, http.StatusOK, gen.RolePermissionsItem{
+		Role:        gen.UserRole(updated.Role),
+		Permissions: updated.Permissions,
+		IsCustom:    updated.IsCustom,
+	})
 }
 
-func (s *Server) ListManageReportTypes(w http.ResponseWriter, r *http.Request) {
+func (s *Server) ListManageReportTypes(w http.ResponseWriter, r *http.Request, params gen.ListManageReportTypesParams) {
 	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
 		return
 	}
-	var facultyID *uuid.UUID
-	if raw := r.URL.Query().Get("faculty_id"); raw != "" {
-		parsed, err := uuid.Parse(raw)
-		if err != nil {
-			httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный faculty_id", "")
-			return
-		}
-		facultyID = &parsed
-	}
-	includeInactive := r.URL.Query().Get("include_inactive") == "true"
-	items, err := s.reports.ListTypesFiltered(r.Context(), facultyID, includeInactive)
+	includeInactive := params.IncludeInactive != nil && *params.IncludeInactive
+	items, err := s.reports.ListTypesFiltered(r.Context(), params.FacultyId, includeInactive)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения типов проверок", "")
 		return
 	}
-	out := make([]map[string]any, 0, len(items))
+	out := make([]gen.ManageReportType, 0, len(items))
 	for _, rt := range items {
-		out = append(out, mapReportTypeExtended(rt))
+		out = append(out, mapManageReportType(rt))
 	}
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
-func (s *Server) UpdateReportType(w http.ResponseWriter, r *http.Request) {
+func (s *Server) UpdateReportType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateReportTypeParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
 	if !ok {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	rawBody, err := io.ReadAll(r.Body)
 	if err != nil {
-		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный идентификатор типа отчёта", "")
-		return
-	}
-	var raw map[string]json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	var in reports.UpdateReportTypeInput
-	if v, ok := raw["name"]; ok {
-		var sVal string
-		if err := json.Unmarshal(v, &sVal); err == nil {
-			in.Name = &sVal
-		}
+	var body gen.UpdateReportTypeRequest
+	if err := json.Unmarshal(rawBody, &body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
 	}
-	if v, ok := raw["faculty_id"]; ok {
-		var fVal *uuid.UUID
-		if err := json.Unmarshal(v, &fVal); err == nil {
-			in.FacultyID = &fVal
-		}
+	var rawKeys map[string]json.RawMessage
+	_ = json.Unmarshal(rawBody, &rawKeys)
+
+	in := reports.UpdateReportTypeInput{
+		Name:                body.Name,
+		ByShift:             body.ByShift,
+		DormitoryOnly:       body.DormitoryOnly,
+		RequiresTitle:       body.RequiresTitle,
+		ExpectedDaily:       body.ExpectedDaily,
+		DueTime:             body.DueTime,
+		SortOrder:           body.SortOrder,
+		AllowMultiplePerDay: body.AllowMultiplePerDay,
+		IsActive:            body.IsActive,
 	}
-	if v, ok := raw["by_shift"]; ok {
-		var bVal bool
-		if err := json.Unmarshal(v, &bVal); err == nil {
-			in.ByShift = &bVal
-		}
+	if _, hasFaculty := rawKeys["faculty_id"]; hasFaculty {
+		fid := body.FacultyId
+		in.FacultyID = &fid
 	}
-	if v, ok := raw["dormitory_only"]; ok {
-		var bVal bool
-		if err := json.Unmarshal(v, &bVal); err == nil {
-			in.DormitoryOnly = &bVal
+	if body.Weekdays != nil {
+		weekdays := make([]int16, 0, len(*body.Weekdays))
+		for _, wd := range *body.Weekdays {
+			weekdays = append(weekdays, int16(wd))
 		}
-	}
-	if v, ok := raw["requires_title"]; ok {
-		var bVal bool
-		if err := json.Unmarshal(v, &bVal); err == nil {
-			in.RequiresTitle = &bVal
-		}
-	}
-	if v, ok := raw["expected_daily"]; ok {
-		var bVal bool
-		if err := json.Unmarshal(v, &bVal); err == nil {
-			in.ExpectedDaily = &bVal
-		}
-	}
-	if v, ok := raw["due_time"]; ok {
-		var sVal *string
-		if err := json.Unmarshal(v, &sVal); err == nil {
-			in.DueTime = sVal
-		}
-	}
-	if v, ok := raw["weekdays"]; ok {
-		var wVal []int16
-		if err := json.Unmarshal(v, &wVal); err == nil {
-			in.Weekdays = wVal
-			in.HasWeekdays = true
-		}
-	}
-	if v, ok := raw["sort_order"]; ok {
-		var iVal int
-		if err := json.Unmarshal(v, &iVal); err == nil {
-			in.SortOrder = &iVal
-		}
-	}
-	if v, ok := raw["allow_multiple_per_day"]; ok {
-		var bVal bool
-		if err := json.Unmarshal(v, &bVal); err == nil {
-			in.AllowMultiplePerDay = &bVal
-		}
-	}
-	if v, ok := raw["is_active"]; ok {
-		var bVal bool
-		if err := json.Unmarshal(v, &bVal); err == nil {
-			in.IsActive = &bVal
-		}
+		in.Weekdays = weekdays
+		in.HasWeekdays = true
 	}
 
 	rt, err := s.reports.UpdateType(r.Context(), id, in)
@@ -324,20 +291,15 @@ func (s *Server) UpdateReportType(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "report_type", &rt.ID, nil, map[string]any{"name": rt.Name, "is_active": rt.IsActive})
-	httpserver.WriteJSON(w, http.StatusOK, mapReportTypeExtended(rt))
+	httpserver.WriteJSON(w, http.StatusOK, mapManageReportType(rt))
 }
 
-func (s *Server) HandoverUser(w http.ResponseWriter, r *http.Request) {
+func (s *Server) HandoverUser(w http.ResponseWriter, r *http.Request, fromID openapi_types.UUID, _ gen.HandoverUserParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersWrite)
 	if !ok {
 		return
 	}
 	actorID, _ := uuid.Parse(claims.Subject)
-	fromID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный идентификатор пользователя", "")
-		return
-	}
 	if claims.Subject == fromID.String() {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "cannot_deactivate_self", "Нельзя заменить собственную учётную запись", "")
 		return
@@ -356,13 +318,7 @@ func (s *Server) HandoverUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var body struct {
-		ToUserID           *uuid.UUID `json:"to_user_id"`
-		NewUsername        string     `json:"new_username"`
-		NewFullName        string     `json:"new_full_name"`
-		NewPassword        string     `json:"new_password"`
-		MustChangePassword *bool      `json:"must_change_password"`
-	}
+	var body gen.HandoverUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
@@ -373,10 +329,10 @@ func (s *Server) HandoverUser(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.users.Handover(r.Context(), users.HandoverInput{
 		FromUserID:         fromID,
-		ToUserID:           body.ToUserID,
-		NewUsername:        body.NewUsername,
-		NewFullName:        body.NewFullName,
-		NewPassword:        body.NewPassword,
+		ToUserID:           body.ToUserId,
+		NewUsername:        derefString(body.NewUsername),
+		NewFullName:        derefString(body.NewFullName),
+		NewPassword:        derefString(body.NewPassword),
 		MustChangePassword: mustChange,
 	})
 	if errors.Is(err, users.ErrNotFound) {
@@ -404,28 +360,82 @@ func (s *Server) HandoverUser(w http.ResponseWriter, r *http.Request) {
 		"groups_transferred": res.GroupsTransferred,
 		"drafts_transferred": res.DraftsTransferred,
 	})
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{
-		"deactivated_user":   mapUser(res.DeactivatedUser),
-		"new_user":           mapUser(res.NewUser),
-		"groups_transferred": res.GroupsTransferred,
-		"drafts_transferred": res.DraftsTransferred,
+	httpserver.WriteJSON(w, http.StatusOK, gen.HandoverUserResponse{
+		DeactivatedUser:   mapUser(res.DeactivatedUser),
+		NewUser:           mapUser(res.NewUser),
+		GroupsTransferred: int(res.GroupsTransferred),
+		DraftsTransferred: int(res.DraftsTransferred),
 	})
 }
 
-func mapReportTypeExtended(rt reports.ReportType) map[string]any {
-	return map[string]any{
-		"id":                     rt.ID,
-		"code":                   rt.Code,
-		"name":                   rt.Name,
-		"faculty_id":             rt.FacultyID,
-		"by_shift":               rt.ByShift,
-		"dormitory_only":         rt.DormitoryOnly,
-		"requires_title":         rt.RequiresTitle,
-		"expected_daily":         rt.ExpectedDaily,
-		"due_time":               rt.DueTime,
-		"weekdays":               rt.Weekdays,
-		"sort_order":             rt.SortOrder,
-		"allow_multiple_per_day": rt.AllowMultiplePerDay,
-		"is_active":              rt.IsActive,
+func mapInstitutionSettings(inst settings.Institution) gen.InstitutionSettings {
+	out := gen.InstitutionSettings{
+		InstitutionName:       inst.InstitutionName,
+		InstitutionShortName:  inst.InstitutionShortName,
+		DefaultLocale:         gen.InstitutionDefaultLocale(inst.DefaultLocale),
+		Timezone:              inst.Timezone,
+		MaxBackdateDays:       inst.MaxBackdateDays,
+		RiskAbsencesThreshold: inst.RiskAbsencesThreshold,
+		AllowAdhocReports:     inst.AllowAdhocReports,
+		DormitoryCheckMode:    gen.DormitoryCheckMode(inst.DormitoryCheckMode),
 	}
+	if !inst.UpdatedAt.IsZero() {
+		ts := inst.UpdatedAt
+		out.UpdatedAt = &ts
+	}
+	return out
+}
+
+func mapCustomField(f settings.CustomField) gen.CustomField {
+	opts := f.Options
+	if opts == nil {
+		opts = []string{}
+	}
+	return gen.CustomField{
+		Id:         f.ID,
+		EntityType: gen.CustomFieldEntityType(f.EntityType),
+		Code:       f.Code,
+		Label:      f.Label,
+		FieldType:  gen.CustomFieldType(f.FieldType),
+		Options:    opts,
+		IsRequired: f.IsRequired,
+		SortOrder:  f.SortOrder,
+		IsActive:   f.IsActive,
+	}
+}
+
+func mapManageReportType(rt reports.ReportType) gen.ManageReportType {
+	weekdays := make([]int, 0, len(rt.Weekdays))
+	for _, wd := range rt.Weekdays {
+		weekdays = append(weekdays, int(wd))
+	}
+	return gen.ManageReportType{
+		Id:                  rt.ID,
+		Code:                rt.Code,
+		Name:                rt.Name,
+		FacultyId:           rt.FacultyID,
+		ByShift:             rt.ByShift,
+		DormitoryOnly:       rt.DormitoryOnly,
+		RequiresTitle:       rt.RequiresTitle,
+		ExpectedDaily:       rt.ExpectedDaily,
+		DueTime:             rt.DueTime,
+		Weekdays:            weekdays,
+		SortOrder:           rt.SortOrder,
+		AllowMultiplePerDay: rt.AllowMultiplePerDay,
+		IsActive:            rt.IsActive,
+	}
+}
+
+func derefInt(v *int, fallback int) int {
+	if v == nil {
+		return fallback
+	}
+	return *v
+}
+
+func derefString(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }

@@ -38,8 +38,5 @@ func NewRouter(log *slog.Logger, h gen.ServerInterface, middlewares ...func(http
 			WriteProblem(w, req, http.StatusBadRequest, "bad_request", "Некорректный запрос", err.Error())
 		},
 	})
-	if extra, ok := h.(interface{ RegisterExtraRoutes(chi.Router) }); ok {
-		extra.RegisterExtraRoutes(r)
-	}
 	return r
 }

@@ -1,0 +1,210 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/OrazDurdyyew/unitrack/backend/internal/analytics"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/api"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/api/gen"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/audit"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/auth"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/calendar"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/changerequests"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/health"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/notifications"
+	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/httpserver"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/idempotency"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/testdb"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/reasons"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/reports"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
+)
+
+func TestHTTP_OpenAPIAdminSettingsReportTypesAndHandover(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	tm := platformauth.NewTokenManager("test-secret-32-bytes-minimum-len")
+	t.Cleanup(platformauth.ClearRolePermissionsOverrides)
+
+	structSvc := structure.NewService(pool)
+	srv := api.NewServer(api.Dependencies{
+		Health:         health.New("test", pool),
+		Auth:           auth.NewService(auth.NewRepo(pool), tm),
+		Users:          users.NewService(users.NewRepo(pool)),
+		Structure:      structSvc,
+		Students:       students.NewService(pool),
+		Reasons:        reasons.NewService(pool),
+		Calendar:       calendar.NewService(pool),
+		Reports:        reports.NewService(pool),
+		ChangeRequests: changerequests.NewService(pool),
+		Notifications:  notifications.NewService(pool),
+		Analytics:      analytics.NewService(pool),
+		Audit:          audit.NewService(pool),
+		Settings:       settings.NewService(pool),
+	})
+	handler := httpserver.NewRouter(
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		srv,
+		platformauth.OptionalAuth(tm),
+		idempotency.Middleware(idempotency.NewPGStore(pool)),
+	)
+	ts := httptest.NewServer(handler)
+	t.Cleanup(ts.Close)
+
+	fac, err := structSvc.CreateFaculty(ctx, "ADM", "Admin Fac")
+	if err != nil {
+		t.Fatalf("create faculty: %v", err)
+	}
+	var adminID, teacherID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('adm_cfg', 'Admin Config', 'h', 'admin', NULL) RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatalf("insert admin: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('t_cfg', 'Teacher Config', 'h', 'teacher', $1) RETURNING id`, fac.ID).Scan(&teacherID); err != nil {
+		t.Fatalf("insert teacher: %v", err)
+	}
+	if _, err := structSvc.CreateStudyGroup(ctx, fac.ID, "AD-101", 2026, "morning", &teacherID); err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+
+	adminTok, err := tm.IssueAccess(adminID.String(), "adm_cfg", platformauth.RoleAdmin, nil)
+	if err != nil {
+		t.Fatalf("admin token: %v", err)
+	}
+	facStr := fac.ID.String()
+	teacherTok, err := tm.IssueAccess(teacherID.String(), "t_cfg", platformauth.RoleTeacher, &facStr)
+	if err != nil {
+		t.Fatalf("teacher token: %v", err)
+	}
+
+	doReq := func(tok, method, path string, payload any) (int, []byte) {
+		var bodyReader io.Reader
+		if payload != nil {
+			b, mErr := json.Marshal(payload)
+			if mErr != nil {
+				t.Fatalf("marshal payload: %v", mErr)
+			}
+			bodyReader = bytes.NewReader(b)
+		}
+		req, rErr := http.NewRequestWithContext(ctx, method, ts.URL+"/api/v1"+path, bodyReader)
+		if rErr != nil {
+			t.Fatalf("new req: %v", rErr)
+		}
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, dErr := ts.Client().Do(req)
+		if dErr != nil {
+			t.Fatalf("do req: %v", dErr)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, b
+	}
+
+	// 1. Публичный GET /settings/institution и запрет PATCH для teacher.
+	st, b := doReq("", http.MethodGet, "/settings/institution", nil)
+	if st != http.StatusOK {
+		t.Fatalf("GET /settings/institution = %d: %s", st, string(b))
+	}
+	st, _ = doReq(teacherTok, http.MethodPatch, "/settings/institution", map[string]any{"institution_short_name": "X"})
+	if st != http.StatusForbidden {
+		t.Fatalf("teacher PATCH /settings/institution = %d, want 403", st)
+	}
+	st, b = doReq(adminTok, http.MethodPatch, "/settings/institution", map[string]any{"institution_short_name": "UTK", "dormitory_check_mode": "by_room"})
+	if st != http.StatusOK {
+		t.Fatalf("admin PATCH /settings/institution = %d: %s", st, string(b))
+	}
+	var inst gen.InstitutionSettings
+	if err := json.Unmarshal(b, &inst); err != nil || inst.InstitutionShortName != "UTK" || inst.DormitoryCheckMode != gen.ByRoom {
+		t.Fatalf("unexpected institution settings: err=%v resp=%+v", err, inst)
+	}
+
+	// 2. Custom fields POST/GET/PATCH.
+	st, b = doReq(adminTok, http.MethodPost, "/settings/custom-fields", map[string]any{
+		"entity_type": "student",
+		"code":        "origin_city",
+		"label":       "Город",
+		"field_type":  "text",
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("POST /settings/custom-fields = %d: %s", st, string(b))
+	}
+	var cf gen.CustomField
+	if err := json.Unmarshal(b, &cf); err != nil || cf.Code != "origin_city" {
+		t.Fatalf("decode custom field: err=%v resp=%+v", err, cf)
+	}
+	st, b = doReq(teacherTok, http.MethodGet, "/settings/custom-fields?entity_type=student", nil)
+	if st != http.StatusOK {
+		t.Fatalf("GET /settings/custom-fields = %d: %s", st, string(b))
+	}
+	st, b = doReq(adminTok, http.MethodPatch, "/settings/custom-fields/"+cf.Id.String(), map[string]any{"label": "Регион", "is_required": true})
+	if st != http.StatusOK {
+		t.Fatalf("PATCH /settings/custom-fields/{id} = %d: %s", st, string(b))
+	}
+
+	// 3. Role permissions GET/PUT.
+	st, b = doReq(adminTok, http.MethodGet, "/settings/role-permissions", nil)
+	if st != http.StatusOK {
+		t.Fatalf("GET /settings/role-permissions = %d: %s", st, string(b))
+	}
+	st, b = doReq(adminTok, http.MethodPut, "/settings/role-permissions/teacher", map[string]any{"permissions": []string{"reports:read", "analytics:read"}})
+	if st != http.StatusOK {
+		t.Fatalf("PUT /settings/role-permissions/teacher = %d: %s", st, string(b))
+	}
+
+	// 4. Manage report types GET /report-types/manage & POST /report-types & PATCH /report-types/{id} (including clearing faculty_id).
+	st, b = doReq(adminTok, http.MethodPost, "/report-types", map[string]any{
+		"code":       "evening_roll",
+		"name":       "Вечерняя перекличка",
+		"faculty_id": fac.ID,
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("POST /report-types = %d: %s", st, string(b))
+	}
+	var rt gen.ManageReportType
+	if err := json.Unmarshal(b, &rt); err != nil || rt.FacultyId == nil || *rt.FacultyId != fac.ID {
+		t.Fatalf("unexpected ManageReportType on create: err=%v resp=%+v", err, rt)
+	}
+	st, _ = doReq(adminTok, http.MethodGet, "/report-types/manage?include_inactive=true", nil)
+	if st != http.StatusOK {
+		t.Fatalf("GET /report-types/manage = %d", st)
+	}
+	st, b = doReq(adminTok, http.MethodPatch, "/report-types/"+rt.Id.String(), map[string]any{"faculty_id": nil, "is_active": false})
+	if st != http.StatusOK {
+		t.Fatalf("PATCH /report-types/{id} = %d: %s", st, string(b))
+	}
+	var rtPatched gen.ManageReportType
+	if err := json.Unmarshal(b, &rtPatched); err != nil || rtPatched.FacultyId != nil || rtPatched.IsActive {
+		t.Fatalf("expected cleared faculty_id and is_active=false, got err=%v resp=%+v", err, rtPatched)
+	}
+
+	// 5. Handover POST /users/{id}/handover.
+	st, b = doReq(adminTok, http.MethodPost, "/users/"+teacherID.String()+"/handover", map[string]any{
+		"new_username":  "t_cfg_new",
+		"new_full_name": "New Teacher Config",
+		"new_password":  "SecretHandover2026!",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("POST /users/{id}/handover = %d: %s", st, string(b))
+	}
+	var ho gen.HandoverUserResponse
+	if err := json.Unmarshal(b, &ho); err != nil || ho.GroupsTransferred != 1 || ho.DeactivatedUser.IsActive || !ho.NewUser.IsActive {
+		t.Fatalf("unexpected handover response: err=%v resp=%+v", err, ho)
+	}
+}

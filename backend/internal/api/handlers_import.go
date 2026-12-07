@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/OrazDurdyyew/unitrack/backend/internal/api/gen"
@@ -22,11 +21,6 @@ import (
 )
 
 const maxImportUploadBytes = 16 << 20
-
-// RegisterExtraRoutes регистрирует дополнительные маршруты админ-конфигурации (ADR 0015).
-func (s *Server) RegisterExtraRoutes(r chi.Router) {
-	s.registerAdminConfigRoutes(r)
-}
 
 func decodeImportRequest(r *http.Request) ([]byte, *uuid.UUID, error) {
 	ct := r.Header.Get("Content-Type")

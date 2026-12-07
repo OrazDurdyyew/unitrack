@@ -1,0 +1,138 @@
+package settings_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/testdb"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
+)
+
+func TestSettings_InstitutionCustomFieldsAndRolePermissions(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := settings.NewService(pool)
+	t.Cleanup(platformauth.ClearRolePermissionsOverrides)
+
+	// 1. Institution settings read + valid/invalid updates.
+	inst, err := svc.GetInstitution(ctx)
+	if err != nil || inst.InstitutionName == "" || inst.Timezone == "" {
+		t.Fatalf("GetInstitution: got %+v err=%v", inst, err)
+	}
+
+	updated, err := svc.UpdateInstitution(ctx, settings.UpdateInstitutionInput{
+		InstitutionName:       new("Туркменский государственный институт экономики и управления"),
+		InstitutionShortName:  new("ТГИЭУ"),
+		DefaultLocale:         new("ru"),
+		Timezone:              new("Asia/Ashgabat"),
+		MaxBackdateDays:       new(14),
+		RiskAbsencesThreshold: new(4),
+		AllowAdhocReports:     new(false),
+		DormitoryCheckMode:    new("by_room"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateInstitution valid: %v", err)
+	}
+	if updated.InstitutionShortName != "ТГИЭУ" || updated.DormitoryCheckMode != "by_room" || updated.AllowAdhocReports {
+		t.Fatalf("unexpected updated institution: %+v", updated)
+	}
+
+	for _, bad := range []settings.UpdateInstitutionInput{
+		{DefaultLocale: new("en")},
+		{Timezone: new("Invalid/Zone")},
+		{MaxBackdateDays: new(400)},
+		{RiskAbsencesThreshold: new(0)},
+		{DormitoryCheckMode: new("invalid_mode")},
+	} {
+		if _, err := svc.UpdateInstitution(ctx, bad); !errors.Is(err, settings.ErrValidation) {
+			t.Fatalf("expected ErrValidation for %+v, got %v", bad, err)
+		}
+	}
+
+	// 2. Custom fields CRUD + validation.
+	cfNum, err := svc.CreateCustomField(ctx, settings.CreateCustomFieldInput{
+		EntityType: "student",
+		Code:       "gpa_score",
+		Label:      "Средний балл",
+		FieldType:  "number",
+		IsRequired: true,
+		SortOrder:  10,
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomField number: %v", err)
+	}
+	cfSel, err := svc.CreateCustomField(ctx, settings.CreateCustomFieldInput{
+		EntityType: "student",
+		Code:       "scholarship",
+		Label:      "Стипендия",
+		FieldType:  "select",
+		Options:    []string{"Повышенная", "Обычная"},
+		SortOrder:  20,
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomField select: %v", err)
+	}
+	if _, err := svc.CreateCustomField(ctx, settings.CreateCustomFieldInput{
+		EntityType: "student",
+		Code:       "gpa_score",
+		Label:      "Дубликат",
+		FieldType:  "text",
+	}); !errors.Is(err, settings.ErrConflict) {
+		t.Fatalf("expected ErrConflict on duplicate custom field, got %v", err)
+	}
+
+	activeStudentFields, err := svc.ListCustomFields(ctx, "student", false)
+	if err != nil || len(activeStudentFields) != 2 {
+		t.Fatalf("ListCustomFields student: len=%d err=%v", len(activeStudentFields), err)
+	}
+
+	if err := svc.ValidateCustomFieldValues(ctx, "student", map[string]any{}, true); !errors.Is(err, settings.ErrValidation) {
+		t.Fatalf("expected ErrValidation when required field omitted, got %v", err)
+	}
+	if err := svc.ValidateCustomFieldValues(ctx, "student", map[string]any{"gpa_score": "not-num"}, true); !errors.Is(err, settings.ErrValidation) {
+		t.Fatalf("expected ErrValidation for invalid number, got %v", err)
+	}
+	if err := svc.ValidateCustomFieldValues(ctx, "student", map[string]any{"gpa_score": "4.8", "scholarship": "Неверно"}, true); !errors.Is(err, settings.ErrValidation) {
+		t.Fatalf("expected ErrValidation for invalid select option, got %v", err)
+	}
+	if err := svc.ValidateCustomFieldValues(ctx, "student", map[string]any{"gpa_score": 4.8, "scholarship": "Повышенная"}, true); err != nil {
+		t.Fatalf("expected valid custom field values, got %v", err)
+	}
+
+	deactivated, err := svc.UpdateCustomField(ctx, cfSel.ID, settings.UpdateCustomFieldInput{IsActive: new(false)})
+	if err != nil || deactivated.IsActive {
+		t.Fatalf("UpdateCustomField deactivate: got %+v err=%v", deactivated, err)
+	}
+	onlyActive, err := svc.ListCustomFields(ctx, "student", false)
+	if err != nil || len(onlyActive) != 1 || onlyActive[0].ID != cfNum.ID {
+		t.Fatalf("ListCustomFields active only: got %+v err=%v", onlyActive, err)
+	}
+
+	// 3. Role permissions overrides + admin lock + sync.
+	if _, err := svc.UpdateRolePermissions(ctx, platformauth.RoleTeacher, []string{"unknown:perm"}); !errors.Is(err, settings.ErrValidation) {
+		t.Fatalf("expected ErrValidation for unknown permission, got %v", err)
+	}
+	adminItem, err := svc.UpdateRolePermissions(ctx, platformauth.RoleAdmin, []string{})
+	if err != nil {
+		t.Fatalf("UpdateRolePermissions admin: %v", err)
+	}
+	if !slices.Contains(adminItem.Permissions, platformauth.PermAdminsManage) || !slices.Contains(adminItem.Permissions, platformauth.PermUsersWrite) {
+		t.Fatalf("admin must retain critical permissions, got %+v", adminItem.Permissions)
+	}
+
+	teacherItem, err := svc.UpdateRolePermissions(ctx, platformauth.RoleTeacher, []string{platformauth.PermReportsRead, platformauth.PermAnalyticsRead})
+	if err != nil || !teacherItem.IsCustom || len(teacherItem.Permissions) != 2 {
+		t.Fatalf("UpdateRolePermissions teacher: got %+v err=%v", teacherItem, err)
+	}
+
+	platformauth.ClearRolePermissionsOverrides()
+	if err := svc.SyncRolePermissions(ctx); err != nil {
+		t.Fatalf("SyncRolePermissions: %v", err)
+	}
+	if !platformauth.HasPermission(platformauth.RoleTeacher, platformauth.PermAnalyticsRead) {
+		t.Fatalf("expected synced teacher permission %s", platformauth.PermAnalyticsRead)
+	}
+}
