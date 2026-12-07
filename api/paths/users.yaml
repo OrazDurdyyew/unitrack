@@ -234,6 +234,66 @@ userPassword:
             schema:
               $ref: ../components/problem.yaml#/Problem
 
+userHandover:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      description: Идентификатор заменяемого сотрудника.
+      schema:
+        type: string
+        format: uuid
+  post:
+    operationId: handoverUser
+    tags: [users]
+    summary: Передача дел при замене сотрудника
+    description: Переводит курируемые группы и черновики отчётов на нового или существующего сотрудника и деактивирует прежнего.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/HandoverUserRequest"
+    responses:
+      "200":
+        description: Передача дел выполнена.
+        content:
+          application/json:
+            schema:
+              $ref: "#/HandoverUserResponse"
+      "400":
+        description: Ошибка валидации передачи дел.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Пользователь не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Логин занят или попытка убрать последнего активного администратора.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
 User:
   type: object
   required: [id, username, full_name, role, is_active, must_change_password, created_at, updated_at]
@@ -330,3 +390,33 @@ ChangePasswordRequest:
     must_change_password:
       type: boolean
       description: Доступно только при сбросе пароля ректоратом.
+
+HandoverUserRequest:
+  type: object
+  properties:
+    to_user_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    new_username:
+      type: string
+    new_full_name:
+      type: string
+    new_password:
+      type: string
+    must_change_password:
+      type: boolean
+
+HandoverUserResponse:
+  type: object
+  required: [deactivated_user, new_user, groups_transferred, drafts_transferred]
+  properties:
+    deactivated_user:
+      $ref: "#/User"
+    new_user:
+      $ref: "#/User"
+    groups_transferred:
+      type: integer
+    drafts_transferred:
+      type: integer

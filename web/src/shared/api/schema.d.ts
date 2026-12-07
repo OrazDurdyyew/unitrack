@@ -200,6 +200,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/{id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Идентификатор заменяемого сотрудника. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Передача дел при замене сотрудника
+         * @description Переводит курируемые группы и черновики отчётов на нового или существующего сотрудника и деактивирует прежнего.
+         */
+        post: operations["handoverUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/faculties": {
         parameters: {
             query?: never;
@@ -705,6 +728,48 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/report-types/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Расширенный список типов проверок
+         * @description Возвращает типы проверок с правилами факультетов, дней недели и активностью.
+         */
+        get: operations["listManageReportTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/report-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Изменить тип проверки
+         * @description Обновляет название, факультет, расписание и активность типа отчёта.
+         */
+        patch: operations["updateReportType"];
         trace?: never;
     };
     "/reports": {
@@ -1247,6 +1312,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/institution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Профиль и настройки университета
+         * @description Возвращает глобальные настройки университета (название, язык, часовой пояс, правила проверок и общежитий). Публично, чтобы отображать название вуза до входа.
+         */
+        get: operations["getInstitutionSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Обновить настройки университета
+         * @description Частично обновляет профиль вуза и глобальные правила системы. Доступно администратору / ректорату.
+         */
+        patch: operations["updateInstitutionSettings"];
+        trace?: never;
+    };
+    "/settings/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список дополнительных полей карточек
+         * @description Возвращает настраиваемые поля карточек студентов и учебных групп.
+         */
+        get: operations["listCustomFields"];
+        put?: never;
+        /**
+         * Создать дополнительное поле
+         * @description Добавляет новое настраиваемое поле карточки студента или учебной группы.
+         */
+        post: operations["createCustomField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/custom-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Изменить дополнительное поле
+         * @description Обновляет название, список вариантов, обязательность, порядок или активность поля.
+         */
+        patch: operations["updateCustomField"];
+        trace?: never;
+    };
+    "/settings/role-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Матрица прав ролей
+         * @description Возвращает текущие наборы разрешений для всех ролей и полный каталог доступных прав.
+         */
+        get: operations["listRolePermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/role-permissions/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["UserRole"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Обновить права роли
+         * @description Переопределяет набор разрешений для указанной роли и обновляет runtime-матрицу.
+         */
+        put: operations["updateRolePermissions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1419,6 +1596,20 @@ export interface components {
             new_password: string;
             /** @description Доступно только при сбросе пароля ректоратом. */
             must_change_password?: boolean;
+        };
+        HandoverUserRequest: {
+            /** Format: uuid */
+            to_user_id?: string | null;
+            new_username?: string;
+            new_full_name?: string;
+            new_password?: string;
+            must_change_password?: boolean;
+        };
+        HandoverUserResponse: {
+            deactivated_user: components["schemas"]["User"];
+            new_user: components["schemas"]["User"];
+            groups_transferred: number;
+            drafts_transferred: number;
         };
         Faculty: {
             /** Format: uuid */
@@ -1758,11 +1949,47 @@ export interface components {
         CreateReportTypeRequest: {
             code: string;
             name: string;
+            /** Format: uuid */
+            faculty_id?: string | null;
+            by_shift?: boolean;
+            dormitory_only?: boolean;
+            requires_title?: boolean;
+            expected_daily?: boolean;
+            due_time?: string | null;
+            weekdays?: number[];
+            sort_order?: number;
+            allow_multiple_per_day?: boolean;
+        };
+        ManageReportType: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            /** Format: uuid */
+            faculty_id?: string | null;
             by_shift: boolean;
             dormitory_only: boolean;
             requires_title: boolean;
             expected_daily: boolean;
             due_time?: string | null;
+            weekdays: number[];
+            sort_order: number;
+            allow_multiple_per_day: boolean;
+            is_active: boolean;
+        };
+        UpdateReportTypeRequest: {
+            name?: string;
+            /** Format: uuid */
+            faculty_id?: string | null;
+            by_shift?: boolean;
+            dormitory_only?: boolean;
+            requires_title?: boolean;
+            expected_daily?: boolean;
+            due_time?: string | null;
+            weekdays?: number[];
+            sort_order?: number;
+            allow_multiple_per_day?: boolean;
+            is_active?: boolean;
         };
         ReportSummary: {
             /** Format: uuid */
@@ -2136,6 +2363,76 @@ export interface components {
             skipped_count: number;
             errors: components["schemas"]["ImportRowError"][];
             created_credentials?: components["schemas"]["ImportedUserCredential"][];
+        };
+        /** @enum {string} */
+        DormitoryCheckMode: "by_group" | "by_room";
+        /** @enum {string} */
+        InstitutionDefaultLocale: "tk" | "ru";
+        InstitutionSettings: {
+            institution_name: string;
+            institution_short_name: string;
+            default_locale: components["schemas"]["InstitutionDefaultLocale"];
+            timezone: string;
+            max_backdate_days: number;
+            risk_absences_threshold: number;
+            allow_adhoc_reports: boolean;
+            dormitory_check_mode: components["schemas"]["DormitoryCheckMode"];
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        UpdateInstitutionRequest: {
+            institution_name?: string;
+            institution_short_name?: string;
+            default_locale?: components["schemas"]["InstitutionDefaultLocale"];
+            timezone?: string;
+            max_backdate_days?: number;
+            risk_absences_threshold?: number;
+            allow_adhoc_reports?: boolean;
+            dormitory_check_mode?: components["schemas"]["DormitoryCheckMode"];
+        };
+        /** @enum {string} */
+        CustomFieldEntityType: "student" | "study_group";
+        /** @enum {string} */
+        CustomFieldType: "text" | "number" | "date" | "boolean" | "select";
+        CustomField: {
+            /** Format: uuid */
+            id: string;
+            entity_type: components["schemas"]["CustomFieldEntityType"];
+            code: string;
+            label: string;
+            field_type: components["schemas"]["CustomFieldType"];
+            options: string[];
+            is_required: boolean;
+            sort_order: number;
+            is_active: boolean;
+        };
+        CreateCustomFieldRequest: {
+            entity_type: components["schemas"]["CustomFieldEntityType"];
+            code: string;
+            label: string;
+            field_type: components["schemas"]["CustomFieldType"];
+            options?: string[];
+            is_required?: boolean;
+            sort_order?: number;
+        };
+        UpdateCustomFieldRequest: {
+            label?: string;
+            options?: string[];
+            is_required?: boolean;
+            sort_order?: number;
+            is_active?: boolean;
+        };
+        RolePermissionsItem: {
+            role: components["schemas"]["UserRole"];
+            permissions: string[];
+            is_custom: boolean;
+        };
+        RolePermissionsResponse: {
+            items: components["schemas"]["RolePermissionsItem"][];
+            all_permissions: string[];
+        };
+        UpdateRolePermissionsRequest: {
+            permissions: string[];
         };
         TransferDormitoryStudentsRequest: {
             /**
@@ -2660,6 +2957,84 @@ export interface operations {
             };
             /** @description Пользователь не найден. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    handoverUser: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @description Идентификатор заменяемого сотрудника. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoverUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Передача дел выполнена. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoverUserResponse"];
+                };
+            };
+            /** @description Ошибка валидации передачи дел. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Пользователь не найден. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Логин занят или попытка убрать последнего активного администратора. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4418,7 +4793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportType"];
+                    "application/json": components["schemas"]["ManageReportType"];
                 };
             };
             /** @description Не авторизован. */
@@ -4432,6 +4807,126 @@ export interface operations {
             };
             /** @description Недостаточно прав. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Конфликт кода типа проверки. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listManageReportTypes: {
+        parameters: {
+            query?: {
+                faculty_id?: string;
+                include_inactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Расширенный список типов проверок. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ManageReportType"][];
+                    };
+                };
+            };
+            /** @description Некорректный фильтр. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateReportType: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateReportTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Тип проверки обновлён. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManageReportType"];
+                };
+            };
+            /** @description Ошибка валидации. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Тип проверки не найден. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5660,6 +6155,357 @@ export interface operations {
                 };
             };
             /** @description Некорректный файл или таблица. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getInstitutionSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Текущие настройки университета. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+            /** @description Внутренняя ошибка сервера. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateInstitutionSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInstitutionRequest"];
+            };
+        };
+        responses: {
+            /** @description Настройки обновлены. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+            /** @description Ошибка валидации настроек. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCustomFields: {
+        parameters: {
+            query?: {
+                entity_type?: components["schemas"]["CustomFieldEntityType"];
+                include_inactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список дополнительных полей. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CustomField"][];
+                    };
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCustomField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCustomFieldRequest"];
+            };
+        };
+        responses: {
+            /** @description Поле создано. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            /** @description Ошибка валидации поля. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Поле с таким кодом уже существует. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCustomField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCustomFieldRequest"];
+            };
+        };
+        responses: {
+            /** @description Поле обновлено. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            /** @description Ошибка валидации поля. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Дополнительное поле не найдено. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listRolePermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Матрица прав ролей. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolePermissionsResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateRolePermissions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description UUID операции для идемпотентности мутаций (обязателен для офлайн-очереди Android).
+                 *     Сервер хранит ключ и ответ 7 дней; повторный запрос с тем же ключом возвращает сохранённый результат.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                role: components["schemas"]["UserRole"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRolePermissionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Права роли обновлены. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolePermissionsItem"];
+                };
+            };
+            /** @description Ошибка валидации прав роли. */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -40,6 +40,8 @@ tags:
     description: Оперативные и аналитические сводки, студенты риска и журнал аудита.
   - name: imports
     description: Шаблоны и двухэтапный импорт студентов, учебных групп и пользователей (.xlsx / CSV).
+  - name: settings
+    description: Настройки университета, дополнительные поля карточек и матрица прав ролей.
 
 paths:
   /health:
@@ -60,6 +62,8 @@ paths:
     $ref: ./paths/users.yaml#/userById
   /users/{id}/password:
     $ref: ./paths/users.yaml#/userPassword
+  /users/{id}/handover:
+    $ref: ./paths/users.yaml#/userHandover
   /faculties:
     $ref: ./paths/structure.yaml#/faculties
   /faculties/{id}:
@@ -104,6 +108,10 @@ paths:
     $ref: ./paths/calendar.yaml#/academicCalendarDayByDate
   /report-types:
     $ref: ./paths/reports.yaml#/reportTypes
+  /report-types/manage:
+    $ref: ./paths/reports.yaml#/reportTypesManage
+  /report-types/{id}:
+    $ref: ./paths/reports.yaml#/reportTypeById
   /reports:
     $ref: ./paths/reports.yaml#/reports
   /reports/batch-approve:
@@ -154,6 +162,16 @@ paths:
     $ref: ./paths/imports.yaml#/importPreview
   /imports/{kind}/apply:
     $ref: ./paths/imports.yaml#/importApply
+  /settings/institution:
+    $ref: ./paths/settings.yaml#/settingsInstitution
+  /settings/custom-fields:
+    $ref: ./paths/settings.yaml#/settingsCustomFields
+  /settings/custom-fields/{id}:
+    $ref: ./paths/settings.yaml#/settingsCustomFieldById
+  /settings/role-permissions:
+    $ref: ./paths/settings.yaml#/settingsRolePermissions
+  /settings/role-permissions/{role}:
+    $ref: ./paths/settings.yaml#/settingsRolePermissionsByRole
 
 components:
   securitySchemes:
@@ -218,6 +236,10 @@ components:
       $ref: ./paths/users.yaml#/UpdateUserRequest
     ChangePasswordRequest:
       $ref: ./paths/users.yaml#/ChangePasswordRequest
+    HandoverUserRequest:
+      $ref: ./paths/users.yaml#/HandoverUserRequest
+    HandoverUserResponse:
+      $ref: ./paths/users.yaml#/HandoverUserResponse
     Faculty:
       $ref: ./paths/structure.yaml#/Faculty
     CreateFacultyRequest:
@@ -298,6 +320,10 @@ components:
       $ref: ./paths/reports.yaml#/ReportType
     CreateReportTypeRequest:
       $ref: ./paths/reports.yaml#/CreateReportTypeRequest
+    ManageReportType:
+      $ref: ./paths/reports.yaml#/ManageReportType
+    UpdateReportTypeRequest:
+      $ref: ./paths/reports.yaml#/UpdateReportTypeRequest
     ReportSummary:
       $ref: ./paths/reports.yaml#/ReportSummary
     ReportItem:
@@ -382,3 +408,27 @@ components:
       $ref: ./paths/imports.yaml#/ImportedUserCredential
     ImportApplyResponse:
       $ref: ./paths/imports.yaml#/ImportApplyResponse
+    DormitoryCheckMode:
+      $ref: ./paths/settings.yaml#/DormitoryCheckMode
+    InstitutionDefaultLocale:
+      $ref: ./paths/settings.yaml#/InstitutionDefaultLocale
+    InstitutionSettings:
+      $ref: ./paths/settings.yaml#/InstitutionSettings
+    UpdateInstitutionRequest:
+      $ref: ./paths/settings.yaml#/UpdateInstitutionRequest
+    CustomFieldEntityType:
+      $ref: ./paths/settings.yaml#/CustomFieldEntityType
+    CustomFieldType:
+      $ref: ./paths/settings.yaml#/CustomFieldType
+    CustomField:
+      $ref: ./paths/settings.yaml#/CustomField
+    CreateCustomFieldRequest:
+      $ref: ./paths/settings.yaml#/CreateCustomFieldRequest
+    UpdateCustomFieldRequest:
+      $ref: ./paths/settings.yaml#/UpdateCustomFieldRequest
+    RolePermissionsItem:
+      $ref: ./paths/settings.yaml#/RolePermissionsItem
+    RolePermissionsResponse:
+      $ref: ./paths/settings.yaml#/RolePermissionsResponse
+    UpdateRolePermissionsRequest:
+      $ref: ./paths/settings.yaml#/UpdateRolePermissionsRequest

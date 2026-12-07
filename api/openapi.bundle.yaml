@@ -40,6 +40,8 @@ tags:
     description: Оперативные и аналитические сводки, студенты риска и журнал аудита.
   - name: imports
     description: Шаблоны и двухэтапный импорт студентов, учебных групп и пользователей (.xlsx / CSV).
+  - name: settings
+    description: Настройки университета, дополнительные поля карточек и матрица прав ролей.
 paths:
   /health:
     get:
@@ -401,6 +403,66 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: Пользователь не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /users/{id}/handover:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Идентификатор заменяемого сотрудника.
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: handoverUser
+      tags:
+        - users
+      summary: Передача дел при замене сотрудника
+      description: Переводит курируемые группы и черновики отчётов на нового или существующего сотрудника и деактивирует прежнего.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandoverUserRequest'
+      responses:
+        '200':
+          description: Передача дел выполнена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandoverUserResponse'
+        '400':
+          description: Ошибка валидации передачи дел.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Пользователь не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Логин занят или попытка убрать последнего активного администратора.
           content:
             application/problem+json:
               schema:
@@ -1780,7 +1842,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReportType'
+                $ref: '#/components/schemas/ManageReportType'
         '401':
           description: Не авторизован.
           content:
@@ -1789,6 +1851,110 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '403':
           description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Конфликт кода типа проверки.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /report-types/manage:
+    get:
+      operationId: listManageReportTypes
+      tags:
+        - reports
+      summary: Расширенный список типов проверок
+      description: Возвращает типы проверок с правилами факультетов, дней недели и активностью.
+      parameters:
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: include_inactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Расширенный список типов проверок.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ManageReportType'
+        '400':
+          description: Некорректный фильтр.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /report-types/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateReportType
+      tags:
+        - reports
+      summary: Изменить тип проверки
+      description: Обновляет название, факультет, расписание и активность типа отчёта.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReportTypeRequest'
+      responses:
+        '200':
+          description: Тип проверки обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManageReportType'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Тип проверки не найден.
           content:
             application/problem+json:
               schema:
@@ -2944,6 +3110,274 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /settings/institution:
+    get:
+      operationId: getInstitutionSettings
+      tags:
+        - settings
+      summary: Профиль и настройки университета
+      description: Возвращает глобальные настройки университета (название, язык, часовой пояс, правила проверок и общежитий). Публично, чтобы отображать название вуза до входа.
+      security: []
+      responses:
+        '200':
+          description: Текущие настройки университета.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionSettings'
+        '500':
+          description: Внутренняя ошибка сервера.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      operationId: updateInstitutionSettings
+      tags:
+        - settings
+      summary: Обновить настройки университета
+      description: Частично обновляет профиль вуза и глобальные правила системы. Доступно администратору / ректорату.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateInstitutionRequest'
+      responses:
+        '200':
+          description: Настройки обновлены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionSettings'
+        '400':
+          description: Ошибка валидации настроек.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /settings/custom-fields:
+    get:
+      operationId: listCustomFields
+      tags:
+        - settings
+      summary: Список дополнительных полей карточек
+      description: Возвращает настраиваемые поля карточек студентов и учебных групп.
+      parameters:
+        - name: entity_type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CustomFieldEntityType'
+        - name: include_inactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Список дополнительных полей.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CustomField'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createCustomField
+      tags:
+        - settings
+      summary: Создать дополнительное поле
+      description: Добавляет новое настраиваемое поле карточки студента или учебной группы.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCustomFieldRequest'
+      responses:
+        '201':
+          description: Поле создано.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomField'
+        '400':
+          description: Ошибка валидации поля.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Поле с таким кодом уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /settings/custom-fields/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateCustomField
+      tags:
+        - settings
+      summary: Изменить дополнительное поле
+      description: Обновляет название, список вариантов, обязательность, порядок или активность поля.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCustomFieldRequest'
+      responses:
+        '200':
+          description: Поле обновлено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomField'
+        '400':
+          description: Ошибка валидации поля.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Дополнительное поле не найдено.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /settings/role-permissions:
+    get:
+      operationId: listRolePermissions
+      tags:
+        - settings
+      summary: Матрица прав ролей
+      description: Возвращает текущие наборы разрешений для всех ролей и полный каталог доступных прав.
+      responses:
+        '200':
+          description: Матрица прав ролей.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolePermissionsResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /settings/role-permissions/{role}:
+    parameters:
+      - name: role
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UserRole'
+    put:
+      operationId: updateRolePermissions
+      tags:
+        - settings
+      summary: Обновить права роли
+      description: Переопределяет набор разрешений для указанной роли и обновляет runtime-матрицу.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRolePermissionsRequest'
+      responses:
+        '200':
+          description: Права роли обновлены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolePermissionsItem'
+        '400':
+          description: Ошибка валидации прав роли.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
@@ -3268,6 +3702,38 @@ components:
         must_change_password:
           type: boolean
           description: Доступно только при сбросе пароля ректоратом.
+    HandoverUserRequest:
+      type: object
+      properties:
+        to_user_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        new_username:
+          type: string
+        new_full_name:
+          type: string
+        new_password:
+          type: string
+        must_change_password:
+          type: boolean
+    HandoverUserResponse:
+      type: object
+      required:
+        - deactivated_user
+        - new_user
+        - groups_transferred
+        - drafts_transferred
+      properties:
+        deactivated_user:
+          $ref: '#/components/schemas/User'
+        new_user:
+          $ref: '#/components/schemas/User'
+        groups_transferred:
+          type: integer
+        drafts_transferred:
+          type: integer
     Faculty:
       type: object
       required:
@@ -4060,10 +4526,6 @@ components:
       required:
         - code
         - name
-        - by_shift
-        - dormitory_only
-        - requires_title
-        - expected_daily
       properties:
         code:
           type: string
@@ -4073,6 +4535,11 @@ components:
           type: string
           minLength: 2
           maxLength: 160
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
         by_shift:
           type: boolean
         dormitory_only:
@@ -4085,6 +4552,95 @@ components:
           type:
             - string
             - 'null'
+        weekdays:
+          type: array
+          items:
+            type: integer
+        sort_order:
+          type: integer
+        allow_multiple_per_day:
+          type: boolean
+    ManageReportType:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - by_shift
+        - dormitory_only
+        - requires_title
+        - expected_daily
+        - weekdays
+        - sort_order
+        - allow_multiple_per_day
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        by_shift:
+          type: boolean
+        dormitory_only:
+          type: boolean
+        requires_title:
+          type: boolean
+        expected_daily:
+          type: boolean
+        due_time:
+          type:
+            - string
+            - 'null'
+        weekdays:
+          type: array
+          items:
+            type: integer
+        sort_order:
+          type: integer
+        allow_multiple_per_day:
+          type: boolean
+        is_active:
+          type: boolean
+    UpdateReportTypeRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        by_shift:
+          type: boolean
+        dormitory_only:
+          type: boolean
+        requires_title:
+          type: boolean
+        expected_daily:
+          type: boolean
+        due_time:
+          type:
+            - string
+            - 'null'
+        weekdays:
+          type: array
+          items:
+            type: integer
+        sort_order:
+          type: integer
+        allow_multiple_per_day:
+          type: boolean
+        is_active:
+          type: boolean
     ReportSummary:
       type: object
       required:
@@ -5074,6 +5630,190 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportedUserCredential'
+    DormitoryCheckMode:
+      type: string
+      enum:
+        - by_group
+        - by_room
+    InstitutionDefaultLocale:
+      type: string
+      enum:
+        - tk
+        - ru
+    InstitutionSettings:
+      type: object
+      required:
+        - institution_name
+        - institution_short_name
+        - default_locale
+        - timezone
+        - max_backdate_days
+        - risk_absences_threshold
+        - allow_adhoc_reports
+        - dormitory_check_mode
+      properties:
+        institution_name:
+          type: string
+        institution_short_name:
+          type: string
+        default_locale:
+          $ref: '#/components/schemas/InstitutionDefaultLocale'
+        timezone:
+          type: string
+        max_backdate_days:
+          type: integer
+        risk_absences_threshold:
+          type: integer
+        allow_adhoc_reports:
+          type: boolean
+        dormitory_check_mode:
+          $ref: '#/components/schemas/DormitoryCheckMode'
+        updated_at:
+          type: string
+          format: date-time
+    UpdateInstitutionRequest:
+      type: object
+      properties:
+        institution_name:
+          type: string
+        institution_short_name:
+          type: string
+        default_locale:
+          $ref: '#/components/schemas/InstitutionDefaultLocale'
+        timezone:
+          type: string
+        max_backdate_days:
+          type: integer
+        risk_absences_threshold:
+          type: integer
+        allow_adhoc_reports:
+          type: boolean
+        dormitory_check_mode:
+          $ref: '#/components/schemas/DormitoryCheckMode'
+    CustomFieldEntityType:
+      type: string
+      enum:
+        - student
+        - study_group
+    CustomFieldType:
+      type: string
+      enum:
+        - text
+        - number
+        - date
+        - boolean
+        - select
+    CustomField:
+      type: object
+      required:
+        - id
+        - entity_type
+        - code
+        - label
+        - field_type
+        - options
+        - is_required
+        - sort_order
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+        entity_type:
+          $ref: '#/components/schemas/CustomFieldEntityType'
+        code:
+          type: string
+        label:
+          type: string
+        field_type:
+          $ref: '#/components/schemas/CustomFieldType'
+        options:
+          type: array
+          items:
+            type: string
+        is_required:
+          type: boolean
+        sort_order:
+          type: integer
+        is_active:
+          type: boolean
+    CreateCustomFieldRequest:
+      type: object
+      required:
+        - entity_type
+        - code
+        - label
+        - field_type
+      properties:
+        entity_type:
+          $ref: '#/components/schemas/CustomFieldEntityType'
+        code:
+          type: string
+        label:
+          type: string
+        field_type:
+          $ref: '#/components/schemas/CustomFieldType'
+        options:
+          type: array
+          items:
+            type: string
+        is_required:
+          type: boolean
+        sort_order:
+          type: integer
+    UpdateCustomFieldRequest:
+      type: object
+      properties:
+        label:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        is_required:
+          type: boolean
+        sort_order:
+          type: integer
+        is_active:
+          type: boolean
+    RolePermissionsItem:
+      type: object
+      required:
+        - role
+        - permissions
+        - is_custom
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
+        permissions:
+          type: array
+          items:
+            type: string
+        is_custom:
+          type: boolean
+    RolePermissionsResponse:
+      type: object
+      required:
+        - items
+        - all_permissions
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RolePermissionsItem'
+        all_permissions:
+          type: array
+          items:
+            type: string
+    UpdateRolePermissionsRequest:
+      type: object
+      required:
+        - permissions
+      properties:
+        permissions:
+          type: array
+          items:
+            type: string
     TransferDormitoryStudentsRequest:
       type: object
       properties:

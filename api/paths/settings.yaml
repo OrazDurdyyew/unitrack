@@ -1,0 +1,441 @@
+# Операции и схемы модуля настроек университета, дополнительных полей и матрицы прав (ADR 0015).
+
+settingsInstitution:
+  get:
+    operationId: getInstitutionSettings
+    tags: [settings]
+    summary: Профиль и настройки университета
+    description: Возвращает глобальные настройки университета (название, язык, часовой пояс, правила проверок и общежитий). Публично, чтобы отображать название вуза до входа.
+    security: []
+    responses:
+      "200":
+        description: Текущие настройки университета.
+        content:
+          application/json:
+            schema:
+              $ref: "#/InstitutionSettings"
+      "500":
+        description: Внутренняя ошибка сервера.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  patch:
+    operationId: updateInstitutionSettings
+    tags: [settings]
+    summary: Обновить настройки университета
+    description: Частично обновляет профиль вуза и глобальные правила системы. Доступно администратору / ректорату.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateInstitutionRequest"
+    responses:
+      "200":
+        description: Настройки обновлены.
+        content:
+          application/json:
+            schema:
+              $ref: "#/InstitutionSettings"
+      "400":
+        description: Ошибка валидации настроек.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+settingsCustomFields:
+  get:
+    operationId: listCustomFields
+    tags: [settings]
+    summary: Список дополнительных полей карточек
+    description: Возвращает настраиваемые поля карточек студентов и учебных групп.
+    parameters:
+      - name: entity_type
+        in: query
+        required: false
+        schema:
+          $ref: "#/CustomFieldEntityType"
+      - name: include_inactive
+        in: query
+        required: false
+        schema:
+          type: boolean
+    responses:
+      "200":
+        description: Список дополнительных полей.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/CustomField"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createCustomField
+    tags: [settings]
+    summary: Создать дополнительное поле
+    description: Добавляет новое настраиваемое поле карточки студента или учебной группы.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateCustomFieldRequest"
+    responses:
+      "201":
+        description: Поле создано.
+        content:
+          application/json:
+            schema:
+              $ref: "#/CustomField"
+      "400":
+        description: Ошибка валидации поля.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Поле с таким кодом уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+settingsCustomFieldById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateCustomField
+    tags: [settings]
+    summary: Изменить дополнительное поле
+    description: Обновляет название, список вариантов, обязательность, порядок или активность поля.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateCustomFieldRequest"
+    responses:
+      "200":
+        description: Поле обновлено.
+        content:
+          application/json:
+            schema:
+              $ref: "#/CustomField"
+      "400":
+        description: Ошибка валидации поля.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Дополнительное поле не найдено.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+settingsRolePermissions:
+  get:
+    operationId: listRolePermissions
+    tags: [settings]
+    summary: Матрица прав ролей
+    description: Возвращает текущие наборы разрешений для всех ролей и полный каталог доступных прав.
+    responses:
+      "200":
+        description: Матрица прав ролей.
+        content:
+          application/json:
+            schema:
+              $ref: "#/RolePermissionsResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+settingsRolePermissionsByRole:
+  parameters:
+    - name: role
+      in: path
+      required: true
+      schema:
+        $ref: ./auth.yaml#/UserRole
+  put:
+    operationId: updateRolePermissions
+    tags: [settings]
+    summary: Обновить права роли
+    description: Переопределяет набор разрешений для указанной роли и обновляет runtime-матрицу.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateRolePermissionsRequest"
+    responses:
+      "200":
+        description: Права роли обновлены.
+        content:
+          application/json:
+            schema:
+              $ref: "#/RolePermissionsItem"
+      "400":
+        description: Ошибка валидации прав роли.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+DormitoryCheckMode:
+  type: string
+  enum: [by_group, by_room]
+
+InstitutionDefaultLocale:
+  type: string
+  enum: [tk, ru]
+
+InstitutionSettings:
+  type: object
+  required:
+    - institution_name
+    - institution_short_name
+    - default_locale
+    - timezone
+    - max_backdate_days
+    - risk_absences_threshold
+    - allow_adhoc_reports
+    - dormitory_check_mode
+  properties:
+    institution_name:
+      type: string
+    institution_short_name:
+      type: string
+    default_locale:
+      $ref: "#/InstitutionDefaultLocale"
+    timezone:
+      type: string
+    max_backdate_days:
+      type: integer
+    risk_absences_threshold:
+      type: integer
+    allow_adhoc_reports:
+      type: boolean
+    dormitory_check_mode:
+      $ref: "#/DormitoryCheckMode"
+    updated_at:
+      type: string
+      format: date-time
+
+UpdateInstitutionRequest:
+  type: object
+  properties:
+    institution_name:
+      type: string
+    institution_short_name:
+      type: string
+    default_locale:
+      $ref: "#/InstitutionDefaultLocale"
+    timezone:
+      type: string
+    max_backdate_days:
+      type: integer
+    risk_absences_threshold:
+      type: integer
+    allow_adhoc_reports:
+      type: boolean
+    dormitory_check_mode:
+      $ref: "#/DormitoryCheckMode"
+
+CustomFieldEntityType:
+  type: string
+  enum: [student, study_group]
+
+CustomFieldType:
+  type: string
+  enum: [text, number, date, boolean, select]
+
+CustomField:
+  type: object
+  required:
+    - id
+    - entity_type
+    - code
+    - label
+    - field_type
+    - options
+    - is_required
+    - sort_order
+    - is_active
+  properties:
+    id:
+      type: string
+      format: uuid
+    entity_type:
+      $ref: "#/CustomFieldEntityType"
+    code:
+      type: string
+    label:
+      type: string
+    field_type:
+      $ref: "#/CustomFieldType"
+    options:
+      type: array
+      items:
+        type: string
+    is_required:
+      type: boolean
+    sort_order:
+      type: integer
+    is_active:
+      type: boolean
+
+CreateCustomFieldRequest:
+  type: object
+  required: [entity_type, code, label, field_type]
+  properties:
+    entity_type:
+      $ref: "#/CustomFieldEntityType"
+    code:
+      type: string
+    label:
+      type: string
+    field_type:
+      $ref: "#/CustomFieldType"
+    options:
+      type: array
+      items:
+        type: string
+    is_required:
+      type: boolean
+    sort_order:
+      type: integer
+
+UpdateCustomFieldRequest:
+  type: object
+  properties:
+    label:
+      type: string
+    options:
+      type: array
+      items:
+        type: string
+    is_required:
+      type: boolean
+    sort_order:
+      type: integer
+    is_active:
+      type: boolean
+
+RolePermissionsItem:
+  type: object
+  required: [role, permissions, is_custom]
+  properties:
+    role:
+      $ref: ./auth.yaml#/UserRole
+    permissions:
+      type: array
+      items:
+        type: string
+    is_custom:
+      type: boolean
+
+RolePermissionsResponse:
+  type: object
+  required: [items, all_permissions]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: "#/RolePermissionsItem"
+    all_permissions:
+      type: array
+      items:
+        type: string
+
+UpdateRolePermissionsRequest:
+  type: object
+  required: [permissions]
+  properties:
+    permissions:
+      type: array
+      items:
+        type: string
