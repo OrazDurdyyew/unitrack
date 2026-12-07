@@ -910,6 +910,52 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /study-groups/{id}/name-history:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listStudyGroupNameHistory
+      tags:
+        - structure
+      summary: История переименований учебной группы
+      description: Возвращает хронологию названий группы из таблицы `group_name_history`.
+      responses:
+        '200':
+          description: История названий группы.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GroupNameHistoryEntry'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Группа не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /academic-years:
     get:
       operationId: listAcademicYears
@@ -1092,6 +1138,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RolloverAcademicYearResponse'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Учебный год не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /academic-years/rollover/preview:
+    post:
+      operationId: previewRolloverAcademicYear
+      tags:
+        - structure
+      summary: Предпросмотр перевода групп на новый учебный год
+      description: Рассчитывает предлагаемые новые названия групп и выпуск до изменения базы данных.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RolloverPreviewRequest'
+      responses:
+        '200':
+          description: Предпросмотр перевода.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolloverPreviewResponse'
         '400':
           description: Ошибка валидации.
           content:
@@ -2299,6 +2389,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: include_drafts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Оперативная сводка.
@@ -2308,6 +2404,108 @@ paths:
                 $ref: '#/components/schemas/TodayAnalyticsResponse'
         '401':
           description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/absent-today:
+    get:
+      operationId: listAbsentToday
+      tags:
+        - analytics
+      summary: Список отсутствующих студентов за дату
+      description: Возвращает объединённый список отсутствующих и опоздавших студентов с указанием причины и справки.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: include_drafts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Список отсутствующих за дату.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AbsentTodayResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /analytics/comparison:
+    get:
+      operationId: getAnalyticsComparison
+      tags:
+        - analytics
+      summary: Сравнение групп и факультетов за период
+      description: Возвращает агрегированную статистику посещаемости по факультетам и учебным группам за период.
+      parameters:
+        - name: date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: faculty_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: include_drafts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Сравнение групп и факультетов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComparisonResponse'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
           content:
             application/problem+json:
               schema:
@@ -2385,6 +2583,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: include_drafts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Динамика посещаемости.
@@ -2430,6 +2634,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: include_drafts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Сводка причин отсутствия.
@@ -2505,6 +2715,8 @@ paths:
               - today
               - dynamics
               - risk
+              - absent_today
+              - comparison
             default: dynamics
         - name: date_from
           in: query
@@ -2524,6 +2736,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: include_drafts
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Файл Excel (.xlsx).
@@ -3324,6 +3542,149 @@ components:
           format: date
         is_current:
           type: boolean
+    GroupNameHistoryEntry:
+      type: object
+      required:
+        - id
+        - group_id
+        - name
+        - from_date
+      properties:
+        id:
+          type: string
+          format: uuid
+        group_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        from_date:
+          type: string
+          format: date
+        to_date:
+          type:
+            - string
+            - 'null'
+          format: date
+    RolloverNameOverride:
+      type: object
+      required:
+        - group_id
+        - new_name
+      properties:
+        group_id:
+          type: string
+          format: uuid
+        new_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+    RolloverPreviewRequest:
+      type: object
+      required:
+        - academic_year_id
+      properties:
+        academic_year_id:
+          type: string
+          format: uuid
+        max_course:
+          type: integer
+          minimum: 1
+          maximum: 8
+          default: 5
+    RolloverAction:
+      type: string
+      enum:
+        - promote
+        - graduate
+    RolloverPreviewItem:
+      type: object
+      required:
+        - group_id
+        - faculty_name
+        - current_name
+        - proposed_name
+        - current_course
+        - next_course
+        - action
+        - students_count
+        - has_conflict
+      properties:
+        group_id:
+          type: string
+          format: uuid
+        faculty_name:
+          type: string
+        current_name:
+          type: string
+        proposed_name:
+          type: string
+        current_course:
+          type: integer
+        next_course:
+          type: integer
+        action:
+          $ref: '#/components/schemas/RolloverAction'
+        students_count:
+          type: integer
+        has_conflict:
+          type: boolean
+    RolloverPreviewResponse:
+      type: object
+      required:
+        - academic_year_id
+        - academic_year_name
+        - max_course
+        - items
+      properties:
+        academic_year_id:
+          type: string
+          format: uuid
+        academic_year_name:
+          type: string
+        max_course:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RolloverPreviewItem'
+    RolloverAcademicYearRequest:
+      type: object
+      required:
+        - academic_year_id
+      properties:
+        academic_year_id:
+          type: string
+          format: uuid
+        max_course:
+          type: integer
+          minimum: 1
+          maximum: 8
+          default: 5
+        overrides:
+          type: array
+          items:
+            $ref: '#/components/schemas/RolloverNameOverride'
+    RolloverAcademicYearResponse:
+      type: object
+      required:
+        - academic_year_id
+        - academic_year_name
+        - groups_promoted
+        - groups_graduated
+        - students_graduated
+      properties:
+        academic_year_id:
+          type: string
+          format: uuid
+        academic_year_name:
+          type: string
+        groups_promoted:
+          type: integer
+        groups_graduated:
+          type: integer
+        students_graduated:
+          type: integer
     StudentStatus:
       type: string
       enum:
@@ -4354,6 +4715,7 @@ components:
         - report_type_name
         - status
         - is_late
+        - returns_count
       properties:
         group_id:
           type: string
@@ -4385,6 +4747,35 @@ components:
           format: date-time
         is_late:
           type: boolean
+        returns_count:
+          type: integer
+    DisciplineReturnEntry:
+      type: object
+      required:
+        - report_id
+        - group_name
+        - faculty_name
+        - report_type_name
+        - actor_name
+        - comment
+        - created_at
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        group_name:
+          type: string
+        faculty_name:
+          type: string
+        report_type_name:
+          type: string
+        actor_name:
+          type: string
+        comment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
     DisciplineSummaryResponse:
       type: object
       required:
@@ -4395,7 +4786,9 @@ components:
         - on_time_count
         - late_count
         - missing_count
+        - returned_count
         - items
+        - returns
       properties:
         date:
           type: string
@@ -4416,10 +4809,130 @@ components:
           type: integer
         missing_count:
           type: integer
+        returned_count:
+          type: integer
         items:
           type: array
           items:
             $ref: '#/components/schemas/DisciplineItem'
+        returns:
+          type: array
+          items:
+            $ref: '#/components/schemas/DisciplineReturnEntry'
+    AbsentStudentTodayItem:
+      type: object
+      required:
+        - student_id
+        - full_name
+        - group_id
+        - group_name
+        - faculty_id
+        - faculty_name
+        - report_id
+        - report_type_name
+        - report_status
+        - counts_as_absence
+        - document_provided
+      properties:
+        student_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        group_id:
+          type: string
+          format: uuid
+        group_name:
+          type: string
+        faculty_id:
+          type: string
+          format: uuid
+        faculty_name:
+          type: string
+        report_id:
+          type: string
+          format: uuid
+        report_type_name:
+          type: string
+        report_status:
+          type: string
+        reason_name:
+          type:
+            - string
+            - 'null'
+        counts_as_absence:
+          type: boolean
+        comment:
+          type:
+            - string
+            - 'null'
+        document_provided:
+          type: boolean
+    AbsentTodayResponse:
+      type: object
+      required:
+        - date
+        - items
+      properties:
+        date:
+          type: string
+          format: date
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AbsentStudentTodayItem'
+    ComparisonRow:
+      type: object
+      required:
+        - id
+        - name
+        - reports_count
+        - total_students
+        - present_count
+        - absent_count
+        - late_count
+        - attendance_percent
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        faculty_name:
+          type:
+            - string
+            - 'null'
+        reports_count:
+          type: integer
+        total_students:
+          type: integer
+        present_count:
+          type: integer
+        absent_count:
+          type: integer
+        late_count:
+          type: integer
+        attendance_percent:
+          type: number
+    ComparisonResponse:
+      type: object
+      required:
+        - by_faculty
+        - by_group
+      properties:
+        by_faculty:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComparisonRow'
+        by_group:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComparisonRow'
     AuditLogEntry:
       type: object
       required:
@@ -4524,6 +5037,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportRowError'
+    ImportedUserCredential:
+      type: object
+      required:
+        - username
+        - full_name
+        - role
+        - temporary_password
+      properties:
+        username:
+          type: string
+        full_name:
+          type: string
+        role:
+          type: string
+        faculty_code:
+          type: string
+        temporary_password:
+          type: string
     ImportApplyResponse:
       type: object
       required:
@@ -4539,6 +5070,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportRowError'
+        created_credentials:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportedUserCredential'
     TransferDormitoryStudentsRequest:
       type: object
       properties:
@@ -4558,39 +5093,6 @@ components:
         - moved_count
       properties:
         moved_count:
-          type: integer
-    RolloverAcademicYearRequest:
-      type: object
-      required:
-        - academic_year_id
-      properties:
-        academic_year_id:
-          type: string
-          format: uuid
-        max_course:
-          type: integer
-          minimum: 1
-          maximum: 8
-          default: 5
-    RolloverAcademicYearResponse:
-      type: object
-      required:
-        - academic_year_id
-        - academic_year_name
-        - groups_promoted
-        - groups_graduated
-        - students_graduated
-      properties:
-        academic_year_id:
-          type: string
-          format: uuid
-        academic_year_name:
-          type: string
-        groups_promoted:
-          type: integer
-        groups_graduated:
-          type: integer
-        students_graduated:
           type: integer
     ReportHistoryDiffItem:
       type: object

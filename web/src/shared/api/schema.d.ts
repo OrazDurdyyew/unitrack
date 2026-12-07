@@ -368,6 +368,28 @@ export interface paths {
         patch: operations["updateStudyGroup"];
         trace?: never;
     };
+    "/study-groups/{id}/name-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * История переименований учебной группы
+         * @description Возвращает хронологию названий группы из таблицы `group_name_history`.
+         */
+        get: operations["listStudyGroupNameHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/academic-years": {
         parameters: {
             query?: never;
@@ -432,6 +454,26 @@ export interface paths {
          * @description Переключает текущий учебный год, повышает курсы активных групп и переводит выпускные курсы в статус graduated. Доступно ректорату.
          */
         post: operations["rolloverAcademicYear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/academic-years/rollover/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Предпросмотр перевода групп на новый учебный год
+         * @description Рассчитывает предлагаемые новые названия групп и выпуск до изменения базы данных.
+         */
+        post: operations["previewRolloverAcademicYear"];
         delete?: never;
         options?: never;
         head?: never;
@@ -973,6 +1015,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/absent-today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список отсутствующих студентов за дату
+         * @description Возвращает объединённый список отсутствующих и опоздавших студентов с указанием причины и справки.
+         */
+        get: operations["listAbsentToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Сравнение групп и факультетов за период
+         * @description Возвращает агрегированную статистику посещаемости по факультетам и учебным группам за период.
+         */
+        get: operations["getAnalyticsComparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/risk-students": {
         parameters: {
             query?: never;
@@ -1459,6 +1541,64 @@ export interface components {
             ends_at?: string;
             is_current?: boolean;
         };
+        GroupNameHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            group_id: string;
+            name: string;
+            /** Format: date */
+            from_date: string;
+            /** Format: date */
+            to_date?: string | null;
+        };
+        RolloverNameOverride: {
+            /** Format: uuid */
+            group_id: string;
+            new_name: string;
+        };
+        RolloverPreviewRequest: {
+            /** Format: uuid */
+            academic_year_id: string;
+            /** @default 5 */
+            max_course: number;
+        };
+        /** @enum {string} */
+        RolloverAction: "promote" | "graduate";
+        RolloverPreviewItem: {
+            /** Format: uuid */
+            group_id: string;
+            faculty_name: string;
+            current_name: string;
+            proposed_name: string;
+            current_course: number;
+            next_course: number;
+            action: components["schemas"]["RolloverAction"];
+            students_count: number;
+            has_conflict: boolean;
+        };
+        RolloverPreviewResponse: {
+            /** Format: uuid */
+            academic_year_id: string;
+            academic_year_name: string;
+            max_course: number;
+            items: components["schemas"]["RolloverPreviewItem"][];
+        };
+        RolloverAcademicYearRequest: {
+            /** Format: uuid */
+            academic_year_id: string;
+            /** @default 5 */
+            max_course: number;
+            overrides?: components["schemas"]["RolloverNameOverride"][];
+        };
+        RolloverAcademicYearResponse: {
+            /** Format: uuid */
+            academic_year_id: string;
+            academic_year_name: string;
+            groups_promoted: number;
+            groups_graduated: number;
+            students_graduated: number;
+        };
         /**
          * @description Статус обучения студента.
          * @enum {string}
@@ -1873,6 +2013,18 @@ export interface components {
             /** Format: date-time */
             submitted_at?: string | null;
             is_late: boolean;
+            returns_count: number;
+        };
+        DisciplineReturnEntry: {
+            /** Format: uuid */
+            report_id: string;
+            group_name: string;
+            faculty_name: string;
+            report_type_name: string;
+            actor_name: string;
+            comment: string;
+            /** Format: date-time */
+            created_at: string;
         };
         DisciplineSummaryResponse: {
             /** Format: date */
@@ -1884,7 +2036,51 @@ export interface components {
             on_time_count: number;
             late_count: number;
             missing_count: number;
+            returned_count: number;
             items: components["schemas"]["DisciplineItem"][];
+            returns: components["schemas"]["DisciplineReturnEntry"][];
+        };
+        AbsentStudentTodayItem: {
+            /** Format: uuid */
+            student_id: string;
+            full_name: string;
+            /** Format: uuid */
+            group_id: string;
+            group_name: string;
+            /** Format: uuid */
+            faculty_id: string;
+            faculty_name: string;
+            /** Format: uuid */
+            report_id: string;
+            report_type_name: string;
+            report_status: string;
+            reason_name?: string | null;
+            counts_as_absence: boolean;
+            comment?: string | null;
+            document_provided: boolean;
+        };
+        AbsentTodayResponse: {
+            /** Format: date */
+            date: string;
+            items: components["schemas"]["AbsentStudentTodayItem"][];
+        };
+        ComparisonRow: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            faculty_id?: string | null;
+            faculty_name?: string | null;
+            reports_count: number;
+            total_students: number;
+            present_count: number;
+            absent_count: number;
+            late_count: number;
+            attendance_percent: number;
+        };
+        ComparisonResponse: {
+            by_faculty: components["schemas"]["ComparisonRow"][];
+            by_group: components["schemas"]["ComparisonRow"][];
         };
         AuditLogEntry: {
             /** Format: uuid */
@@ -1928,10 +2124,18 @@ export interface components {
             valid_rows: number;
             errors: components["schemas"]["ImportRowError"][];
         };
+        ImportedUserCredential: {
+            username: string;
+            full_name: string;
+            role: string;
+            faculty_code?: string;
+            temporary_password: string;
+        };
         ImportApplyResponse: {
             created_count: number;
             skipped_count: number;
             errors: components["schemas"]["ImportRowError"][];
+            created_credentials?: components["schemas"]["ImportedUserCredential"][];
         };
         TransferDormitoryStudentsRequest: {
             /**
@@ -1947,20 +2151,6 @@ export interface components {
         };
         TransferDormitoryStudentsResponse: {
             moved_count: number;
-        };
-        RolloverAcademicYearRequest: {
-            /** Format: uuid */
-            academic_year_id: string;
-            /** @default 5 */
-            max_course: number;
-        };
-        RolloverAcademicYearResponse: {
-            /** Format: uuid */
-            academic_year_id: string;
-            academic_year_name: string;
-            groups_promoted: number;
-            groups_graduated: number;
-            students_graduated: number;
         };
         ReportHistoryDiffItem: {
             /** Format: uuid */
@@ -3136,6 +3326,57 @@ export interface operations {
             };
         };
     };
+    listStudyGroupNameHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description История названий группы. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["GroupNameHistoryEntry"][];
+                    };
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Группа не найдена. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listAcademicYears: {
         parameters: {
             query?: never;
@@ -3389,6 +3630,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RolloverAcademicYearResponse"];
+                };
+            };
+            /** @description Ошибка валидации. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Учебный год не найден. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewRolloverAcademicYear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloverPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Предпросмотр перевода. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloverPreviewResponse"];
                 };
             };
             /** @description Ошибка валидации. */
@@ -4853,6 +5154,7 @@ export interface operations {
                 /** @description Дата в формате YYYY-MM-DD (по умолчанию сегодня по Asia/Ashgabat). */
                 date?: string;
                 faculty_id?: string;
+                include_drafts?: boolean;
             };
             header?: never;
             path?: never;
@@ -4871,6 +5173,92 @@ export interface operations {
             };
             /** @description Не авторизован. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAbsentToday: {
+        parameters: {
+            query?: {
+                date?: string;
+                faculty_id?: string;
+                group_id?: string;
+                include_drafts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список отсутствующих за дату. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsentTodayResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAnalyticsComparison: {
+        parameters: {
+            query?: {
+                date_from?: string;
+                date_to?: string;
+                faculty_id?: string;
+                include_drafts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сравнение групп и факультетов. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComparisonResponse"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4921,6 +5309,7 @@ export interface operations {
                 date_from?: string;
                 date_to?: string;
                 faculty_id?: string;
+                include_drafts?: boolean;
             };
             header?: never;
             path?: never;
@@ -4963,6 +5352,7 @@ export interface operations {
                 date_from?: string;
                 date_to?: string;
                 faculty_id?: string;
+                include_drafts?: boolean;
             };
             header?: never;
             path?: never;
@@ -5043,10 +5433,11 @@ export interface operations {
     exportAnalyticsXlsx: {
         parameters: {
             query?: {
-                kind?: "today" | "dynamics" | "risk";
+                kind?: "today" | "dynamics" | "risk" | "absent_today" | "comparison";
                 date_from?: string;
                 date_to?: string;
                 faculty_id?: string;
+                include_drafts?: boolean;
             };
             header?: never;
             path?: never;

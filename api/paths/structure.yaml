@@ -602,6 +602,95 @@ academicYearById:
             schema:
               $ref: ../components/problem.yaml#/Problem
 
+academicYearsRolloverPreview:
+  post:
+    operationId: previewRolloverAcademicYear
+    tags: [structure]
+    summary: Предпросмотр перевода групп на новый учебный год
+    description: Рассчитывает предлагаемые новые названия групп и выпуск до изменения базы данных.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/RolloverPreviewRequest"
+    responses:
+      "200":
+        description: Предпросмотр перевода.
+        content:
+          application/json:
+            schema:
+              $ref: "#/RolloverPreviewResponse"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Учебный год не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+studyGroupNameHistory:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  get:
+    operationId: listStudyGroupNameHistory
+    tags: [structure]
+    summary: История переименований учебной группы
+    description: Возвращает хронологию названий группы из таблицы `group_name_history`.
+    responses:
+      "200":
+        description: История названий группы.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/GroupNameHistoryEntry"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Группа не найдена.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
 academicYearsRollover:
   post:
     operationId: rolloverAcademicYear
@@ -976,6 +1065,107 @@ UpdateAcademicYearRequest:
     is_current:
       type: boolean
 
+RolloverNameOverride:
+  type: object
+  required: [group_id, new_name]
+  properties:
+    group_id:
+      type: string
+      format: uuid
+    new_name:
+      type: string
+      minLength: 1
+      maxLength: 64
+
+RolloverPreviewRequest:
+  type: object
+  required: [academic_year_id]
+  properties:
+    academic_year_id:
+      type: string
+      format: uuid
+    max_course:
+      type: integer
+      minimum: 1
+      maximum: 8
+      default: 5
+
+RolloverAction:
+  type: string
+  enum: [promote, graduate]
+
+RolloverPreviewItem:
+  type: object
+  required:
+    [
+      group_id,
+      faculty_name,
+      current_name,
+      proposed_name,
+      current_course,
+      next_course,
+      action,
+      students_count,
+      has_conflict,
+    ]
+  properties:
+    group_id:
+      type: string
+      format: uuid
+    faculty_name:
+      type: string
+    current_name:
+      type: string
+    proposed_name:
+      type: string
+    current_course:
+      type: integer
+    next_course:
+      type: integer
+    action:
+      $ref: "#/RolloverAction"
+    students_count:
+      type: integer
+    has_conflict:
+      type: boolean
+
+RolloverPreviewResponse:
+  type: object
+  required: [academic_year_id, academic_year_name, max_course, items]
+  properties:
+    academic_year_id:
+      type: string
+      format: uuid
+    academic_year_name:
+      type: string
+    max_course:
+      type: integer
+    items:
+      type: array
+      items:
+        $ref: "#/RolloverPreviewItem"
+
+GroupNameHistoryEntry:
+  type: object
+  required: [id, group_id, name, from_date]
+  properties:
+    id:
+      type: string
+      format: uuid
+    group_id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    from_date:
+      type: string
+      format: date
+    to_date:
+      type:
+        - string
+        - "null"
+      format: date
+
 RolloverAcademicYearRequest:
   type: object
   required: [academic_year_id]
@@ -988,6 +1178,10 @@ RolloverAcademicYearRequest:
       minimum: 1
       maximum: 8
       default: 5
+    overrides:
+      type: array
+      items:
+        $ref: "#/RolloverNameOverride"
 
 RolloverAcademicYearResponse:
   type: object

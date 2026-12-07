@@ -74,12 +74,16 @@ paths:
     $ref: ./paths/structure.yaml#/studyGroups
   /study-groups/{id}:
     $ref: ./paths/structure.yaml#/studyGroupById
+  /study-groups/{id}/name-history:
+    $ref: ./paths/structure.yaml#/studyGroupNameHistory
   /academic-years:
     $ref: ./paths/structure.yaml#/academicYears
   /academic-years/{id}:
     $ref: ./paths/structure.yaml#/academicYearById
   /academic-years/rollover:
     $ref: ./paths/structure.yaml#/academicYearsRollover
+  /academic-years/rollover/preview:
+    $ref: ./paths/structure.yaml#/academicYearsRolloverPreview
   /students:
     $ref: ./paths/students.yaml#/students
   /students/{id}:
@@ -128,6 +132,10 @@ paths:
     $ref: ./paths/notifications.yaml#/notificationsReadAll
   /analytics/today:
     $ref: ./paths/analytics.yaml#/analyticsToday
+  /analytics/absent-today:
+    $ref: ./paths/analytics.yaml#/analyticsAbsentToday
+  /analytics/comparison:
+    $ref: ./paths/analytics.yaml#/analyticsComparison
   /analytics/risk-students:
     $ref: ./paths/analytics.yaml#/analyticsRiskStudents
   /analytics/dynamics:
@@ -240,6 +248,22 @@ components:
       $ref: ./paths/structure.yaml#/CreateAcademicYearRequest
     UpdateAcademicYearRequest:
       $ref: ./paths/structure.yaml#/UpdateAcademicYearRequest
+    GroupNameHistoryEntry:
+      $ref: ./paths/structure.yaml#/GroupNameHistoryEntry
+    RolloverNameOverride:
+      $ref: ./paths/structure.yaml#/RolloverNameOverride
+    RolloverPreviewRequest:
+      $ref: ./paths/structure.yaml#/RolloverPreviewRequest
+    RolloverAction:
+      $ref: ./paths/structure.yaml#/RolloverAction
+    RolloverPreviewItem:
+      $ref: ./paths/structure.yaml#/RolloverPreviewItem
+    RolloverPreviewResponse:
+      $ref: ./paths/structure.yaml#/RolloverPreviewResponse
+    RolloverAcademicYearRequest:
+      $ref: ./paths/structure.yaml#/RolloverAcademicYearRequest
+    RolloverAcademicYearResponse:
+      $ref: ./paths/structure.yaml#/RolloverAcademicYearResponse
     StudentStatus:
       $ref: ./paths/students.yaml#/StudentStatus
     Student:
@@ -330,8 +354,18 @@ components:
       $ref: ./paths/analytics.yaml#/DisciplineStatus
     DisciplineItem:
       $ref: ./paths/analytics.yaml#/DisciplineItem
+    DisciplineReturnEntry:
+      $ref: ./paths/analytics.yaml#/DisciplineReturnEntry
     DisciplineSummaryResponse:
       $ref: ./paths/analytics.yaml#/DisciplineSummaryResponse
+    AbsentStudentTodayItem:
+      $ref: ./paths/analytics.yaml#/AbsentStudentTodayItem
+    AbsentTodayResponse:
+      $ref: ./paths/analytics.yaml#/AbsentTodayResponse
+    ComparisonRow:
+      $ref: ./paths/analytics.yaml#/ComparisonRow
+    ComparisonResponse:
+      $ref: ./paths/analytics.yaml#/ComparisonResponse
     AuditLogEntry:
       $ref: ./paths/analytics.yaml#/AuditLogEntry
     AuditLogListResponse:
@@ -344,5 +378,7 @@ components:
       $ref: ./paths/imports.yaml#/ImportRowError
     ImportPreviewResponse:
       $ref: ./paths/imports.yaml#/ImportPreviewResponse
+    ImportedUserCredential:
+      $ref: ./paths/imports.yaml#/ImportedUserCredential
     ImportApplyResponse:
       $ref: ./paths/imports.yaml#/ImportApplyResponse

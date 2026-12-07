@@ -22,6 +22,12 @@ analyticsToday:
         schema:
           type: string
           format: uuid
+      - name: include_drafts
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
     responses:
       "200":
         description: Оперативная сводка.
@@ -141,6 +147,12 @@ analyticsDynamics:
         schema:
           type: string
           format: uuid
+      - name: include_drafts
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
     responses:
       "200":
         description: Динамика посещаемости.
@@ -186,6 +198,12 @@ analyticsReasons:
         schema:
           type: string
           format: uuid
+      - name: include_drafts
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
     responses:
       "200":
         description: Сводка причин отсутствия.
@@ -257,7 +275,7 @@ analyticsExportXlsx:
         required: false
         schema:
           type: string
-          enum: [today, dynamics, risk]
+          enum: [today, dynamics, risk, absent_today, comparison]
           default: dynamics
       - name: date_from
         in: query
@@ -277,6 +295,12 @@ analyticsExportXlsx:
         schema:
           type: string
           format: uuid
+      - name: include_drafts
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
     responses:
       "200":
         description: Файл Excel (.xlsx).
@@ -524,7 +548,7 @@ DisciplineStatus:
 
 DisciplineItem:
   type: object
-  required: [group_id, group_name, faculty_name, report_type_id, report_type_name, status, is_late]
+  required: [group_id, group_name, faculty_name, report_type_id, report_type_name, status, is_late, returns_count]
   properties:
     group_id:
       type: string
@@ -556,10 +580,33 @@ DisciplineItem:
       format: date-time
     is_late:
       type: boolean
+    returns_count:
+      type: integer
+
+DisciplineReturnEntry:
+  type: object
+  required: [report_id, group_name, faculty_name, report_type_name, actor_name, comment, created_at]
+  properties:
+    report_id:
+      type: string
+      format: uuid
+    group_name:
+      type: string
+    faculty_name:
+      type: string
+    report_type_name:
+      type: string
+    actor_name:
+      type: string
+    comment:
+      type: string
+    created_at:
+      type: string
+      format: date-time
 
 DisciplineSummaryResponse:
   type: object
-  required: [date, is_working_day, day_type, expected_count, on_time_count, late_count, missing_count, items]
+  required: [date, is_working_day, day_type, expected_count, on_time_count, late_count, missing_count, returned_count, items, returns]
   properties:
     date:
       type: string
@@ -580,7 +627,210 @@ DisciplineSummaryResponse:
       type: integer
     missing_count:
       type: integer
+    returned_count:
+      type: integer
     items:
       type: array
       items:
         $ref: "#/DisciplineItem"
+    returns:
+      type: array
+      items:
+        $ref: "#/DisciplineReturnEntry"
+
+analyticsAbsentToday:
+  get:
+    operationId: listAbsentToday
+    tags: [analytics]
+    summary: Список отсутствующих студентов за дату
+    description: Возвращает объединённый список отсутствующих и опоздавших студентов с указанием причины и справки.
+    parameters:
+      - name: date
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: faculty_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: group_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: include_drafts
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+    responses:
+      "200":
+        description: Список отсутствующих за дату.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AbsentTodayResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+AbsentStudentTodayItem:
+  type: object
+  required: [student_id, full_name, group_id, group_name, faculty_id, faculty_name, report_id, report_type_name, report_status, counts_as_absence, document_provided]
+  properties:
+    student_id:
+      type: string
+      format: uuid
+    full_name:
+      type: string
+    group_id:
+      type: string
+      format: uuid
+    group_name:
+      type: string
+    faculty_id:
+      type: string
+      format: uuid
+    faculty_name:
+      type: string
+    report_id:
+      type: string
+      format: uuid
+    report_type_name:
+      type: string
+    report_status:
+      type: string
+    reason_name:
+      type:
+        - string
+        - "null"
+    counts_as_absence:
+      type: boolean
+    comment:
+      type:
+        - string
+        - "null"
+    document_provided:
+      type: boolean
+
+AbsentTodayResponse:
+  type: object
+  required: [date, items]
+  properties:
+    date:
+      type: string
+      format: date
+    items:
+      type: array
+      items:
+        $ref: "#/AbsentStudentTodayItem"
+
+analyticsComparison:
+  get:
+    operationId: getAnalyticsComparison
+    tags: [analytics]
+    summary: Сравнение групп и факультетов за период
+    description: Возвращает агрегированную статистику посещаемости по факультетам и учебным группам за период.
+    parameters:
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: faculty_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: include_drafts
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+    responses:
+      "200":
+        description: Сравнение групп и факультетов.
+        content:
+          application/json:
+            schema:
+              $ref: "#/ComparisonResponse"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+ComparisonRow:
+  type: object
+  required: [id, name, reports_count, total_students, present_count, absent_count, late_count, attendance_percent]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    faculty_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    faculty_name:
+      type:
+        - string
+        - "null"
+    reports_count:
+      type: integer
+    total_students:
+      type: integer
+    present_count:
+      type: integer
+    absent_count:
+      type: integer
+    late_count:
+      type: integer
+    attendance_percent:
+      type: number
+
+ComparisonResponse:
+  type: object
+  required: [by_faculty, by_group]
+  properties:
+    by_faculty:
+      type: array
+      items:
+        $ref: "#/ComparisonRow"
+    by_group:
+      type: array
+      items:
+        $ref: "#/ComparisonRow"

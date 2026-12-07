@@ -190,6 +190,21 @@ ImportPreviewResponse:
       items:
         $ref: "#/ImportRowError"
 
+ImportedUserCredential:
+  type: object
+  required: [username, full_name, role, temporary_password]
+  properties:
+    username:
+      type: string
+    full_name:
+      type: string
+    role:
+      type: string
+    faculty_code:
+      type: string
+    temporary_password:
+      type: string
+
 ImportApplyResponse:
   type: object
   required: [created_count, skipped_count, errors]
@@ -202,3 +217,7 @@ ImportApplyResponse:
       type: array
       items:
         $ref: "#/ImportRowError"
+    created_credentials:
+      type: array
+      items:
+        $ref: "#/ImportedUserCredential"
