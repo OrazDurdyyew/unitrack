@@ -1,6 +1,6 @@
 # Состояние работ
 
-Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-06.
+Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-07.
 
 ## Сделано
 
@@ -39,12 +39,16 @@
   - Бэкенд (`67b4fa7`): встроенная `tzdata`, динамический часовой пояс вуза, валидация и хранение `custom_fields`, курсорная пагинация `study-groups`, применение правил `institution_settings` (`max_backdate_days`, `allow_adhoc_reports`, `timezone`) и `report_types` (`faculty_id`, `weekdays` с учётом `academic_calendar`, `allow_multiple_per_day`) при создании отчёта, динамический `nextStatusOnSubmit` по матрице прав, корректный учёт `counts_as_absence` и метрика `late_count` в `Today`/`Dynamics`/`ExportAnalyticsXlsx`, серверный запрет API до смены временного пароля (`EnforcePasswordChange`), rate limit API `60/сек` на пользователя, очистка истёкших `refresh_tokens`. Все пакеты `go test -count=1 ./...` на PostgreSQL зелёные.
   - Веб-панель (`a099363`): отображение названия/краткого названия вуза, `default_locale` и `timezone` на уровне приложения, формы и карточки `custom_fields` для студентов и групп, фильтрация типов отчётов в `CreateReportDialog.vue`, карточки/таблицы/CSV `late_count`, кликабельный переход и локализация в `NotificationsButton.vue`, авто-пагинация списков без обрезания на 100 записях. `web:lint` (0 ошибок), 31/31 `vitest`, `vite build` зелёные; локальный Docker-стенд (`http://localhost:8090/`) обновлён и проверен (`HTTP 200`).
 
+- **Блок 2 аудита — расширенная аналитика, предпросмотр rollover и пароли импорта — написано, проверено локально (2026-12-07):**
+  - Контракт OpenAPI (`324ebaf`): добавлены `GET /analytics/absent-today`, `GET /analytics/comparison`, возвраты в `GET /analytics/discipline`, переключатель `include_drafts` в аналитике и `.xlsx` (`absent_today`, `comparison`), `POST /academic-years/rollover/preview`, `overrides` в `POST /academic-years/rollover`, `GET /study-groups/{id}/name-history`, `created_credentials` в `POST /imports/users/apply`.
+  - Бэкенд (`1936922`): реализованы `AbsentToday` (без персонального телефона), `Comparison` (факультеты/группы, `late_count`), возвраты из `report_history` в `Discipline`, режимы `*WithOptions(..., includeDrafts)`, `PreviewRolloverAcademicYear`, `RolloverAcademicYearWithOverrides`, `ListStudyGroupNameHistory`, опциональный столбец `password` и `GenerateTemporaryPassword()` (`crypto/rand`, 12 символов без `0/O/1/l/I`) с однократным возвратом `created_credentials` без записи паролей в `audit_log`. Все пакеты `go test -count=1 ./...` на PostgreSQL зелёные.
+  - Веб-панель (`ec2ff39`): вкладки «Отсутствующие сегодня» (`AbsentTodayPanel.vue`) и «Сравнение» (`ComparisonPanel.vue`), переключатель «С учётом черновиков» (`AnalyticsPage.vue`, `DynamicsReasonsPanel.vue`), счётчик и лента возвратов в `DisciplinePanel.vue`, двухшаговый диалог предпросмотра/правки названий при переводе учебного года (`RolloverDialog.vue`, `AcademicYearsTab.vue`), карточка истории названий группы в `GroupDetailPage.vue`, таблица временных паролей и выгрузка CSV после импорта сотрудников (`ImportStudentsDialog.vue`). `web:lint` (0 ошибок), 31/31 `vitest`, `vite build` зелёные; `backend/bin/api-linux` пересобран, контейнеры `unitrack-api` и `unitrack-web` перезапущены и проверены (`HTTP 200`).
+
 ## Следующее (по отдельным планам этапов)
 
-1. **Блок 2 аудита:** аналитические разрезы («Отсутствующие сегодня», сравнение групп/факультетов, возвраты в дисциплине, переключатель черновики/утверждённые), предпросмотр/правка переименования при `rollover` + показ `group_name_history`, автогенерация и выгрузка временных паролей при импорте пользователей.
-2. **Блок 3 (Этап 6 / техдолг):** перенос 10 админ-эндпоинтов из `handlers_admin_config.go` в OpenAPI (ADR 0002), `sqlc` (ADR 0003), тесты `settings`/`audit`/`reasons`, Playwright E2E, `govulncheck`/`pnpm audit`, cron-бэкапы и TLS.
-3. **Блок 4 (Этапы 7–9):** Android offline-first клиент и серверные модули `sync` и `apk`.
-4. Открытые вопросы к заказчику — проектный документ §14.
+1. **Блок 3 (Этап 6 / техдолг):** перенос 10 админ-эндпоинтов из `handlers_admin_config.go` в OpenAPI (ADR 0002), `sqlc` (ADR 0003), тесты `settings`/`audit`/`reasons`, Playwright E2E, `govulncheck`/`pnpm audit`, cron-бэкапы и TLS.
+2. **Блок 4 (Этапы 7–9):** Android offline-first клиент и серверные модули `sync` и `apk`.
+3. Открытые вопросы к заказчику — проектный документ §14.
 
 ## Особенности локальной среды (не правила проекта)
 
