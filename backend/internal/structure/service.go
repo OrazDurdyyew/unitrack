@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -636,6 +637,36 @@ type RolloverResult struct {
 	StudentsGraduated int
 }
 
+// GroupNameHistoryEntry описывает историческое название учебной группы.
+type GroupNameHistoryEntry struct {
+	ID       uuid.UUID
+	GroupID  uuid.UUID
+	Name     string
+	FromDate time.Time
+	ToDate   *time.Time
+}
+
+// RolloverPreviewItem описывает предполагаемое действие для конкретной группы при переходе учебного года.
+type RolloverPreviewItem struct {
+	GroupID       uuid.UUID
+	FacultyName   string
+	CurrentName   string
+	ProposedName  string
+	CurrentCourse int
+	NextCourse    int
+	Action        string
+	StudentsCount int
+	HasConflict   bool
+}
+
+// RolloverPreviewResult содержит предпросмотр массового перевода групп.
+type RolloverPreviewResult struct {
+	AcademicYearID   uuid.UUID
+	AcademicYearName string
+	MaxCourse        int
+	Items            []RolloverPreviewItem
+}
+
 var groupCourseDigits = regexp.MustCompile(`(\D|^)([1-9])(\d{2})(\D|$)`)
 
 func bumpGroupNameCourse(name string, nextCourse int) string {
@@ -645,9 +676,149 @@ func bumpGroupNameCourse(name string, nextCourse int) string {
 	return groupCourseDigits.ReplaceAllString(name, "${1}"+strconv.Itoa(nextCourse)+"${3}${4}")
 }
 
+// ListStudyGroupNameHistory возвращает историю переименований учебной группы от новых к старым.
+func (s *Service) ListStudyGroupNameHistory(ctx context.Context, groupID uuid.UUID) ([]GroupNameHistoryEntry, error) {
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM study_groups WHERE id = $1)`, groupID).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("проверка группы для истории: %w", err)
+	}
+	if !exists {
+		return nil, ErrNotFound
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, group_id, name, from_date, to_date
+		FROM group_name_history
+		WHERE group_id = $1
+		ORDER BY from_date DESC, created_at DESC
+	`, groupID)
+	if err != nil {
+		return nil, fmt.Errorf("история названий группы: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]GroupNameHistoryEntry, 0)
+	for rows.Next() {
+		var entry GroupNameHistoryEntry
+		if err := rows.Scan(&entry.ID, &entry.GroupID, &entry.Name, &entry.FromDate, &entry.ToDate); err != nil {
+			return nil, fmt.Errorf("чтение истории названия группы: %w", err)
+		}
+		out = append(out, entry)
+	}
+	return out, rows.Err()
+}
+
+// PreviewRolloverAcademicYear моделирует переход групп на целевой учебный год без изменения базы данных.
+func (s *Service) PreviewRolloverAcademicYear(ctx context.Context, targetYearID uuid.UUID, maxCourse int) (RolloverPreviewResult, error) {
+	if maxCourse < 1 || maxCourse > 8 {
+		maxCourse = 5
+	}
+	var year AcademicYear
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, name, start_year, starts_at, ends_at, is_current
+		FROM academic_years WHERE id = $1
+	`, targetYearID).Scan(&year.ID, &year.Name, &year.StartYear, &year.StartsAt, &year.EndsAt, &year.IsCurrent)
+	if err != nil {
+		return RolloverPreviewResult{}, mapPGError("поиск учебного года", err)
+	}
+
+	currentStartYear := s.currentStartYear(ctx)
+
+	occupied := make(map[uuid.UUID]map[string]uuid.UUID)
+	occRows, err := s.pool.Query(ctx, `SELECT id, faculty_id, name FROM study_groups`)
+	if err != nil {
+		return RolloverPreviewResult{}, fmt.Errorf("загрузка занятых названий групп: %w", err)
+	}
+	defer occRows.Close()
+	for occRows.Next() {
+		var gid, fid uuid.UUID
+		var gname string
+		if err := occRows.Scan(&gid, &fid, &gname); err != nil {
+			return RolloverPreviewResult{}, fmt.Errorf("чтение названия группы: %w", err)
+		}
+		if occupied[fid] == nil {
+			occupied[fid] = make(map[string]uuid.UUID)
+		}
+		occupied[fid][gname] = gid
+	}
+	if err := occRows.Err(); err != nil {
+		return RolloverPreviewResult{}, err
+	}
+	occRows.Close()
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT sg.id, sg.faculty_id, f.name, sg.name, sg.admission_year,
+		       (SELECT COUNT(*)::int FROM students st WHERE st.group_id = sg.id AND st.status = 'studying' AND st.is_active = true) AS students_count
+		FROM study_groups sg
+		JOIN faculties f ON f.id = sg.faculty_id
+		WHERE sg.status = 'active'
+		ORDER BY sg.admission_year ASC, sg.name ASC
+	`)
+	if err != nil {
+		return RolloverPreviewResult{}, fmt.Errorf("чтение активных групп для предпросмотра: %w", err)
+	}
+	defer rows.Close()
+
+	res := RolloverPreviewResult{
+		AcademicYearID:   year.ID,
+		AcademicYearName: year.Name,
+		MaxCourse:        maxCourse,
+		Items:            []RolloverPreviewItem{},
+	}
+
+	for rows.Next() {
+		var gid, fid uuid.UUID
+		var facName, curName string
+		var admYear, stCount int
+		if err := rows.Scan(&gid, &fid, &facName, &curName, &admYear, &stCount); err != nil {
+			return RolloverPreviewResult{}, fmt.Errorf("чтение строки предпросмотра перевода: %w", err)
+		}
+		curCourse := computeCourse(currentStartYear, admYear)
+		nextCourse := computeCourse(year.StartYear, admYear)
+		item := RolloverPreviewItem{
+			GroupID:       gid,
+			FacultyName:   facName,
+			CurrentName:   curName,
+			ProposedName:  curName,
+			CurrentCourse: curCourse,
+			NextCourse:    nextCourse,
+			StudentsCount: stCount,
+		}
+		if nextCourse > maxCourse {
+			item.Action = "graduate"
+		} else {
+			item.Action = "promote"
+			proposed := bumpGroupNameCourse(curName, nextCourse)
+			item.ProposedName = proposed
+			if proposed != curName {
+				if facMap := occupied[fid]; facMap != nil {
+					if holder, taken := facMap[proposed]; taken && holder != gid {
+						item.HasConflict = true
+					} else {
+						delete(facMap, curName)
+						facMap[proposed] = gid
+					}
+				}
+			}
+		}
+		res.Items = append(res.Items, item)
+	}
+	return res, rows.Err()
+}
+
 // RolloverAcademicYear переключает текущий учебный год, повышает курсы активных групп
 // (с обновлением названия и истории переименований) и выпускает старшие курсы со студентами.
 func (s *Service) RolloverAcademicYear(ctx context.Context, targetYearID uuid.UUID, maxCourse int) (RolloverResult, error) {
+	return s.RolloverAcademicYearWithOverrides(ctx, targetYearID, maxCourse, nil)
+}
+
+// RolloverAcademicYearWithOverrides выполняет перевод групп на новый учебный год с учётом ручных переименований.
+func (s *Service) RolloverAcademicYearWithOverrides(
+	ctx context.Context,
+	targetYearID uuid.UUID,
+	maxCourse int,
+	overrides map[uuid.UUID]string,
+) (RolloverResult, error) {
 	if maxCourse < 1 || maxCourse > 8 {
 		maxCourse = 5
 	}
@@ -724,6 +895,13 @@ func (s *Service) RolloverAcademicYear(ctx context.Context, targetYearID uuid.UU
 		}
 
 		newName := bumpGroupNameCourse(g.Name, nextCourse)
+		hasOverride := false
+		if overrides != nil {
+			if ov := strings.TrimSpace(overrides[g.ID]); ov != "" {
+				newName = ov
+				hasOverride = true
+			}
+		}
 		if newName != g.Name {
 			var exists bool
 			if err := tx.QueryRow(ctx, `
@@ -733,6 +911,9 @@ func (s *Service) RolloverAcademicYear(ctx context.Context, targetYearID uuid.UU
 				)
 			`, g.FacultyID, newName, g.ID).Scan(&exists); err != nil {
 				return RolloverResult{}, fmt.Errorf("проверка уникальности названия группы: %w", err)
+			}
+			if exists && hasOverride {
+				return RolloverResult{}, ErrConflict
 			}
 			if !exists {
 				if _, err := tx.Exec(ctx, `UPDATE study_groups SET name = $2, updated_at = now() WHERE id = $1`, g.ID, newName); err != nil {

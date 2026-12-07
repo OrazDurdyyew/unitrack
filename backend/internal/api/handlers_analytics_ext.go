@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/OrazDurdyyew/unitrack/backend/internal/analytics"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/api/gen"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/imports"
 	platformauth "github.com/OrazDurdyyew/unitrack/backend/internal/platform/auth"
@@ -95,7 +96,8 @@ func (s *Server) GetAnalyticsDynamics(w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
-	items, err := s.analytics.Dynamics(r.Context(), from, to, facultyID, groupIDs...)
+	includeDrafts := params.IncludeDrafts != nil && *params.IncludeDrafts
+	items, err := s.analytics.DynamicsWithOptions(r.Context(), from, to, facultyID, includeDrafts, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка расчёта динамики", "")
 		return
@@ -132,7 +134,8 @@ func (s *Server) GetAnalyticsReasons(w http.ResponseWriter, r *http.Request, par
 		return
 	}
 	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
-	res, err := s.analytics.ReasonsBreakdown(r.Context(), from, to, facultyID, groupIDs...)
+	includeDrafts := params.IncludeDrafts != nil && *params.IncludeDrafts
+	res, err := s.analytics.ReasonsBreakdownWithOptions(r.Context(), from, to, facultyID, includeDrafts, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка анализа причин", "")
 		return
@@ -180,10 +183,12 @@ func (s *Server) GetAnalyticsDiscipline(w http.ResponseWriter, r *http.Request, 
 	}
 	if empty {
 		httpserver.WriteJSON(w, http.StatusOK, gen.DisciplineSummaryResponse{
-			Date:         toOpenAPIDate(date),
-			IsWorkingDay: date.Weekday() != time.Sunday,
-			DayType:      "working",
-			Items:        []gen.DisciplineItem{},
+			Date:          toOpenAPIDate(date),
+			IsWorkingDay:  date.Weekday() != time.Sunday,
+			DayType:       "working",
+			ReturnedCount: 0,
+			Items:         []gen.DisciplineItem{},
+			Returns:       []gen.DisciplineReturnEntry{},
 		})
 		return
 	}
@@ -205,6 +210,19 @@ func (s *Server) GetAnalyticsDiscipline(w http.ResponseWriter, r *http.Request, 
 			ReportId:       it.ReportID,
 			SubmittedAt:    it.SubmittedAt,
 			IsLate:         it.IsLate,
+			ReturnsCount:   it.ReturnsCount,
+		})
+	}
+	returns := make([]gen.DisciplineReturnEntry, 0, len(sum.Returns))
+	for _, ret := range sum.Returns {
+		returns = append(returns, gen.DisciplineReturnEntry{
+			ReportId:       ret.ReportID,
+			GroupName:      ret.GroupName,
+			FacultyName:    ret.FacultyName,
+			ReportTypeName: ret.ReportTypeName,
+			ActorName:      ret.ActorName,
+			Comment:        ret.Comment,
+			CreatedAt:      ret.CreatedAt,
 		})
 	}
 	httpserver.WriteJSON(w, http.StatusOK, gen.DisciplineSummaryResponse{
@@ -216,7 +234,115 @@ func (s *Server) GetAnalyticsDiscipline(w http.ResponseWriter, r *http.Request, 
 		OnTimeCount:   sum.OnTimeCount,
 		LateCount:     sum.LateCount,
 		MissingCount:  sum.MissingCount,
+		ReturnedCount: sum.ReturnedCount,
 		Items:         items,
+		Returns:       returns,
+	})
+}
+
+func (s *Server) ListAbsentToday(w http.ResponseWriter, r *http.Request, params gen.ListAbsentTodayParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
+	if !ok {
+		return
+	}
+	date := s.institutionTodayUTC(r.Context())
+	if params.Date != nil {
+		date = time.Date(params.Date.Year(), params.Date.Month(), params.Date.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	facultyID, groupIDs, empty, ok := s.resolveAnalyticsScope(w, r, claims, params.FacultyId)
+	if !ok {
+		return
+	}
+	var targetGroupID *uuid.UUID
+	if params.GroupId != nil {
+		gid := uuid.UUID(*params.GroupId)
+		if !s.canAccessGroup(r.Context(), claims, gid) {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к указанной группе", "")
+			return
+		}
+		targetGroupID = &gid
+	}
+	if empty {
+		httpserver.WriteJSON(w, http.StatusOK, gen.AbsentTodayResponse{
+			Date:  toOpenAPIDate(date),
+			Items: []gen.AbsentStudentTodayItem{},
+		})
+		return
+	}
+	includeDrafts := params.IncludeDrafts != nil && *params.IncludeDrafts
+	list, err := s.analytics.AbsentToday(r.Context(), date, facultyID, targetGroupID, includeDrafts, groupIDs...)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка списка отсутствующих", "")
+		return
+	}
+	items := make([]gen.AbsentStudentTodayItem, 0, len(list))
+	for _, it := range list {
+		items = append(items, gen.AbsentStudentTodayItem{
+			StudentId:        it.StudentID,
+			FullName:         it.FullName,
+			GroupId:          it.GroupID,
+			GroupName:        it.GroupName,
+			FacultyId:        it.FacultyID,
+			FacultyName:      it.FacultyName,
+			ReportTypeName:   it.ReportTypeName,
+			ReasonName:       it.ReasonName,
+			CountsAsAbsence:  it.CountsAsAbsence,
+			DocumentProvided: it.DocumentProvided,
+			Comment:          it.Comment,
+			ReportId:         it.ReportID,
+			ReportStatus:     it.ReportStatus,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.AbsentTodayResponse{
+		Date:  toOpenAPIDate(date),
+		Items: items,
+	})
+}
+
+func (s *Server) GetAnalyticsComparison(w http.ResponseWriter, r *http.Request, params gen.GetAnalyticsComparisonParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
+	if !ok {
+		return
+	}
+	facultyID, groupIDs, empty, ok := s.resolveAnalyticsScope(w, r, claims, params.FacultyId)
+	if !ok {
+		return
+	}
+	if empty {
+		httpserver.WriteJSON(w, http.StatusOK, gen.ComparisonResponse{
+			ByFaculty: []gen.ComparisonRow{},
+			ByGroup:   []gen.ComparisonRow{},
+		})
+		return
+	}
+	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
+	includeDrafts := params.IncludeDrafts != nil && *params.IncludeDrafts
+	sum, err := s.analytics.Comparison(r.Context(), from, to, facultyID, includeDrafts, groupIDs...)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка сравнения посещаемости", "")
+		return
+	}
+	mapRows := func(in []analytics.ComparisonRow) []gen.ComparisonRow {
+		out := make([]gen.ComparisonRow, 0, len(in))
+		for _, row := range in {
+			out = append(out, gen.ComparisonRow{
+				Id:                row.ID,
+				Name:              row.Name,
+				FacultyId:         row.FacultyID,
+				FacultyName:       row.FacultyName,
+				ReportsCount:      row.ReportsCount,
+				TotalStudents:     row.TotalStudents,
+				PresentCount:      row.PresentCount,
+				AbsentCount:       row.AbsentCount,
+				LateCount:         row.LateCount,
+				AttendancePercent: float32(row.AttendancePercent),
+			})
+		}
+		return out
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.ComparisonResponse{
+		ByFaculty: mapRows(sum.ByFaculty),
+		ByGroup:   mapRows(sum.ByGroup),
 	})
 }
 
@@ -230,6 +356,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 		return
 	}
 	from, to := toDateRange(params.DateFrom, params.DateTo, s.institutionTodayUTC(r.Context()))
+	includeDrafts := params.IncludeDrafts != nil && *params.IncludeDrafts
 	kind := gen.Dynamics
 	if params.Kind != nil {
 		kind = *params.Kind
@@ -245,7 +372,7 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 		filename = fmt.Sprintf("unitrack-today-%s.xlsx", to.Format("2006-01-02"))
 		rows = append(rows, []string{"Faculty", "TotalStudents", "Present", "Absent", "Late", "AttendancePercent", "ReportsSubmitted", "ReportsApproved", "ReportsExpected"})
 		if !empty {
-			summary, err := s.analytics.Today(r.Context(), to, facultyID, groupIDs...)
+			summary, err := s.analytics.TodayWithOptions(r.Context(), to, facultyID, includeDrafts, groupIDs...)
 			if err != nil {
 				httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка формирования Excel", "")
 				return
@@ -261,6 +388,79 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 					strconv.Itoa(f.ReportsSubmitted),
 					strconv.Itoa(f.ReportsApproved),
 					strconv.Itoa(f.ReportsExpected),
+				})
+			}
+		}
+	case gen.AbsentToday:
+		sheet = "AbsentToday"
+		filename = fmt.Sprintf("unitrack-absent-%s.xlsx", to.Format("2006-01-02"))
+		rows = append(rows, []string{"Student", "Group", "Faculty", "ReportType", "Reason", "CountsAsAbsence", "DocumentProvided", "Comment", "ReportStatus"})
+		if !empty {
+			list, err := s.analytics.AbsentToday(r.Context(), to, facultyID, nil, includeDrafts, groupIDs...)
+			if err != nil {
+				httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка формирования Excel", "")
+				return
+			}
+			for _, item := range list {
+				reason := ""
+				if item.ReasonName != nil {
+					reason = *item.ReasonName
+				}
+				comment := ""
+				if item.Comment != nil {
+					comment = *item.Comment
+				}
+				rows = append(rows, []string{
+					item.FullName,
+					item.GroupName,
+					item.FacultyName,
+					item.ReportTypeName,
+					reason,
+					strconv.FormatBool(item.CountsAsAbsence),
+					strconv.FormatBool(item.DocumentProvided),
+					comment,
+					item.ReportStatus,
+				})
+			}
+		}
+	case gen.Comparison:
+		sheet = "Comparison"
+		filename = fmt.Sprintf("unitrack-comparison-%s-%s.xlsx", from.Format("2006-01-02"), to.Format("2006-01-02"))
+		rows = append(rows, []string{"Scope", "Name", "Faculty", "Reports", "TotalStudents", "Present", "Absent", "Late", "AttendancePercent"})
+		if !empty {
+			comp, err := s.analytics.Comparison(r.Context(), from, to, facultyID, includeDrafts, groupIDs...)
+			if err != nil {
+				httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка формирования Excel", "")
+				return
+			}
+			for _, rFac := range comp.ByFaculty {
+				rows = append(rows, []string{
+					"faculty",
+					rFac.Name,
+					rFac.Name,
+					strconv.Itoa(rFac.ReportsCount),
+					strconv.Itoa(rFac.TotalStudents),
+					strconv.Itoa(rFac.PresentCount),
+					strconv.Itoa(rFac.AbsentCount),
+					strconv.Itoa(rFac.LateCount),
+					fmt.Sprintf("%.1f%%", rFac.AttendancePercent),
+				})
+			}
+			for _, rGrp := range comp.ByGroup {
+				facName := ""
+				if rGrp.FacultyName != nil {
+					facName = *rGrp.FacultyName
+				}
+				rows = append(rows, []string{
+					"group",
+					rGrp.Name,
+					facName,
+					strconv.Itoa(rGrp.ReportsCount),
+					strconv.Itoa(rGrp.TotalStudents),
+					strconv.Itoa(rGrp.PresentCount),
+					strconv.Itoa(rGrp.AbsentCount),
+					strconv.Itoa(rGrp.LateCount),
+					fmt.Sprintf("%.1f%%", rGrp.AttendancePercent),
 				})
 			}
 		}
@@ -294,12 +494,12 @@ func (s *Server) ExportAnalyticsXlsx(w http.ResponseWriter, r *http.Request, par
 		filename = fmt.Sprintf("unitrack-dynamics-%s-%s.xlsx", from.Format("2006-01-02"), to.Format("2006-01-02"))
 		rows = append(rows, []string{"Date", "Reports", "TotalStudents", "Present", "Absent", "Late", "AttendancePercent"})
 		if !empty {
-			dyn, err := s.analytics.Dynamics(r.Context(), from, to, facultyID, groupIDs...)
+			dyn, err := s.analytics.DynamicsWithOptions(r.Context(), from, to, facultyID, includeDrafts, groupIDs...)
 			if err != nil {
 				httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка формирования Excel", "")
 				return
 			}
-			reasonsSum, err := s.analytics.ReasonsBreakdown(r.Context(), from, to, facultyID, groupIDs...)
+			reasonsSum, err := s.analytics.ReasonsBreakdownWithOptions(r.Context(), from, to, facultyID, includeDrafts, groupIDs...)
 			if err != nil {
 				httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка формирования Excel", "")
 				return

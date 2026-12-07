@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -97,6 +98,17 @@ type DisciplineItem struct {
 	ReportID       *uuid.UUID
 	SubmittedAt    *time.Time
 	IsLate         bool
+	ReturnsCount   int
+}
+
+type DisciplineReturnEntry struct {
+	ReportID       uuid.UUID
+	GroupName      string
+	FacultyName    string
+	ReportTypeName string
+	ActorName      string
+	Comment        string
+	CreatedAt      time.Time
 }
 
 type DisciplineSummary struct {
@@ -108,7 +120,43 @@ type DisciplineSummary struct {
 	OnTimeCount   int
 	LateCount     int
 	MissingCount  int
+	ReturnedCount int
 	Items         []DisciplineItem
+	Returns       []DisciplineReturnEntry
+}
+
+type AbsentTodayItem struct {
+	StudentID        uuid.UUID
+	FullName         string
+	GroupID          uuid.UUID
+	GroupName        string
+	FacultyID        uuid.UUID
+	FacultyName      string
+	ReportTypeName   string
+	ReasonName       *string
+	CountsAsAbsence  bool
+	DocumentProvided bool
+	Comment          *string
+	ReportID         uuid.UUID
+	ReportStatus     string
+}
+
+type ComparisonRow struct {
+	ID                uuid.UUID
+	Name              string
+	FacultyID         *uuid.UUID
+	FacultyName       *string
+	ReportsCount      int
+	TotalStudents     int
+	PresentCount      int
+	AbsentCount       int
+	LateCount         int
+	AttendancePercent float64
+}
+
+type ComparisonSummary struct {
+	ByFaculty []ComparisonRow
+	ByGroup   []ComparisonRow
 }
 
 type StudentAttendanceEntry struct {
@@ -162,6 +210,11 @@ func (s *Service) isWorkingDay(ctx context.Context, date time.Time) (bool, strin
 // Today строит оперативную сводку за дату по всем отправленным отчётам (at_dean, at_rectorate, approved),
 // учитывая учебный календарь, расписание типов отчётов и фильтр по доступным группам.
 func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUID, groupIDs ...uuid.UUID) (TodaySummary, error) {
+	return s.TodayWithOptions(ctx, date, facultyID, false, groupIDs...)
+}
+
+// TodayWithOptions строит оперативную сводку за дату с опциональным учётом черновиков и возвращённых отчётов.
+func (s *Service) TodayWithOptions(ctx context.Context, date time.Time, facultyID *uuid.UUID, includeDrafts bool, groupIDs ...uuid.UUID) (TodaySummary, error) {
 	isWorking, dayType, _, err := s.isWorkingDay(ctx, date)
 	if err != nil {
 		return TodaySummary{}, err
@@ -202,7 +255,10 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 		LEFT JOIN reports r
 			ON r.faculty_id = f.id
 			AND r.report_date = $1
-			AND r.status IN ('at_dean', 'at_rectorate', 'approved')
+			AND (
+				r.status IN ('at_dean', 'at_rectorate', 'approved')
+				OR ($7::boolean = true AND r.status IN ('draft', 'returned'))
+			)
 			AND ($5::boolean = false OR r.group_id = ANY($6))
 		LEFT JOIN report_items ri ON ri.report_id = r.id
 		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
@@ -211,7 +267,7 @@ func (s *Service) Today(ctx context.Context, date time.Time, facultyID *uuid.UUI
 		GROUP BY f.id, f.name
 		ORDER BY f.name
 	`
-	rows, err := s.pool.Query(ctx, q, date, facultyID, wd, isWorking, filterByGroups, groupIDs)
+	rows, err := s.pool.Query(ctx, q, date, facultyID, wd, isWorking, filterByGroups, groupIDs, includeDrafts)
 	if err != nil {
 		return TodaySummary{}, fmt.Errorf("оперативная сводка за день: %w", err)
 	}
@@ -309,6 +365,11 @@ func (s *Service) RiskStudents(ctx context.Context, from, to time.Time, minAbsen
 
 // Dynamics возвращает динамику посещаемости по дням (только утверждённые отчёты).
 func (s *Service) Dynamics(ctx context.Context, from, to time.Time, facultyID *uuid.UUID, groupIDs ...uuid.UUID) ([]DynamicsPoint, error) {
+	return s.DynamicsWithOptions(ctx, from, to, facultyID, false, groupIDs...)
+}
+
+// DynamicsWithOptions возвращает динамику посещаемости по дням с опциональным учётом неотправленных отчётов.
+func (s *Service) DynamicsWithOptions(ctx context.Context, from, to time.Time, facultyID *uuid.UUID, includeDrafts bool, groupIDs ...uuid.UUID) ([]DynamicsPoint, error) {
 	filterByGroups := len(groupIDs) > 0
 	const q = `
 		SELECT
@@ -321,14 +382,17 @@ func (s *Service) Dynamics(ctx context.Context, from, to time.Time, facultyID *u
 		FROM reports r
 		JOIN report_items ri ON ri.report_id = r.id
 		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
-		WHERE r.status = 'approved'
+		WHERE (
+			r.status = 'approved'
+			OR ($6::boolean = true AND r.status IN ('draft', 'returned', 'at_dean', 'at_rectorate'))
+		)
 		  AND r.report_date BETWEEN $1 AND $2
 		  AND ($3::uuid IS NULL OR r.faculty_id = $3)
 		  AND ($4::boolean = false OR r.group_id = ANY($5))
 		GROUP BY r.report_date
 		ORDER BY r.report_date ASC
 	`
-	rows, err := s.pool.Query(ctx, q, from, to, facultyID, filterByGroups, groupIDs)
+	rows, err := s.pool.Query(ctx, q, from, to, facultyID, filterByGroups, groupIDs, includeDrafts)
 	if err != nil {
 		return nil, fmt.Errorf("динамика посещаемости: %w", err)
 	}
@@ -350,6 +414,11 @@ func (s *Service) Dynamics(ctx context.Context, from, to time.Time, facultyID *u
 
 // ReasonsBreakdown строит топ причин отсутствия и сводку комментариев «Другое» за период (§4.7).
 func (s *Service) ReasonsBreakdown(ctx context.Context, from, to time.Time, facultyID *uuid.UUID, groupIDs ...uuid.UUID) (ReasonsSummary, error) {
+	return s.ReasonsBreakdownWithOptions(ctx, from, to, facultyID, false, groupIDs...)
+}
+
+// ReasonsBreakdownWithOptions строит разрез причин отсутствия с опциональным учётом черновиков.
+func (s *Service) ReasonsBreakdownWithOptions(ctx context.Context, from, to time.Time, facultyID *uuid.UUID, includeDrafts bool, groupIDs ...uuid.UUID) (ReasonsSummary, error) {
 	filterByGroups := len(groupIDs) > 0
 	const q = `
 		SELECT
@@ -361,7 +430,10 @@ func (s *Service) ReasonsBreakdown(ctx context.Context, from, to time.Time, facu
 		FROM report_items ri
 		JOIN reports r ON r.id = ri.report_id
 		JOIN absence_reasons ar ON ar.id = ri.reason_id
-		WHERE r.status = 'approved'
+		WHERE (
+			r.status = 'approved'
+			OR ($6::boolean = true AND r.status IN ('draft', 'returned', 'at_dean', 'at_rectorate'))
+		)
 		  AND r.report_date BETWEEN $1 AND $2
 		  AND ri.state = 'absent'
 		  AND ($3::uuid IS NULL OR r.faculty_id = $3)
@@ -369,7 +441,7 @@ func (s *Service) ReasonsBreakdown(ctx context.Context, from, to time.Time, facu
 		GROUP BY ar.id, ar.code, ar.name
 		ORDER BY cnt DESC, ar.name ASC
 	`
-	rows, err := s.pool.Query(ctx, q, from, to, facultyID, filterByGroups, groupIDs)
+	rows, err := s.pool.Query(ctx, q, from, to, facultyID, filterByGroups, groupIDs, includeDrafts)
 	if err != nil {
 		return ReasonsSummary{}, fmt.Errorf("разрез по причинам отсутствия: %w", err)
 	}
@@ -403,7 +475,10 @@ func (s *Service) ReasonsBreakdown(ctx context.Context, from, to time.Time, facu
 		JOIN students st ON st.id = ri.student_id
 		JOIN study_groups sg ON sg.id = r.group_id
 		JOIN absence_reasons ar ON ar.id = ri.reason_id
-		WHERE r.status = 'approved'
+		WHERE (
+			r.status = 'approved'
+			OR ($6::boolean = true AND r.status IN ('draft', 'returned', 'at_dean', 'at_rectorate'))
+		)
 		  AND r.report_date BETWEEN $1 AND $2
 		  AND ri.state = 'absent'
 		  AND NULLIF(trim(COALESCE(ri.comment, '')), '') IS NOT NULL
@@ -413,7 +488,7 @@ func (s *Service) ReasonsBreakdown(ctx context.Context, from, to time.Time, facu
 		ORDER BY r.report_date DESC, st.full_name ASC
 		LIMIT 100
 	`
-	cRows, err := s.pool.Query(ctx, qComments, from, to, facultyID, filterByGroups, groupIDs)
+	cRows, err := s.pool.Query(ctx, qComments, from, to, facultyID, filterByGroups, groupIDs, includeDrafts)
 	if err != nil {
 		return ReasonsSummary{}, fmt.Errorf("комментарии причины Другое: %w", err)
 	}
@@ -457,7 +532,8 @@ func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uui
 			rt.due_time,
 			r.id,
 			r.status,
-			r.submitted_at
+			r.submitted_at,
+			COALESCE((SELECT COUNT(*)::int FROM report_history rh WHERE rh.report_id = r.id AND rh.action = 'returned'), 0) AS returns_count
 		FROM study_groups sg
 		JOIN faculties f ON f.id = sg.faculty_id
 		JOIN report_types rt ON rt.is_active = true
@@ -494,6 +570,7 @@ func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uui
 		DayType:      dayType,
 		DayTitle:     dayTitle,
 		Items:        []DisciplineItem{},
+		Returns:      []DisciplineReturnEntry{},
 	}
 	for rows.Next() {
 		var item DisciplineItem
@@ -503,7 +580,7 @@ func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uui
 		if err := rows.Scan(
 			&item.GroupID, &item.GroupName, &item.FacultyName,
 			&item.ReportTypeID, &item.ReportTypeName, &item.DueTime,
-			&repID, &repStatus, &subAt,
+			&repID, &repStatus, &subAt, &item.ReturnsCount,
 		); err != nil {
 			return DisciplineSummary{}, fmt.Errorf("чтение строки дисциплины: %w", err)
 		}
@@ -530,7 +607,57 @@ func (s *Service) Discipline(ctx context.Context, date time.Time, facultyID *uui
 		}
 		summary.Items = append(summary.Items, item)
 	}
-	return summary, rows.Err()
+	if err := rows.Err(); err != nil {
+		return DisciplineSummary{}, err
+	}
+
+	const qReturns = `
+		SELECT
+			r.id,
+			sg.name,
+			f.name,
+			rt.name,
+			u.full_name,
+			COALESCE(rh.comment, ''),
+			rh.created_at
+		FROM report_history rh
+		JOIN reports r ON r.id = rh.report_id
+		JOIN study_groups sg ON sg.id = r.group_id
+		JOIN faculties f ON f.id = sg.faculty_id
+		JOIN report_types rt ON rt.id = r.report_type_id
+		JOIN users u ON u.id = rh.actor_id
+		WHERE rh.action = 'returned'
+		  AND r.report_date = $1
+		  AND ($2::uuid IS NULL OR sg.faculty_id = $2)
+		  AND ($3::boolean = false OR sg.id = ANY($4))
+		ORDER BY rh.created_at DESC
+	`
+	retRows, err := s.pool.Query(ctx, qReturns, date, facultyID, filterByGroups, groupIDs)
+	if err != nil {
+		return DisciplineSummary{}, fmt.Errorf("список возвратов дисциплины: %w", err)
+	}
+	defer retRows.Close()
+
+	for retRows.Next() {
+		var entry DisciplineReturnEntry
+		if err := retRows.Scan(
+			&entry.ReportID,
+			&entry.GroupName,
+			&entry.FacultyName,
+			&entry.ReportTypeName,
+			&entry.ActorName,
+			&entry.Comment,
+			&entry.CreatedAt,
+		); err != nil {
+			return DisciplineSummary{}, fmt.Errorf("чтение возврата дисциплины: %w", err)
+		}
+		summary.Returns = append(summary.Returns, entry)
+	}
+	if err := retRows.Err(); err != nil {
+		return DisciplineSummary{}, err
+	}
+	summary.ReturnedCount = len(summary.Returns)
+	return summary, nil
 }
 
 func isSubmissionLate(reportDate string, submittedAt time.Time, dueTime *string, loc *time.Location) bool {
@@ -597,4 +724,227 @@ func (s *Service) StudentAttendanceHistory(ctx context.Context, studentID uuid.U
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// AbsentToday возвращает список отсутствующих и опоздавших студентов за дату без персональных контактов (§4.7).
+func (s *Service) AbsentToday(
+	ctx context.Context,
+	date time.Time,
+	facultyID, groupID *uuid.UUID,
+	includeDrafts bool,
+	allowedGroupIDs ...uuid.UUID,
+) ([]AbsentTodayItem, error) {
+	filterByGroups := len(allowedGroupIDs) > 0
+	const q = `
+		SELECT
+			st.id,
+			st.full_name,
+			sg.id,
+			sg.name,
+			f.id,
+			f.name,
+			rt.name,
+			ar.name,
+			COALESCE(ar.counts_as_absence, true) AS counts_as_absence,
+			ri.document_provided,
+			ri.comment,
+			r.id,
+			r.status
+		FROM report_items ri
+		JOIN reports r ON r.id = ri.report_id
+		JOIN students st ON st.id = ri.student_id
+		JOIN study_groups sg ON sg.id = r.group_id
+		JOIN faculties f ON f.id = r.faculty_id
+		JOIN report_types rt ON rt.id = r.report_type_id
+		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
+		WHERE ri.state = 'absent'
+		  AND r.report_date = $1
+		  AND (
+			r.status IN ('at_dean', 'at_rectorate', 'approved')
+			OR ($4::boolean = true AND r.status IN ('draft', 'returned'))
+		  )
+		  AND ($2::uuid IS NULL OR r.faculty_id = $2)
+		  AND ($3::uuid IS NULL OR r.group_id = $3)
+		  AND ($5::boolean = false OR r.group_id = ANY($6))
+		ORDER BY f.name ASC, sg.name ASC, st.full_name ASC, rt.sort_order ASC
+	`
+	rows, err := s.pool.Query(ctx, q, date, facultyID, groupID, includeDrafts, filterByGroups, allowedGroupIDs)
+	if err != nil {
+		return nil, fmt.Errorf("список отсутствующих за дату: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]AbsentTodayItem, 0)
+	for rows.Next() {
+		var item AbsentTodayItem
+		if err := rows.Scan(
+			&item.StudentID,
+			&item.FullName,
+			&item.GroupID,
+			&item.GroupName,
+			&item.FacultyID,
+			&item.FacultyName,
+			&item.ReportTypeName,
+			&item.ReasonName,
+			&item.CountsAsAbsence,
+			&item.DocumentProvided,
+			&item.Comment,
+			&item.ReportID,
+			&item.ReportStatus,
+		); err != nil {
+			return nil, fmt.Errorf("чтение отсутствующего студента: %w", err)
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// Comparison строит сравнительную сводку посещаемости по факультетам и учебным группам за период (§4.7).
+func (s *Service) Comparison(
+	ctx context.Context,
+	from, to time.Time,
+	facultyID *uuid.UUID,
+	includeDrafts bool,
+	allowedGroupIDs ...uuid.UUID,
+) (ComparisonSummary, error) {
+	filterByGroups := len(allowedGroupIDs) > 0
+	out := ComparisonSummary{
+		ByFaculty: []ComparisonRow{},
+		ByGroup:   []ComparisonRow{},
+	}
+
+	const qFac = `
+		SELECT
+			f.id,
+			f.name,
+			COUNT(DISTINCT r.id)::int AS reports_count,
+			COUNT(ri.id)::int AS total_students,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count
+		FROM faculties f
+		LEFT JOIN reports r
+			ON r.faculty_id = f.id
+			AND r.report_date BETWEEN $1 AND $2
+			AND (
+				r.status = 'approved'
+				OR ($6::boolean = true AND r.status IN ('draft', 'returned', 'at_dean', 'at_rectorate'))
+			)
+			AND ($4::boolean = false OR r.group_id = ANY($5))
+		LEFT JOIN report_items ri ON ri.report_id = r.id
+		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
+		WHERE f.is_active = true
+		  AND ($3::uuid IS NULL OR f.id = $3)
+		  AND ($4::boolean = false OR EXISTS (
+			SELECT 1 FROM study_groups sgf WHERE sgf.faculty_id = f.id AND sgf.id = ANY($5)
+		  ))
+		GROUP BY f.id, f.name
+	`
+	fRows, err := s.pool.Query(ctx, qFac, from, to, facultyID, filterByGroups, allowedGroupIDs, includeDrafts)
+	if err != nil {
+		return ComparisonSummary{}, fmt.Errorf("сравнение факультетов: %w", err)
+	}
+	defer fRows.Close()
+
+	for fRows.Next() {
+		var row ComparisonRow
+		if err := fRows.Scan(
+			&row.ID,
+			&row.Name,
+			&row.ReportsCount,
+			&row.TotalStudents,
+			&row.PresentCount,
+			&row.AbsentCount,
+			&row.LateCount,
+		); err != nil {
+			return ComparisonSummary{}, fmt.Errorf("чтение сравнения факультета: %w", err)
+		}
+		if row.TotalStudents > 0 {
+			row.AttendancePercent = float64(row.PresentCount+row.LateCount) * 100 / float64(row.TotalStudents)
+		}
+		out.ByFaculty = append(out.ByFaculty, row)
+	}
+	if err := fRows.Err(); err != nil {
+		return ComparisonSummary{}, err
+	}
+
+	const qGrp = `
+		SELECT
+			sg.id,
+			sg.name,
+			f.id,
+			f.name,
+			COUNT(DISTINCT r.id)::int AS reports_count,
+			COUNT(ri.id)::int AS total_students,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count
+		FROM study_groups sg
+		JOIN faculties f ON f.id = sg.faculty_id
+		LEFT JOIN reports r
+			ON r.group_id = sg.id
+			AND r.report_date BETWEEN $1 AND $2
+			AND (
+				r.status = 'approved'
+				OR ($6::boolean = true AND r.status IN ('draft', 'returned', 'at_dean', 'at_rectorate'))
+			)
+		LEFT JOIN report_items ri ON ri.report_id = r.id
+		LEFT JOIN absence_reasons ar ON ar.id = ri.reason_id
+		WHERE sg.status = 'active'
+		  AND f.is_active = true
+		  AND ($3::uuid IS NULL OR sg.faculty_id = $3)
+		  AND ($4::boolean = false OR sg.id = ANY($5))
+		GROUP BY sg.id, sg.name, f.id, f.name
+	`
+	gRows, err := s.pool.Query(ctx, qGrp, from, to, facultyID, filterByGroups, allowedGroupIDs, includeDrafts)
+	if err != nil {
+		return ComparisonSummary{}, fmt.Errorf("сравнение групп: %w", err)
+	}
+	defer gRows.Close()
+
+	for gRows.Next() {
+		var row ComparisonRow
+		var fid uuid.UUID
+		var fname string
+		if err := gRows.Scan(
+			&row.ID,
+			&row.Name,
+			&fid,
+			&fname,
+			&row.ReportsCount,
+			&row.TotalStudents,
+			&row.PresentCount,
+			&row.AbsentCount,
+			&row.LateCount,
+		); err != nil {
+			return ComparisonSummary{}, fmt.Errorf("чтение сравнения группы: %w", err)
+		}
+		row.FacultyID = &fid
+		row.FacultyName = &fname
+		if row.TotalStudents > 0 {
+			row.AttendancePercent = float64(row.PresentCount+row.LateCount) * 100 / float64(row.TotalStudents)
+		}
+		out.ByGroup = append(out.ByGroup, row)
+	}
+	if err := gRows.Err(); err != nil {
+		return ComparisonSummary{}, err
+	}
+
+	sortComparisonRows(out.ByFaculty)
+	sortComparisonRows(out.ByGroup)
+	return out, nil
+}
+
+func sortComparisonRows(rows []ComparisonRow) {
+	sort.Slice(rows, func(i, j int) bool {
+		hasI := rows[i].TotalStudents > 0
+		hasJ := rows[j].TotalStudents > 0
+		if hasI != hasJ {
+			return hasI
+		}
+		if rows[i].AttendancePercent != rows[j].AttendancePercent {
+			return rows[i].AttendancePercent < rows[j].AttendancePercent
+		}
+		return rows[i].Name < rows[j].Name
+	})
 }

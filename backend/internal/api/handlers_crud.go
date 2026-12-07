@@ -653,6 +653,47 @@ func (s *Server) GetStudyGroup(w http.ResponseWriter, r *http.Request, id openap
 	httpserver.WriteJSON(w, http.StatusOK, mapStudyGroup(g))
 }
 
+func (s *Server) ListStudyGroupNameHistory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermGroupsRead)
+	if !ok {
+		return
+	}
+	g, err := s.structure.GetStudyGroup(r.Context(), id)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Группа не найдена", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения группы", "")
+		return
+	}
+	if !s.canAccessGroup(r.Context(), claims, g.ID) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к этой группе", "")
+		return
+	}
+	entries, err := s.structure.ListStudyGroupNameHistory(r.Context(), id)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения истории названий группы", "")
+		return
+	}
+	out := make([]gen.GroupNameHistoryEntry, 0, len(entries))
+	for _, entry := range entries {
+		var toDate *openapi_types.Date
+		if entry.ToDate != nil {
+			d := toOpenAPIDate(*entry.ToDate)
+			toDate = &d
+		}
+		out = append(out, gen.GroupNameHistoryEntry{
+			Id:       entry.ID,
+			GroupId:  entry.GroupID,
+			Name:     entry.Name,
+			FromDate: toOpenAPIDate(entry.FromDate),
+			ToDate:   toDate,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
 func (s *Server) UpdateAcademicYear(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateAcademicYearParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermCalendarWrite)
 	if !ok {
@@ -733,6 +774,50 @@ func (s *Server) DeleteAcademicYear(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) PreviewRolloverAcademicYear(w http.ResponseWriter, r *http.Request) {
+	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermCalendarWrite); !ok {
+		return
+	}
+	var body gen.RolloverPreviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AcademicYearId == uuid.Nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Укажите academic_year_id", "")
+		return
+	}
+	maxCourse := 5
+	if body.MaxCourse != nil {
+		maxCourse = *body.MaxCourse
+	}
+	res, err := s.structure.PreviewRolloverAcademicYear(r.Context(), body.AcademicYearId, maxCourse)
+	if errors.Is(err, structure.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка предпросмотра перевода", "")
+		return
+	}
+	items := make([]gen.RolloverPreviewItem, 0, len(res.Items))
+	for _, it := range res.Items {
+		items = append(items, gen.RolloverPreviewItem{
+			GroupId:       it.GroupID,
+			FacultyName:   it.FacultyName,
+			CurrentName:   it.CurrentName,
+			ProposedName:  it.ProposedName,
+			CurrentCourse: it.CurrentCourse,
+			NextCourse:    it.NextCourse,
+			Action:        gen.RolloverAction(it.Action),
+			StudentsCount: it.StudentsCount,
+			HasConflict:   it.HasConflict,
+		})
+	}
+	httpserver.WriteJSON(w, http.StatusOK, gen.RolloverPreviewResponse{
+		AcademicYearId:   res.AcademicYearID,
+		AcademicYearName: res.AcademicYearName,
+		MaxCourse:        res.MaxCourse,
+		Items:            items,
+	})
+}
+
 func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ gen.RolloverAcademicYearParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermCalendarWrite)
 	if !ok {
@@ -748,9 +833,20 @@ func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ 
 	if body.MaxCourse != nil {
 		maxCourse = *body.MaxCourse
 	}
-	res, err := s.structure.RolloverAcademicYear(r.Context(), body.AcademicYearId, maxCourse)
+	var overrides map[uuid.UUID]string
+	if body.Overrides != nil && len(*body.Overrides) > 0 {
+		overrides = make(map[uuid.UUID]string, len(*body.Overrides))
+		for _, ov := range *body.Overrides {
+			overrides[ov.GroupId] = ov.NewName
+		}
+	}
+	res, err := s.structure.RolloverAcademicYearWithOverrides(r.Context(), body.AcademicYearId, maxCourse, overrides)
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")
+		return
+	}
+	if errors.Is(err, structure.ErrConflict) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Конфликт названия группы при переходе учебного года", "")
 		return
 	}
 	if err != nil {

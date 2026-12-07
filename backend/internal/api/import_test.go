@@ -319,6 +319,23 @@ func TestHTTP_ImportsXLSXTemplatesStudentsGroupsAndUsers(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM students WHERE group_id = $1 AND student_card_number LIKE 'ST-%'`, im102ID).Scan(&autoCardCount); err != nil || autoCardCount != 2 {
 		t.Fatalf("expected 2 auto-generated student cards in IM-102, got %d err=%v", autoCardCount, err)
 	}
+
+	// 6. Users import with blank password auto-generates readable temporary password and returns it in created_credentials.
+	st, b = postXLSX(rectorTok, "/imports/users/apply", [][]string{
+		{"username", "full_name", "role", "faculty_code", "password"},
+		{"auto_teacher", "Auto Password Teacher", "teacher", "IMP", ""},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("auto password users apply = %d: %s", st, string(b))
+	}
+	var autoApply gen.ImportApplyResponse
+	if err := json.Unmarshal(b, &autoApply); err != nil || autoApply.CreatedCount != 1 || autoApply.CreatedCredentials == nil || len(*autoApply.CreatedCredentials) != 1 {
+		t.Fatalf("expected 1 created credential, got err=%v resp=%+v", err, autoApply)
+	}
+	cred := (*autoApply.CreatedCredentials)[0]
+	if cred.Username != "auto_teacher" || len(cred.TemporaryPassword) < 12 {
+		t.Fatalf("unexpected generated credential: %+v", cred)
+	}
 	_ = teacherID
 	_ = rectorID
 }

@@ -5,10 +5,12 @@ package imports
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -54,14 +56,15 @@ type GroupRow struct {
 	CuratorUsername string
 }
 
-// UserRow — нормализованная строка импорта пользователя с временным паролем.
+// UserRow — нормализованная строка импорта пользователя с опциональным временным паролем.
 type UserRow struct {
-	RowNumber   int
-	Username    string
-	FullName    string
-	Role        string
-	FacultyCode string
-	Password    string
+	RowNumber    int
+	Username     string
+	FullName     string
+	Role         string
+	FacultyCode  string
+	Password     string
+	AutoPassword bool
 }
 
 // PreviewResult — результат шага проверки (до записи в базу).
@@ -384,14 +387,59 @@ func ParseGroupRows(rows [][]string) PreviewResult {
 	return res
 }
 
-// ParseUserRows валидирует табличные строки импорта пользователей с временными паролями (§4.6).
+// GenerateTemporaryPassword генерирует читаемый временный пароль длиной 12 символов без похожих символов (0/O/1/l/I).
+func GenerateTemporaryPassword() (string, error) {
+	const (
+		upper  = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+		lower  = "abcdefghijkmnpqrstuvwxyz"
+		digits = "23456789"
+		syms   = "!@#$%&*?"
+		all    = upper + lower + digits + syms
+	)
+	pick := func(charset string) (byte, error) {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
+		if err != nil {
+			return 0, err
+		}
+		return charset[n.Int64()], nil
+	}
+
+	buf := make([]byte, 12)
+	required := []string{upper, upper, lower, lower, digits, digits, syms, syms}
+	for i, cs := range required {
+		ch, err := pick(cs)
+		if err != nil {
+			return "", fmt.Errorf("генерация временного пароля: %w", err)
+		}
+		buf[i] = ch
+	}
+	for i := len(required); i < len(buf); i++ {
+		ch, err := pick(all)
+		if err != nil {
+			return "", fmt.Errorf("генерация временного пароля: %w", err)
+		}
+		buf[i] = ch
+	}
+	for i := len(buf) - 1; i > 0; i-- {
+		jBig, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return "", fmt.Errorf("перемешивание временного пароля: %w", err)
+		}
+		j := int(jBig.Int64())
+		buf[i], buf[j] = buf[j], buf[i]
+	}
+	return string(buf), nil
+}
+
+// ParseUserRows валидирует табличные строки импорта пользователей (§4.6).
+// Столбец password необязателен: при пустом значении сервер сгенерирует временный пароль при применении.
 func ParseUserRows(rows [][]string) PreviewResult {
 	res := PreviewResult{Kind: KindUsers, Errors: []RowError{}}
 	if len(rows) == 0 {
 		return res
 	}
 	colIdx := buildColIdx(rows[0])
-	for _, req := range []string{"username", "full_name", "role", "password"} {
+	for _, req := range []string{"username", "full_name", "role"} {
 		if _, ok := colIdx[req]; !ok {
 			res.Errors = append(res.Errors, RowError{Row: 1, Field: req, Message: "отсутствует обязательный столбец"})
 		}
@@ -422,7 +470,8 @@ func ParseUserRows(rows [][]string) PreviewResult {
 		fullName := cell(rec, colIdx["full_name"])
 		role := strings.ToLower(cell(rec, colIdx["role"]))
 		facCode := optionalCell(rec, colIdx, "faculty_code")
-		password := cell(rec, colIdx["password"])
+		password := optionalCell(rec, colIdx, "password")
+		autoPass := password == ""
 
 		rowValid := true
 		if len(username) < 3 {
@@ -437,19 +486,20 @@ func ParseUserRows(rows [][]string) PreviewResult {
 			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "role", Message: "неизвестная роль: " + role})
 			rowValid = false
 		}
-		if len(password) < 10 {
+		if !autoPass && len(password) < 10 {
 			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "password", Message: "пароль не короче 10 символов"})
 			rowValid = false
 		}
 		if rowValid {
 			res.ValidRows++
 			res.Users = append(res.Users, UserRow{
-				RowNumber:   rowNum,
-				Username:    username,
-				FullName:    fullName,
-				Role:        role,
-				FacultyCode: facCode,
-				Password:    password,
+				RowNumber:    rowNum,
+				Username:     username,
+				FullName:     fullName,
+				Role:         role,
+				FacultyCode:  facCode,
+				Password:     password,
+				AutoPassword: autoPass,
 			})
 		}
 	}
@@ -472,7 +522,7 @@ func TemplateXLSX(kind Kind) ([]byte, error) {
 	case KindUsers:
 		return WriteXLSX("Users", [][]string{
 			{"username", "full_name", "role", "faculty_code", "password"},
-			{"teacher2", "Berdiýew Serdar", "teacher", "ECON", "Teacher2026!"},
+			{"teacher2", "Berdiýew Serdar", "teacher", "ECON", ""},
 		})
 	default:
 		return nil, fmt.Errorf("неизвестный шаблон импорта: %s", kind)

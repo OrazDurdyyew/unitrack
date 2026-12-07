@@ -621,7 +621,8 @@ func (s *Server) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, param
 		return
 	}
 
-	summary, err := s.analytics.Today(r.Context(), date, facultyID, groupIDs...)
+	includeDrafts := params.IncludeDrafts != nil && *params.IncludeDrafts
+	summary, err := s.analytics.TodayWithOptions(r.Context(), date, facultyID, includeDrafts, groupIDs...)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка построения сводки", "")
 		return

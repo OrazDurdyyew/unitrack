@@ -227,3 +227,105 @@ func TestAnalytics_ExtendedDynamicsReasonsDisciplineCalendarAndHistory(t *testin
 		t.Fatalf("unexpected student history: %+v", hist)
 	}
 }
+
+func TestAnalytics_AbsentTodayComparisonIncludeDraftsAndDisciplineReturns(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := analytics.NewService(pool)
+
+	var facID, grp1, grp2, authorID, stu1, stu2, rtLineup, familyReason, lateReason uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('CMP', 'Compare Fac') RETURNING id`).Scan(&facID); err != nil {
+		t.Fatalf("insert fac: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'CM-101', 2026, 'morning') RETURNING id`, facID).Scan(&grp1); err != nil {
+		t.Fatalf("insert grp1: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'CM-102', 2026, 'morning') RETURNING id`, facID).Scan(&grp2); err != nil {
+		t.Fatalf("insert grp2: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('dean_cmp', 'Dean Compare', 'h', 'dean', $1) RETURNING id`, facID).Scan(&authorID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id, phone) VALUES ('Stu Absent', 'CM-1', $1, '+99361112233') RETURNING id`, grp1).Scan(&stu1); err != nil {
+		t.Fatalf("insert stu1: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ('Stu Late', 'CM-2', $1) RETURNING id`, grp2).Scan(&stu2); err != nil {
+		t.Fatalf("insert stu2: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'morning_lineup'`).Scan(&rtLineup); err != nil {
+		t.Fatalf("select report_type: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM absence_reasons WHERE code = 'family'`).Scan(&familyReason); err != nil {
+		t.Fatalf("select family reason: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM absence_reasons WHERE code = 'late'`).Scan(&lateReason); err != nil {
+		t.Fatalf("select late reason: %v", err)
+	}
+
+	d := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC) // Friday
+	var rep1, rep2 uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO reports (report_type_id, group_id, faculty_id, report_date, shift, author_id, status, submitted_at) VALUES ($1, $2, $3, $4, 'morning', $5, 'approved', $6) RETURNING id`,
+		rtLineup, grp1, facID, d, authorID, time.Date(2026, 12, 4, 4, 30, 0, 0, time.UTC)).Scan(&rep1); err != nil {
+		t.Fatalf("insert rep1: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO reports (report_type_id, group_id, faculty_id, report_date, shift, author_id, status) VALUES ($1, $2, $3, $4, 'morning', $5, 'draft') RETURNING id`,
+		rtLineup, grp2, facID, d, authorID).Scan(&rep2); err != nil {
+		t.Fatalf("insert rep2 draft: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO report_items (report_id, student_id, state, reason_id, document_provided, comment)
+		VALUES
+			($1, $2, 'absent', $3, false, 'Семейные'),
+			($4, $5, 'absent', $6, true, 'Автобус')
+	`, rep1, stu1, familyReason, rep2, stu2, lateReason); err != nil {
+		t.Fatalf("insert report_items: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO report_history (report_id, actor_id, action, comment) VALUES ($1, $2, 'returned', 'Уточнить причину')`, rep2, authorID); err != nil {
+		t.Fatalf("insert return history: %v", err)
+	}
+
+	// Без черновиков: 1 отсутствующий из rep1.
+	absNoDrafts, err := svc.AbsentToday(ctx, d, &facID, nil, false)
+	if err != nil {
+		t.Fatalf("AbsentToday(includeDrafts=false): %v", err)
+	}
+	if len(absNoDrafts) != 1 || absNoDrafts[0].StudentID != stu1 || !absNoDrafts[0].CountsAsAbsence {
+		t.Fatalf("expected 1 absent without drafts, got %+v", absNoDrafts)
+	}
+
+	// С черновиками: 2 записи (stu1 absent + stu2 late/draft).
+	absWithDrafts, err := svc.AbsentToday(ctx, d, &facID, nil, true)
+	if err != nil {
+		t.Fatalf("AbsentToday(includeDrafts=true): %v", err)
+	}
+	if len(absWithDrafts) != 2 {
+		t.Fatalf("expected 2 entries with drafts, got %+v", absWithDrafts)
+	}
+
+	todayDrafts, err := svc.TodayWithOptions(ctx, d, &facID, true)
+	if err != nil || todayDrafts.TotalStudents != 2 || todayDrafts.AbsentCount != 1 || todayDrafts.LateCount != 1 {
+		t.Fatalf("TodayWithOptions(includeDrafts=true): got %+v err=%v", todayDrafts, err)
+	}
+
+	comp, err := svc.Comparison(ctx, d, d, &facID, true)
+	if err != nil {
+		t.Fatalf("Comparison: %v", err)
+	}
+	if len(comp.ByFaculty) != 1 || comp.ByFaculty[0].AbsentCount != 1 || comp.ByFaculty[0].LateCount != 1 {
+		t.Fatalf("unexpected ByFaculty comparison: %+v", comp.ByFaculty)
+	}
+	if len(comp.ByGroup) != 2 || comp.ByGroup[0].Name != "CM-101" || comp.ByGroup[0].AttendancePercent != 0 || comp.ByGroup[1].Name != "CM-102" || comp.ByGroup[1].AttendancePercent != 100 {
+		t.Fatalf("unexpected ByGroup comparison: %+v", comp.ByGroup)
+	}
+
+	disc, err := svc.Discipline(ctx, d, &facID)
+	if err != nil {
+		t.Fatalf("Discipline with returns: %v", err)
+	}
+	if disc.ReturnedCount != 1 || len(disc.Returns) != 1 || disc.Returns[0].Comment != "Уточнить причину" {
+		t.Fatalf("expected 1 return entry in discipline summary, got %+v", disc)
+	}
+	if disc.Items[1].ReturnsCount != 1 {
+		t.Fatalf("expected ReturnsCount=1 on CM-102, got %+v", disc.Items)
+	}
+}

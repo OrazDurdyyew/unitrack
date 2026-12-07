@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/OrazDurdyyew/unitrack/backend/internal/platform/testdb"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 )
@@ -159,5 +161,49 @@ func TestStructure_RolloverAcademicYear(t *testing.T) {
 	}
 	if y1Current || !y2Current {
 		t.Fatalf("expected y1Current=false y2Current=true, got y1=%v y2=%v", y1Current, y2Current)
+	}
+
+	hist, err := svc.ListStudyGroupNameHistory(ctx, gFirst.ID)
+	if err != nil || len(hist) != 2 || hist[0].Name != "YK-201" {
+		t.Fatalf("ListStudyGroupNameHistory: got %+v err=%v", hist, err)
+	}
+
+	// Третий год с конфликтом имени и ручным override.
+	y3, err := svc.CreateAcademicYear(ctx, "2028/2029", 2028, time.Date(2028, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2029, 6, 30, 0, 0, 0, 0, time.UTC), false)
+	if err != nil {
+		t.Fatalf("create y3: %v", err)
+	}
+	if _, err := svc.CreateStudyGroup(ctx, fac.ID, "YK-301", 2026, "morning", nil); err != nil {
+		t.Fatalf("create blocking YK-301: %v", err)
+	}
+	prev, err := svc.PreviewRolloverAcademicYear(ctx, y3.ID, 5)
+	if err != nil {
+		t.Fatalf("PreviewRolloverAcademicYear: %v", err)
+	}
+	if len(prev.Items) < 2 {
+		t.Fatalf("expected >= 2 preview items, got %+v", prev)
+	}
+	var foundConflict bool
+	for _, it := range prev.Items {
+		if it.GroupID == gFirst.ID {
+			if it.Action != "promote" || it.CurrentName != "YK-201" || it.ProposedName != "YK-301" || !it.HasConflict {
+				t.Fatalf("expected conflict preview for YK-201 -> YK-301, got %+v", it)
+			}
+			foundConflict = true
+		}
+	}
+	if !foundConflict {
+		t.Fatalf("did not find gFirst in preview items: %+v", prev.Items)
+	}
+
+	overrides := map[uuid.UUID]string{
+		gFirst.ID: "YK-301-SP",
+	}
+	if _, err := svc.RolloverAcademicYearWithOverrides(ctx, y3.ID, 5, overrides); err != nil {
+		t.Fatalf("RolloverAcademicYearWithOverrides: %v", err)
+	}
+	afterOverride, err := svc.GetStudyGroup(ctx, gFirst.ID)
+	if err != nil || afterOverride.Name != "YK-301-SP" {
+		t.Fatalf("expected overridden name YK-301-SP, got %+v err=%v", afterOverride, err)
 	}
 }

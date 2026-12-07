@@ -447,31 +447,56 @@ func (s *Server) applyUserImport(w http.ResponseWriter, r *http.Request) {
 
 	created := 0
 	skipped := 0
+	creds := make([]gen.ImportedUserCredential, 0, len(res.Users))
 	for _, u := range res.Users {
 		var fid *uuid.UUID
+		var facCodePtr *string
 		if u.FacultyCode != "" {
 			if id, found := facMap[strings.ToLower(u.FacultyCode)]; found {
 				fid = &id
+				fc := u.FacultyCode
+				facCodePtr = &fc
 			}
+		}
+		password := u.Password
+		if u.AutoPassword || strings.TrimSpace(password) == "" {
+			generated, genErr := imports.GenerateTemporaryPassword()
+			if genErr != nil {
+				httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка генерации временного пароля", "")
+				return
+			}
+			password = generated
 		}
 		if _, err := s.users.Create(r.Context(), users.CreateInput{
 			Username:           u.Username,
 			FullName:           u.FullName,
 			Role:               platformauth.Role(u.Role),
 			FacultyID:          fid,
-			Password:           u.Password,
+			Password:           password,
 			MustChangePassword: true,
 		}); err != nil {
 			skipped++
 			continue
 		}
 		created++
+		creds = append(creds, gen.ImportedUserCredential{
+			Username:          u.Username,
+			FullName:          u.FullName,
+			Role:              u.Role,
+			FacultyCode:       facCodePtr,
+			TemporaryPassword: password,
+		})
+	}
+	var createdCreds *[]gen.ImportedUserCredential
+	if len(creds) > 0 {
+		createdCreds = &creds
 	}
 	s.recordAudit(r, actorID, "created", "user_import", nil, map[string]int{"created": created, "skipped": skipped})
 	httpserver.WriteJSON(w, http.StatusOK, gen.ImportApplyResponse{
-		CreatedCount: created,
-		SkippedCount: skipped,
-		Errors:       toImportRowErrors(res.Errors),
+		CreatedCount:       created,
+		SkippedCount:       skipped,
+		Errors:             toImportRowErrors(res.Errors),
+		CreatedCredentials: createdCreds,
 	})
 }
 
