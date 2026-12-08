@@ -1,6 +1,6 @@
 # Состояние работ
 
-Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-07.
+Обновляется в конце каждой сессии. Дата последнего обновления: 2026-12-08.
 
 ## Сделано
 
@@ -44,11 +44,16 @@
   - Бэкенд (`1936922`): реализованы `AbsentToday` (без персонального телефона), `Comparison` (факультеты/группы, `late_count`), возвраты из `report_history` в `Discipline`, режимы `*WithOptions(..., includeDrafts)`, `PreviewRolloverAcademicYear`, `RolloverAcademicYearWithOverrides`, `ListStudyGroupNameHistory`, опциональный столбец `password` и `GenerateTemporaryPassword()` (`crypto/rand`, 12 символов без `0/O/1/l/I`) с однократным возвратом `created_credentials` без записи паролей в `audit_log`. Все пакеты `go test -count=1 ./...` на PostgreSQL зелёные.
   - Веб-панель (`ec2ff39`): вкладки «Отсутствующие сегодня» (`AbsentTodayPanel.vue`) и «Сравнение» (`ComparisonPanel.vue`), переключатель «С учётом черновиков» (`AnalyticsPage.vue`, `DynamicsReasonsPanel.vue`), счётчик и лента возвратов в `DisciplinePanel.vue`, двухшаговый диалог предпросмотра/правки названий при переводе учебного года (`RolloverDialog.vue`, `AcademicYearsTab.vue`), карточка истории названий группы в `GroupDetailPage.vue`, таблица временных паролей и выгрузка CSV после импорта сотрудников (`ImportStudentsDialog.vue`). `web:lint` (0 ошибок), 31/31 `vitest`, `vite build` зелёные; `backend/bin/api-linux` пересобран, контейнеры `unitrack-api` и `unitrack-web` перезапущены и проверены (`HTTP 200`).
 
+- **Блок 3 — контракт OpenAPI, тесты и инфраструктура — написано, проверено локально (2026-12-08):**
+  - Контракт OpenAPI (`f4eaecb`): все 10 ранее вынесенных маршрутов из `handlers_admin_config.go` (`settings/institution`, `settings/custom-fields`, `settings/role-permissions`, `report-types/manage`, `report-types/{id}`, `users/{id}/handover`) перенесены в `api/paths/settings.yaml`, `reports.yaml`, `users.yaml` (ADR 0002).
+  - Бэкенд (`8dceeb0`): удалены `RegisterExtraRoutes` / `registerAdminConfigRoutes`, все 10 обработчиков переведены на OpenAPI `gen.ServerInterface`; добавлены PostgreSQL-тесты для ранее непокрытых пакетов (`settings/service_test.go`, `audit/service_test.go`, `reasons/service_test.go`) и HTTP-тесты `api/admin_config_test.go`. `go vet ./...` и `go test -count=1 ./...` на PostgreSQL зелёные.
+  - Веб-панель (`685e088`): `settings.ts` и `users.ts` переведены с ручного `requestJson` на типизированный `openapi-fetch` (`api`), добавлены компонентные тесты `RolloverDialog.test.ts` и `ImportStudentsDialog.test.ts`; `web:lint` (`0` ошибок), `33/33 vitest` (12 файлов), `vite build` и `pnpm audit --prod --audit-level=critical` (`0` critical) зелёные.
+  - ADR, инфраструктура и CI (`953de28`): принят ADR 0017 (прямые параметризованные SQL-запросы `pgx/v5` + интеграционные тесты `testdb` вместо `sqlc`, заменяет ADR 0003), удалён пустой `backend/sqlc.yaml`; добавлены `infra/backup/unitrack-backup.cron`, `infra/nginx/nginx-tls.conf.example`, `infra/scripts/gen-self-signed-cert.sh` и задачи `backup`/`verify-restore` в `infra/Taskfile.yml`; в CI добавлены `govulncheck` (`backend.yml`) и `pnpm audit --prod --audit-level=critical` (`web.yml`). `backend/bin/api-linux` пересобран, контейнеры `unitrack-api` и `unitrack-web` перезапущены и проверены (`HTTP 200`).
+
 ## Следующее (по отдельным планам этапов)
 
-1. **Блок 3 (Этап 6 / техдолг):** перенос 10 админ-эндпоинтов из `handlers_admin_config.go` в OpenAPI (ADR 0002), `sqlc` (ADR 0003), тесты `settings`/`audit`/`reasons`, Playwright E2E, `govulncheck`/`pnpm audit`, cron-бэкапы и TLS.
-2. **Блок 4 (Этапы 7–9):** Android offline-first клиент и серверные модули `sync` и `apk`.
-3. Открытые вопросы к заказчику — проектный документ §14.
+1. **Блок 4 (Этапы 7–9):** Android offline-first клиент и серверные модули `sync` и `apk`, а также опциональные браузерные Playwright E2E-тесты.
+2. Открытые вопросы к заказчику — проектный документ §14.
 
 ## Особенности локальной среды (не правила проекта)
 
