@@ -7,6 +7,12 @@ import ImportStudentsDialog from './ImportStudentsDialog.vue';
 const mockPostFormData = vi.fn();
 const mockDownloadCSV = vi.fn();
 
+vi.mock('@/entities/structure', () => ({
+  useStudyGroupsQuery: () => ({
+    data: { value: [{ id: 'grp-yk-101', name: 'YK-101' }] },
+  }),
+}));
+
 vi.mock('@/shared/api', () => ({
   downloadBinary: vi.fn(),
   postFormData: (path: string, formData: FormData): Promise<unknown> =>
@@ -118,10 +124,17 @@ describe('ImportStudentsDialog (users credentials)', () => {
         plugins: [[VueQueryPlugin, { queryClient: qc }]],
         stubs: {
           UiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          UiSelect: {
+            props: ['modelValue', 'options'],
+            emits: ['update:modelValue'],
+            template:
+              '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>',
+          },
         },
       },
     });
 
+    await wrapper.find('select').setValue('grp-yk-101');
     const roomInput = wrapper.find('input[type="text"]');
     await roomInput.setValue('204');
 
@@ -162,6 +175,7 @@ describe('ImportStudentsDialog (users credentials)', () => {
     const previewFd = mockPostFormData.mock.calls[0]?.[1] as FormData;
     expect(previewFd.getAll('file')).toHaveLength(2);
     expect(previewFd.getAll('file_path')).toEqual(['Dorm1/YK-101.docx', 'Dorm1/Otag 204.xlsx']);
+    expect(previewFd.get('group_id')).toBe('grp-yk-101');
     expect(previewFd.get('dormitory_id')).toBe('dorm-1');
     expect(previewFd.get('default_room')).toBe('204');
     expect(wrapper.text()).toContain('3');

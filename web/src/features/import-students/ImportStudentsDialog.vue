@@ -3,9 +3,10 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { useStudyGroupsQuery } from '@/entities/structure';
 import { downloadBinary, postFormData, type components } from '@/shared/api';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
-import { UiButton, UiDialog, UiStatus, UiTextField } from '@/shared/ui';
+import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui';
 
 type ImportKind = 'students' | 'groups' | 'users';
 type ImportedUserCredential = components['schemas']['ImportedUserCredential'];
@@ -36,11 +37,22 @@ const filesInputRef = ref<HTMLInputElement | null>(null);
 const folderInputRef = ref<HTMLInputElement | null>(null);
 const selectedFiles = ref<File[]>([]);
 const ignoredCount = ref(0);
+const selectedGroupId = ref('');
 const defaultRoom = ref('');
 const preview = ref<PreviewResponse | null>(null);
 const credentials = ref<ImportedUserCredential[]>([]);
 const loading = ref(false);
 const errorMsg = ref('');
+
+const groupsQuery = useStudyGroupsQuery();
+const groupOptions = computed(() => [
+  { value: '', label: t('pages.students.importTargetGroupAuto') },
+  ...(groupsQuery.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
+]);
+
+watch([selectedGroupId, defaultRoom], () => {
+  preview.value = null;
+});
 
 const dialogTitle = computed(() => {
   if (credentials.value.length > 0) return t('pages.users.importCredentialsTitle');
@@ -60,6 +72,7 @@ watch(open, (isOpen) => {
   if (isOpen) {
     selectedFiles.value = [];
     ignoredCount.value = 0;
+    selectedGroupId.value = '';
     defaultRoom.value = '';
     preview.value = null;
     credentials.value = [];
@@ -150,8 +163,11 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
       fd.append('file_path', fileDisplayPath(f));
     }
     if (props.kind === 'students') {
-      if (props.defaultGroupId) {
-        fd.append('group_id', props.defaultGroupId);
+      const effectiveGroupId = props.defaultGroupId?.length
+        ? props.defaultGroupId
+        : selectedGroupId.value;
+      if (effectiveGroupId) {
+        fd.append('group_id', effectiveGroupId);
       }
       if (props.defaultDormitoryId) {
         fd.append('dormitory_id', props.defaultDormitoryId);
@@ -247,6 +263,13 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
       >
         {{ t('pages.students.importIntoDormitoryHint', { dormitory: props.defaultDormitoryName }) }}
       </div>
+
+      <UiSelect
+        v-if="props.kind === 'students' && !props.defaultGroupId"
+        v-model="selectedGroupId"
+        :label="t('pages.students.importTargetGroupLabel')"
+        :options="groupOptions"
+      />
 
       <UiTextField
         v-if="props.kind === 'students' && props.defaultDormitoryId"

@@ -5,6 +5,7 @@ import {
   createCustomField,
   createReportType,
   createStudentRemovalReason,
+  deleteReportType,
   deleteStudentRemovalReason,
   getInstitutionSettings,
   listCustomFields,
@@ -122,6 +123,16 @@ export function useUpdateReportTypeMutation() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateReportTypePayload }) =>
       updateReportType(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['report-types'] });
+    },
+  });
+}
+
+export function useDeleteReportTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteReportType(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['report-types'] });
     },

@@ -4,11 +4,14 @@ import { useI18n } from 'vue-i18n';
 
 import {
   useCreateReportTypeMutation,
+  useDeleteReportTypeMutation,
   useManageReportTypesQuery,
   useUpdateReportTypeMutation,
   type ManageReportType,
 } from '@/entities/settings';
 import { useFacultiesQuery } from '@/entities/structure';
+import { useAccess } from '@/shared/lib/access';
+import { useLocalizer } from '@/shared/lib/localizer';
 import {
   UiButton,
   UiCheckbox,
@@ -21,10 +24,13 @@ import {
 } from '@/shared/ui';
 
 const { t } = useI18n();
+const { can } = useAccess();
+const { localizeReportType } = useLocalizer();
 const typesQuery = useManageReportTypesQuery(true);
 const facultiesQuery = useFacultiesQuery();
 const createMut = useCreateReportTypeMutation();
 const updateMut = useUpdateReportTypeMutation();
+const deleteMut = useDeleteReportTypeMutation();
 
 const dialogOpen = ref(false);
 const code = ref('');
@@ -34,6 +40,10 @@ const dueTime = ref('');
 const expectedDaily = ref(true);
 const allowMultiple = ref(false);
 const dormitoryOnly = ref(false);
+
+const deleteDialogOpen = ref(false);
+const deletingType = ref<ManageReportType | null>(null);
+const actionError = ref('');
 
 const facultyOptions = computed(() => [
   { value: '', label: t('pages.settings.allFaculties') },
@@ -70,7 +80,38 @@ function onCreate(): void {
 }
 
 function toggleActive(rt: ManageReportType): void {
-  updateMut.mutate({ id: rt.id, body: { is_active: !rt.is_active } });
+  actionError.value = '';
+  updateMut.mutate(
+    { id: rt.id, body: { is_active: !rt.is_active } },
+    {
+      onError: () => {
+        actionError.value = t('common.loadError');
+      },
+    },
+  );
+}
+
+function openDelete(rt: ManageReportType): void {
+  actionError.value = '';
+  deletingType.value = rt;
+  deleteDialogOpen.value = true;
+}
+
+function onConfirmDelete(): void {
+  if (!deletingType.value) return;
+  deleteMut.mutate(deletingType.value.id, {
+    onSuccess: () => {
+      deletingType.value = null;
+      deleteDialogOpen.value = false;
+    },
+    onError: (err) => {
+      deleteDialogOpen.value = false;
+      actionError.value =
+        err instanceof Error && err.message.includes(':409')
+          ? t('pages.settings.reportTypeInUse')
+          : t('common.loadError');
+    },
+  });
 }
 </script>
 
@@ -78,7 +119,13 @@ function toggleActive(rt: ManageReportType): void {
   <section class="rt-tab">
     <div class="rt-tab__header">
       <p class="rt-tab__desc">{{ t('pages.settings.reportTypesDesc') }}</p>
-      <UiButton @click="dialogOpen = true">{{ t('pages.settings.addReportType') }}</UiButton>
+      <UiButton v-if="can('structure:write')" @click="dialogOpen = true">
+        {{ t('pages.settings.addReportType') }}
+      </UiButton>
+    </div>
+
+    <div v-if="actionError" class="rt-tab__alert">
+      <UiStatus tone="danger" :label="actionError" />
     </div>
 
     <div v-if="typesQuery.isPending.value" class="rt-tab__center"><UiSpinner /></div>
@@ -93,12 +140,14 @@ function toggleActive(rt: ManageReportType): void {
           <th class="rt-tab__th">{{ t('pages.settings.colScope') }}</th>
           <th class="rt-tab__th">{{ t('pages.settings.colDueTime') }}</th>
           <th class="rt-tab__th">{{ t('pages.settings.colStatus') }}</th>
-          <th class="rt-tab__th">{{ t('pages.users.colActions') }}</th>
+          <th v-if="can('structure:write')" class="rt-tab__th">
+            {{ t('pages.users.colActions') }}
+          </th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="rt in typesQuery.data.value" :key="rt.id" class="rt-tab__row">
-          <td class="rt-tab__td rt-tab__td--strong">{{ rt.name }}</td>
+          <td class="rt-tab__td rt-tab__td--strong">{{ localizeReportType(rt.name) }}</td>
           <td class="rt-tab__td">{{ facultyLabel(rt.faculty_id) }}</td>
           <td class="rt-tab__td">{{ rt.due_time || '—' }}</td>
           <td class="rt-tab__td">
@@ -107,15 +156,25 @@ function toggleActive(rt: ManageReportType): void {
               :label="rt.is_active ? t('common.active') : t('common.inactive')"
             />
           </td>
-          <td class="rt-tab__td">
-            <UiButton
-              size="sm"
-              :variant="rt.is_active ? 'danger' : 'ghost'"
-              :disabled="updateMut.isPending.value"
-              @click="toggleActive(rt)"
-            >
-              {{ rt.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
-            </UiButton>
+          <td v-if="can('structure:write')" class="rt-tab__td">
+            <div class="rt-tab__actions">
+              <UiButton
+                size="sm"
+                variant="ghost"
+                :disabled="updateMut.isPending.value"
+                @click="toggleActive(rt)"
+              >
+                {{ rt.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
+              </UiButton>
+              <UiButton
+                size="sm"
+                variant="danger"
+                :disabled="deleteMut.isPending.value"
+                @click="openDelete(rt)"
+              >
+                {{ t('pages.settings.deletePermanentButton') }}
+              </UiButton>
+            </div>
           </td>
         </tr>
       </tbody>
@@ -150,6 +209,24 @@ function toggleActive(rt: ManageReportType): void {
         </UiButton>
       </template>
     </UiDialog>
+
+    <UiDialog v-model:open="deleteDialogOpen" :title="t('pages.settings.deleteReportTypeTitle')">
+      <p v-if="deletingType" class="rt-tab__hint">
+        {{
+          t('pages.settings.deleteReportTypeConfirm', {
+            name: localizeReportType(deletingType.name),
+          })
+        }}
+      </p>
+      <template #footer>
+        <UiButton variant="ghost" @click="deleteDialogOpen = false">
+          {{ t('common.cancel') }}
+        </UiButton>
+        <UiButton variant="danger" :loading="deleteMut.isPending.value" @click="onConfirmDelete">
+          {{ t('pages.settings.deletePermanentButton') }}
+        </UiButton>
+      </template>
+    </UiDialog>
   </section>
 </template>
 
@@ -178,6 +255,11 @@ function toggleActive(rt: ManageReportType): void {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-ink-500);
+}
+
+.rt-tab__alert {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-line-default);
 }
 
 .rt-tab__center {
@@ -218,9 +300,22 @@ function toggleActive(rt: ManageReportType): void {
   color: var(--color-ink-900);
 }
 
+.rt-tab__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .rt-tab__form {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.rt-tab__hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-500);
 }
 </style>

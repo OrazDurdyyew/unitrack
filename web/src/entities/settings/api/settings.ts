@@ -143,6 +143,15 @@ export async function updateReportType(
   return data;
 }
 
+export async function deleteReportType(id: string): Promise<void> {
+  const { response } = await api.DELETE('/report-types/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) {
+    throw new Error(`report_type_delete_failed:${String(response.status)}`);
+  }
+}
+
 export async function listStudentRemovalReasons(): Promise<StudentRemovalReason[]> {
   const { data, response } = await api.GET('/settings/student-removal-reasons');
   if (data === undefined) {

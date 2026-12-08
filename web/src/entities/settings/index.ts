@@ -21,6 +21,7 @@ export {
   useCreateReportTypeMutation,
   useCreateStudentRemovalReasonMutation,
   useCustomFieldsQuery,
+  useDeleteReportTypeMutation,
   useDeleteStudentRemovalReasonMutation,
   useInstitutionSettingsQuery,
   useManageReportTypesQuery,
