@@ -42,17 +42,21 @@ const yearOptions = computed(() =>
   })),
 );
 
-watch(open, (isOpen) => {
-  if (isOpen) {
-    const next = props.years.find((y) => !y.is_current) ?? props.years[0];
-    targetYearId.value = next ? next.id : '';
-    maxCourse.value = '5';
-    previewData.value = null;
-    editedNames.value = {};
-    previewMut.reset();
-    rolloverMut.reset();
-  }
-});
+watch(
+  open,
+  (isOpen) => {
+    if (isOpen) {
+      const next = props.years.find((y) => !y.is_current) ?? props.years[0];
+      targetYearId.value = next ? next.id : '';
+      maxCourse.value = '5';
+      previewData.value = null;
+      editedNames.value = {};
+      previewMut.reset();
+      rolloverMut.reset();
+    }
+  },
+  { immediate: true },
+);
 
 function effectiveName(item: RolloverPreviewItem): string {
   return editedNames.value[item.group_id] ?? item.proposed_name;

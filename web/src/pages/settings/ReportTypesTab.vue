@@ -40,7 +40,7 @@ const facultyOptions = computed(() => [
   ...(facultiesQuery.data.value ?? []).map((f) => ({ value: f.id, label: f.name })),
 ]);
 
-function facultyLabel(fid: string | null): string {
+function facultyLabel(fid: string | null | undefined): string {
   if (!fid) return t('pages.settings.allFaculties');
   return facultiesQuery.data.value?.find((f) => f.id === fid)?.name ?? fid;
 }

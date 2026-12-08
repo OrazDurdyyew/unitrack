@@ -1,175 +1,139 @@
-import { requestJson } from '@/shared/api';
+import { api, type components, type paths } from '@/shared/api';
 
-export type DormitoryCheckMode = 'by_group' | 'by_room';
+export type DormitoryCheckMode = components['schemas']['DormitoryCheckMode'];
+export type InstitutionSettings = components['schemas']['InstitutionSettings'];
+export type UpdateInstitutionRequest = components['schemas']['UpdateInstitutionRequest'];
+export type CustomFieldEntityType = components['schemas']['CustomFieldEntityType'];
+export type CustomFieldType = components['schemas']['CustomFieldType'];
+export type CustomField = components['schemas']['CustomField'];
+export type CreateCustomFieldRequest = components['schemas']['CreateCustomFieldRequest'];
+export type UpdateCustomFieldRequest = components['schemas']['UpdateCustomFieldRequest'];
+export type RolePermissionsItem = components['schemas']['RolePermissionsItem'];
+export type RolePermissionsResponse = components['schemas']['RolePermissionsResponse'];
+export type ManageReportType = components['schemas']['ManageReportType'];
+export type CreateReportTypePayload = components['schemas']['CreateReportTypeRequest'];
+export type UpdateReportTypePayload = components['schemas']['UpdateReportTypeRequest'];
 
-export interface InstitutionSettings {
-  institution_name: string;
-  institution_short_name: string;
-  default_locale: 'tk' | 'ru';
-  timezone: string;
-  max_backdate_days: number;
-  risk_absences_threshold: number;
-  allow_adhoc_reports: boolean;
-  dormitory_check_mode: DormitoryCheckMode;
-  updated_at?: string;
+type ListCustomFieldsQuery = NonNullable<
+  paths['/settings/custom-fields']['get']['parameters']['query']
+>;
+type ListManageReportTypesQuery = NonNullable<
+  paths['/report-types/manage']['get']['parameters']['query']
+>;
+type UserRole = components['schemas']['UserRole'];
+
+export async function getInstitutionSettings(): Promise<InstitutionSettings> {
+  const { data, response } = await api.GET('/settings/institution');
+  if (data === undefined) {
+    throw new Error(`institution_settings_load_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
-export type UpdateInstitutionRequest = Partial<Omit<InstitutionSettings, 'updated_at'>>;
-
-export type CustomFieldEntityType = 'student' | 'study_group';
-export type CustomFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
-
-export interface CustomField {
-  id: string;
-  entity_type: CustomFieldEntityType;
-  code: string;
-  label: string;
-  field_type: CustomFieldType;
-  options: string[];
-  is_required: boolean;
-  sort_order: number;
-  is_active: boolean;
-}
-
-export interface CreateCustomFieldRequest {
-  entity_type: CustomFieldEntityType;
-  code: string;
-  label: string;
-  field_type: CustomFieldType;
-  options?: string[];
-  is_required?: boolean;
-  sort_order?: number;
-}
-
-export interface UpdateCustomFieldRequest {
-  label?: string;
-  options?: string[];
-  is_required?: boolean;
-  sort_order?: number;
-  is_active?: boolean;
-}
-
-export interface RolePermissionsItem {
-  role: string;
-  permissions: string[];
-  is_custom: boolean;
-}
-
-export interface RolePermissionsResponse {
-  items: RolePermissionsItem[];
-  all_permissions: string[];
-}
-
-export interface ManageReportType {
-  id: string;
-  code: string;
-  name: string;
-  faculty_id: string | null;
-  by_shift: boolean;
-  dormitory_only: boolean;
-  requires_title: boolean;
-  expected_daily: boolean;
-  due_time: string | null;
-  weekdays: number[];
-  sort_order: number;
-  allow_multiple_per_day: boolean;
-  is_active: boolean;
-}
-
-export interface CreateReportTypePayload {
-  code: string;
-  name: string;
-  faculty_id?: string | null;
-  by_shift?: boolean;
-  dormitory_only?: boolean;
-  requires_title?: boolean;
-  expected_daily?: boolean;
-  due_time?: string | null;
-  weekdays?: number[];
-  sort_order?: number;
-  allow_multiple_per_day?: boolean;
-}
-
-export interface UpdateReportTypePayload {
-  name?: string;
-  faculty_id?: string | null;
-  by_shift?: boolean;
-  dormitory_only?: boolean;
-  requires_title?: boolean;
-  expected_daily?: boolean;
-  due_time?: string | null;
-  weekdays?: number[];
-  sort_order?: number;
-  allow_multiple_per_day?: boolean;
-  is_active?: boolean;
-}
-
-export function getInstitutionSettings(): Promise<InstitutionSettings> {
-  return requestJson<InstitutionSettings>('/settings/institution');
-}
-
-export function updateInstitutionSettings(
+export async function updateInstitutionSettings(
   body: UpdateInstitutionRequest,
 ): Promise<InstitutionSettings> {
-  return requestJson<InstitutionSettings>('/settings/institution', { method: 'PATCH', body });
+  const { data, response } = await api.PATCH('/settings/institution', { body });
+  if (data === undefined) {
+    throw new Error(`institution_settings_save_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
 export async function listCustomFields(params?: {
   entity_type?: CustomFieldEntityType;
   include_inactive?: boolean;
 }): Promise<CustomField[]> {
-  const qs = new URLSearchParams();
-  if (params?.entity_type) qs.set('entity_type', params.entity_type);
-  if (params?.include_inactive) qs.set('include_inactive', 'true');
-  const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  const data = await requestJson<{ items: CustomField[] }>(`/settings/custom-fields${suffix}`);
+  const query: ListCustomFieldsQuery = {};
+  if (params?.entity_type) query.entity_type = params.entity_type;
+  if (params?.include_inactive !== undefined) query.include_inactive = params.include_inactive;
+  const { data, response } = await api.GET('/settings/custom-fields', {
+    params: Object.keys(query).length > 0 ? { query } : {},
+  });
+  if (data === undefined) {
+    throw new Error(`custom_fields_load_failed:${String(response.status)}`);
+  }
   return data.items;
 }
 
-export function createCustomField(body: CreateCustomFieldRequest): Promise<CustomField> {
-  return requestJson<CustomField>('/settings/custom-fields', { method: 'POST', body });
+export async function createCustomField(body: CreateCustomFieldRequest): Promise<CustomField> {
+  const { data, response } = await api.POST('/settings/custom-fields', { body });
+  if (data === undefined) {
+    throw new Error(`custom_field_create_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
-export function updateCustomField(
+export async function updateCustomField(
   id: string,
   body: UpdateCustomFieldRequest,
 ): Promise<CustomField> {
-  return requestJson<CustomField>(`/settings/custom-fields/${id}`, { method: 'PATCH', body });
+  const { data, response } = await api.PATCH('/settings/custom-fields/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) {
+    throw new Error(`custom_field_update_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
-export function listRolePermissions(): Promise<RolePermissionsResponse> {
-  return requestJson<RolePermissionsResponse>('/settings/role-permissions');
+export async function listRolePermissions(): Promise<RolePermissionsResponse> {
+  const { data, response } = await api.GET('/settings/role-permissions');
+  if (data === undefined) {
+    throw new Error(`role_permissions_load_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
-export function updateRolePermissions(
+export async function updateRolePermissions(
   role: string,
   permissions: string[],
 ): Promise<RolePermissionsItem> {
-  return requestJson<RolePermissionsItem>(`/settings/role-permissions/${role}`, {
-    method: 'PUT',
+  const { data, response } = await api.PUT('/settings/role-permissions/{role}', {
+    params: { path: { role: role as UserRole } },
     body: { permissions },
   });
+  if (data === undefined) {
+    throw new Error(`role_permissions_save_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
 export async function listManageReportTypes(params?: {
   faculty_id?: string;
   include_inactive?: boolean;
 }): Promise<ManageReportType[]> {
-  const qs = new URLSearchParams();
-  if (params?.faculty_id) qs.set('faculty_id', params.faculty_id);
-  if (params?.include_inactive) qs.set('include_inactive', 'true');
-  const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  const data = await requestJson<{ items: ManageReportType[] }>(`/report-types/manage${suffix}`);
+  const query: ListManageReportTypesQuery = {};
+  if (params?.faculty_id) query.faculty_id = params.faculty_id;
+  if (params?.include_inactive !== undefined) query.include_inactive = params.include_inactive;
+  const { data, response } = await api.GET('/report-types/manage', {
+    params: Object.keys(query).length > 0 ? { query } : {},
+  });
+  if (data === undefined) {
+    throw new Error(`manage_report_types_load_failed:${String(response.status)}`);
+  }
   return data.items;
 }
 
-export function createReportType(body: CreateReportTypePayload): Promise<ManageReportType> {
-  return requestJson<ManageReportType>('/report-types', { method: 'POST', body });
+export async function createReportType(body: CreateReportTypePayload): Promise<ManageReportType> {
+  const { data, response } = await api.POST('/report-types', { body });
+  if (data === undefined) {
+    throw new Error(`report_type_create_failed:${String(response.status)}`);
+  }
+  return data;
 }
 
-export function updateReportType(
+export async function updateReportType(
   id: string,
   body: UpdateReportTypePayload,
 ): Promise<ManageReportType> {
-  return requestJson<ManageReportType>(`/report-types/${id}`, { method: 'PATCH', body });
+  const { data, response } = await api.PATCH('/report-types/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) {
+    throw new Error(`report_type_update_failed:${String(response.status)}`);
+  }
+  return data;
 }
