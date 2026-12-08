@@ -161,6 +161,38 @@ reportTypeById:
           application/problem+json:
             schema:
               $ref: ../components/problem.yaml#/Problem
+  delete:
+    operationId: deleteReportType
+    tags: [reports]
+    summary: Окончательно удалить тип проверки
+    description: Безвозвратно удаляет тип проверки, если по нему ещё не создано ни одного отчёта.
+    responses:
+      "204":
+        description: Тип проверки удалён.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Тип проверки не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Нельзя удалить тип проверки, по которому уже существуют отчёты.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
 
 reports:
   get:
