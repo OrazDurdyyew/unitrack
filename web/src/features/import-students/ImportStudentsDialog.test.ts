@@ -85,4 +85,93 @@ describe('ImportStudentsDialog (users credentials)', () => {
       expect.stringContaining('TempPass#2026'),
     );
   });
+
+  it('фильтрует папку Excel/Word, отправляет dormitory_id и file_path, отображает обновления', async () => {
+    mockPostFormData.mockImplementation((url: string) => {
+      if (url.endsWith('/preview')) {
+        return Promise.resolve({
+          kind: 'students',
+          total_rows: 5,
+          valid_rows: 5,
+          update_rows: 3,
+          files_processed: 2,
+          errors: [],
+        });
+      }
+      return Promise.resolve({
+        created_count: 2,
+        updated_count: 3,
+        skipped_count: 0,
+        errors: [],
+      });
+    });
+
+    const qc = new QueryClient();
+    const wrapper = mount(ImportStudentsDialog, {
+      props: {
+        open: true,
+        kind: 'students',
+        defaultDormitoryId: 'dorm-1',
+        defaultDormitoryName: 'Ýatakhana №1',
+      },
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient: qc }]],
+        stubs: {
+          UiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        },
+      },
+    });
+
+    const roomInput = wrapper.find('input[type="text"]');
+    await roomInput.setValue('204');
+
+    const makeFolderFile = (name: string, relPath: string): File => {
+      const f = new File(['dummy'], name, { type: 'application/octet-stream' });
+      Object.defineProperty(f, 'webkitRelativePath', { value: relPath, configurable: true });
+      return f;
+    };
+
+    const folderInput = wrapper.findAll('input[type="file"]')[1];
+    if (!folderInput) {
+      throw new Error('folder input not found');
+    }
+    Object.defineProperty(folderInput.element, 'files', {
+      value: [
+        makeFolderFile('YK-101.docx', 'Dorm1/YK-101.docx'),
+        makeFolderFile('Otag 204.xlsx', 'Dorm1/Otag 204.xlsx'),
+        makeFolderFile('~$temp.docx', 'Dorm1/~$temp.docx'),
+        makeFolderFile('readme.txt', 'Dorm1/readme.txt'),
+      ],
+      configurable: true,
+    });
+    await folderInput.trigger('change');
+
+    expect(wrapper.text()).toContain('Dorm1/YK-101.docx');
+    expect(wrapper.text()).toContain('Dorm1/Otag 204.xlsx');
+    expect(wrapper.text()).not.toContain('~$temp.docx');
+    expect(wrapper.text()).not.toContain('readme.txt');
+
+    const buttonsStep1 = wrapper.findAll('button');
+    await buttonsStep1[buttonsStep1.length - 1]?.trigger('click');
+    await flushPromises();
+
+    expect(mockPostFormData).toHaveBeenCalledWith(
+      '/imports/students/preview',
+      expect.any(FormData),
+    );
+    const previewFd = mockPostFormData.mock.calls[0]?.[1] as FormData;
+    expect(previewFd.getAll('file')).toHaveLength(2);
+    expect(previewFd.getAll('file_path')).toEqual(['Dorm1/YK-101.docx', 'Dorm1/Otag 204.xlsx']);
+    expect(previewFd.get('dormitory_id')).toBe('dorm-1');
+    expect(previewFd.get('default_room')).toBe('204');
+    expect(wrapper.text()).toContain('3');
+
+    const buttonsStep2 = wrapper.findAll('button');
+    await buttonsStep2[buttonsStep2.length - 1]?.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.emitted('applied')).toEqual([
+      [{ createdCount: 2, updatedCount: 3, skippedCount: 0 }],
+    ]);
+  });
 });

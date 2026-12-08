@@ -24,10 +24,12 @@ export function useStudentsPageQuery(params: MaybeRefOrGetter<ListStudentsParams
 
 export function useAllStudentsQuery(
   params?: MaybeRefOrGetter<Omit<ListStudentsParams, 'cursor' | 'limit'>>,
+  enabled?: MaybeRefOrGetter<boolean>,
 ) {
   return useQuery({
     queryKey: ['students', 'all', () => (params ? toValue(params) : {})],
     queryFn: () => listAllStudents(params ? toValue(params) : undefined),
+    enabled: () => (enabled === undefined ? true : toValue(enabled)),
   });
 }
 

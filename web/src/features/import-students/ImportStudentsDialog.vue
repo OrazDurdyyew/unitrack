@@ -5,39 +5,38 @@ import { useI18n } from 'vue-i18n';
 
 import { downloadBinary, postFormData, type components } from '@/shared/api';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
-import { UiButton, UiDialog, UiStatus } from '@/shared/ui';
+import { UiButton, UiDialog, UiStatus, UiTextField } from '@/shared/ui';
 
 type ImportKind = 'students' | 'groups' | 'users';
 type ImportedUserCredential = components['schemas']['ImportedUserCredential'];
 type ImportApplyResponse = components['schemas']['ImportApplyResponse'];
-
-interface ImportRowError {
-  row: number;
-  field: string;
-  message: string;
-}
-
-interface PreviewResponse {
-  total_rows: number;
-  valid_rows: number;
-  errors: ImportRowError[] | null;
-}
+type PreviewResponse = components['schemas']['ImportPreviewResponse'];
 
 const props = withDefaults(
   defineProps<{
     kind?: ImportKind;
     defaultGroupId?: string | undefined;
     defaultGroupName?: string | undefined;
+    defaultDormitoryId?: string | undefined;
+    defaultDormitoryName?: string | undefined;
   }>(),
   { kind: 'students' },
 );
+
+const emit = defineEmits<{
+  applied: [summary: { createdCount: number; updatedCount: number; skippedCount: number }];
+}>();
 
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
 const qc = useQueryClient();
 
-const selectedFile = ref<File | null>(null);
+const filesInputRef = ref<HTMLInputElement | null>(null);
+const folderInputRef = ref<HTMLInputElement | null>(null);
+const selectedFiles = ref<File[]>([]);
+const ignoredCount = ref(0);
+const defaultRoom = ref('');
 const preview = ref<PreviewResponse | null>(null);
 const credentials = ref<ImportedUserCredential[]>([]);
 const loading = ref(false);
@@ -59,12 +58,36 @@ const fileAccept = computed(() => {
 
 watch(open, (isOpen) => {
   if (isOpen) {
-    selectedFile.value = null;
+    selectedFiles.value = [];
+    ignoredCount.value = 0;
+    defaultRoom.value = '';
     preview.value = null;
     credentials.value = [];
     errorMsg.value = '';
   }
 });
+
+function isSupportedImportFile(file: File): boolean {
+  const name = file.name.trim();
+  if (
+    !name ||
+    name.startsWith('~$') ||
+    name.startsWith('.') ||
+    name.toLowerCase() === 'thumbs.db'
+  ) {
+    return false;
+  }
+  const lower = name.toLowerCase();
+  if (props.kind === 'students') {
+    return lower.endsWith('.xlsx') || lower.endsWith('.docx') || lower.endsWith('.csv');
+  }
+  return lower.endsWith('.xlsx') || lower.endsWith('.csv');
+}
+
+function fileDisplayPath(file: File): string {
+  const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+  return rel && rel.length > 0 ? rel : file.name;
+}
 
 async function onDownloadTemplate(): Promise<void> {
   errorMsg.value = '';
@@ -78,11 +101,20 @@ async function onDownloadTemplate(): Promise<void> {
   }
 }
 
-function onFileChange(ev: Event): void {
+function onFilesChange(ev: Event): void {
   const input = ev.target as HTMLInputElement;
-  selectedFile.value = input.files?.[0] ?? null;
+  const raw = Array.from(input.files ?? []);
+  const valid = raw.filter(isSupportedImportFile);
+  selectedFiles.value = valid;
+  ignoredCount.value = raw.length - valid.length;
   preview.value = null;
-  errorMsg.value = '';
+  errorMsg.value =
+    raw.length > 0 && valid.length === 0 ? t('pages.students.noSupportedFilesError') : '';
+  try {
+    input.value = '';
+  } catch {
+    // Повторный выбор того же пути в некоторых окружениях тестирования не перезаписывается.
+  }
 }
 
 function onDownloadCredentialsCSV(): void {
@@ -108,15 +140,28 @@ function onDownloadCredentialsCSV(): void {
 }
 
 async function callImport(step: 'preview' | 'apply'): Promise<void> {
-  if (!selectedFile.value) return;
+  if (selectedFiles.value.length === 0) return;
   loading.value = true;
   errorMsg.value = '';
   try {
     const fd = new FormData();
-    fd.append('file', selectedFile.value);
-    if (props.kind === 'students' && props.defaultGroupId) {
-      fd.append('group_id', props.defaultGroupId);
+    for (const f of selectedFiles.value) {
+      fd.append('file', f);
+      fd.append('file_path', fileDisplayPath(f));
     }
+    if (props.kind === 'students') {
+      if (props.defaultGroupId) {
+        fd.append('group_id', props.defaultGroupId);
+      }
+      if (props.defaultDormitoryId) {
+        fd.append('dormitory_id', props.defaultDormitoryId);
+      }
+      const trimmedRoom = defaultRoom.value.trim();
+      if (props.defaultDormitoryId && trimmedRoom) {
+        fd.append('default_room', trimmedRoom);
+      }
+    }
+
     if (step === 'preview') {
       preview.value = await postFormData<PreviewResponse>(`/imports/${props.kind}/preview`, fd);
       return;
@@ -130,7 +175,15 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
     } else {
       await qc.invalidateQueries({ queryKey: ['users'] });
     }
-    selectedFile.value = null;
+
+    emit('applied', {
+      createdCount: applyRes.created_count,
+      updatedCount: applyRes.updated_count ?? 0,
+      skippedCount: applyRes.skipped_count,
+    });
+
+    selectedFiles.value = [];
+    ignoredCount.value = 0;
     preview.value = null;
 
     if (
@@ -151,7 +204,11 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="dialogTitle" :wide="credentials.length > 0">
+  <UiDialog
+    v-model:open="open"
+    :title="dialogTitle"
+    :wide="credentials.length > 0 || props.kind === 'students'"
+  >
     <div v-if="credentials.length > 0" class="import-form">
       <UiStatus tone="wait" :label="t('pages.users.importCredentialsWarning')" />
       <div class="import-form__creds-wrap">
@@ -184,24 +241,80 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
       <div v-if="props.kind === 'students' && props.defaultGroupName" class="import-form__target">
         {{ t('pages.students.importIntoGroupHint', { group: props.defaultGroupName }) }}
       </div>
+      <div
+        v-if="props.kind === 'students' && props.defaultDormitoryName"
+        class="import-form__target"
+      >
+        {{ t('pages.students.importIntoDormitoryHint', { dormitory: props.defaultDormitoryName }) }}
+      </div>
+
+      <UiTextField
+        v-if="props.kind === 'students' && props.defaultDormitoryId"
+        v-model="defaultRoom"
+        :label="t('pages.students.defaultRoomLabel')"
+        :placeholder="t('pages.students.defaultRoomPlaceholder')"
+      />
 
       <UiButton variant="ghost" size="sm" @click="onDownloadTemplate">
         {{ t('pages.students.downloadTemplateXlsx') }}
       </UiButton>
 
-      <label class="import-form__label">
-        <span>
-          {{
-            props.kind === 'students'
-              ? t('pages.students.uploadExcelWordLabel')
-              : t('pages.students.uploadExcelLabel')
-          }}
-        </span>
-        <input type="file" :accept="fileAccept" @change="onFileChange" />
+      <div v-if="props.kind === 'students'" class="import-form__pickers">
+        <div class="import-form__picker-buttons">
+          <UiButton variant="ghost" size="sm" @click="filesInputRef?.click()">
+            {{ t('pages.students.selectFilesButton') }}
+          </UiButton>
+          <UiButton variant="ghost" size="sm" @click="folderInputRef?.click()">
+            {{ t('pages.students.selectFolderButton') }}
+          </UiButton>
+        </div>
+
+        <input
+          ref="filesInputRef"
+          type="file"
+          class="import-form__hidden-input"
+          multiple
+          :accept="fileAccept"
+          @change="onFilesChange"
+        />
+        <input
+          ref="folderInputRef"
+          type="file"
+          class="import-form__hidden-input"
+          webkitdirectory
+          multiple
+          @change="onFilesChange"
+        />
+
+        <div v-if="selectedFiles.length > 0" class="import-form__files-box">
+          <p class="import-form__files-count">
+            {{ t('pages.students.selectedFilesCount', { count: selectedFiles.length }) }}
+            <span v-if="ignoredCount > 0" class="import-form__ignored">
+              {{ `(${t('pages.students.ignoredFilesHint', { count: ignoredCount })})` }}
+            </span>
+          </p>
+          <ul class="import-form__files-list">
+            <li
+              v-for="(file, idx) in selectedFiles.slice(0, 6)"
+              :key="`${file.name}-${idx}`"
+              class="import-form__file-item"
+            >
+              {{ fileDisplayPath(file) }}
+            </li>
+            <li v-if="selectedFiles.length > 6" class="import-form__file-more">
+              {{ t('pages.students.moreFilesCount', { count: selectedFiles.length - 6 }) }}
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <label v-else class="import-form__label">
+        <span>{{ t('pages.students.uploadExcelLabel') }}</span>
+        <input type="file" :accept="fileAccept" @change="onFilesChange" />
       </label>
 
       <p v-if="props.kind === 'students'" class="import-form__hint">
-        {{ t('pages.students.wordFormatHint') }}
+        {{ t('pages.students.folderUniversalHint') }}
       </p>
       <p v-else-if="props.kind === 'users'" class="import-form__hint">
         {{ t('pages.users.importAutoPasswordHint') }}
@@ -212,20 +325,28 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
       <div v-if="preview" class="import-form__preview">
         <p class="import-form__stats">
           {{
-            t('pages.students.previewStats', {
-              total: preview.total_rows,
-              valid: preview.valid_rows,
-              errors: preview.errors?.length ?? 0,
-            })
+            props.kind === 'students' && (preview.files_processed || preview.update_rows)
+              ? t('pages.students.previewStatsWithUpdates', {
+                  files: preview.files_processed ?? selectedFiles.length,
+                  total: preview.total_rows,
+                  valid: preview.valid_rows,
+                  updates: preview.update_rows ?? 0,
+                  errors: preview.errors.length,
+                })
+              : t('pages.students.previewStats', {
+                  total: preview.total_rows,
+                  valid: preview.valid_rows,
+                  errors: preview.errors.length,
+                })
           }}
         </p>
-        <div v-if="preview.errors && preview.errors.length > 0" class="import-form__errors">
+        <div v-if="preview.errors.length > 0" class="import-form__errors">
           <div
             v-for="(err, idx) in preview.errors.slice(0, 10)"
             :key="idx"
             class="import-form__err"
           >
-            #{{ err.row }} ({{ err.field }}): {{ err.message }}
+            {{ `#${String(err.row)} (${err.field}): ${err.message}` }}
           </div>
         </div>
       </div>
@@ -243,7 +364,7 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
         <UiButton
           v-if="!preview"
           :loading="loading"
-          :disabled="!selectedFile"
+          :disabled="selectedFiles.length === 0"
           @click="callImport('preview')"
         >
           {{ t('pages.students.previewButton') }}
@@ -284,6 +405,67 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-ink-700);
+}
+
+.import-form__pickers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.import-form__picker-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.import-form__hidden-input {
+  display: none;
+}
+
+.import-form__files-box {
+  padding: var(--space-3);
+  background: var(--color-bg-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.import-form__files-count {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-ink-800);
+}
+
+.import-form__ignored {
+  font-weight: 400;
+  color: var(--color-ink-500);
+}
+
+.import-form__files-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.import-form__file-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-700);
+  white-space: nowrap;
+}
+
+.import-form__file-more {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-ink-500);
 }
 
 .import-form__hint {

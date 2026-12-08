@@ -1,17 +1,24 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import {
   useCreateDormitoryMutation,
   useDeleteDormitoryMutation,
   useDormitoriesQuery,
+  useFacultiesQuery,
   useStudyGroupsQuery,
   useTransferDormitoryStudentsMutation,
   useUpdateDormitoryMutation,
   type Dormitory,
 } from '@/entities/structure';
-import { useAllStudentsQuery, type Student } from '@/entities/student';
+import {
+  useAllStudentsQuery,
+  useUpdateStudentMutation,
+  type Student,
+  type UpdateStudentRequest,
+} from '@/entities/student';
+import { ImportStudentsDialog } from '@/features/import-students';
 import { MoveDormitoryDialog } from '@/features/move-dormitory';
 import { useAccess } from '@/shared/lib/access';
 import {
@@ -29,11 +36,13 @@ const { t } = useI18n();
 const { can } = useAccess();
 
 const dormitories = useDormitoriesQuery();
+const faculties = useFacultiesQuery();
 const groups = useStudyGroupsQuery();
 const createMut = useCreateDormitoryMutation();
 const updateMut = useUpdateDormitoryMutation();
 const deleteMut = useDeleteDormitoryMutation();
 const transferMut = useTransferDormitoryStudentsMutation();
+const updateStudentMut = useUpdateStudentMutation();
 
 const dialogOpen = ref(false);
 const editingId = ref<string | null>(null);
@@ -46,9 +55,22 @@ const actionError = ref('');
 
 const residentsDialogOpen = ref(false);
 const activeDorm = ref<Dormitory | null>(null);
+const residentSearch = ref('');
 const targetDormId = ref('');
 const clearRoomsOnTransfer = ref(false);
 const transferMsg = ref('');
+
+const assignPanelOpen = ref(false);
+const assignFacultyId = ref('');
+const assignGroupId = ref('');
+const assignRoom = ref('');
+const assignSearch = ref('');
+const selectedStudentIds = ref<string[]>([]);
+const assignSaving = ref(false);
+const assignMsg = ref('');
+const assignError = ref('');
+
+const importDormOpen = ref(false);
 
 const moveStudentOpen = ref(false);
 const movingStudent = ref<Student | null>(null);
@@ -57,10 +79,31 @@ const dormStudentsQuery = useAllStudentsQuery(() => ({
   lives_in_dormitory: true,
 }));
 
-const groupNameById = computed(() => {
+const groupStudentsQuery = useAllStudentsQuery(
+  () => ({ group_id: assignGroupId.value }),
+  () => residentsDialogOpen.value && assignPanelOpen.value && Boolean(assignGroupId.value),
+);
+
+const facultyNameById = computed(() => {
   const m = new Map<string, string>();
+  for (const f of faculties.data.value ?? []) {
+    m.set(f.id, f.name);
+  }
+  return m;
+});
+
+const groupById = computed(() => {
+  const m = new Map<string, { name: string; facultyId: string }>();
   for (const g of groups.data.value ?? []) {
-    m.set(g.id, g.name);
+    m.set(g.id, { name: g.name, facultyId: g.faculty_id });
+  }
+  return m;
+});
+
+const dormNameById = computed(() => {
+  const m = new Map<string, string>();
+  for (const d of dormitories.data.value ?? []) {
+    m.set(d.id, d.name);
   }
   return m;
 });
@@ -78,7 +121,41 @@ const residentCountByDorm = computed(() => {
 const activeDormResidents = computed(() => {
   const id = activeDorm.value?.id;
   if (!id) return [];
-  return (dormStudentsQuery.data.value ?? []).filter((st) => st.dormitory_id === id);
+  const q = residentSearch.value.trim().toLowerCase();
+  return (dormStudentsQuery.data.value ?? []).filter((st) => {
+    if (st.dormitory_id !== id) return false;
+    if (!q) return true;
+    const grp = groupById.value.get(st.group_id)?.name ?? '';
+    return (
+      st.full_name.toLowerCase().includes(q) ||
+      grp.toLowerCase().includes(q) ||
+      (st.dormitory_room ?? '').toLowerCase().includes(q)
+    );
+  });
+});
+
+const assignFacultyOptions = computed(() => [
+  { value: '', label: t('pages.settings.allFacultiesOption') },
+  ...(faculties.data.value ?? []).map((f) => ({ value: f.id, label: f.name })),
+]);
+
+const assignGroupOptions = computed(() => {
+  const facId = assignFacultyId.value;
+  const list = (groups.data.value ?? []).filter((g) => !facId || g.faculty_id === facId);
+  return [
+    { value: '', label: t('pages.settings.selectGroupPlaceholder') },
+    ...list.map((g) => ({ value: g.id, label: g.name })),
+  ];
+});
+
+const filteredGroupStudents = computed(() => {
+  const q = assignSearch.value.trim().toLowerCase();
+  const list = groupStudentsQuery.data.value ?? [];
+  if (!q) return list;
+  return list.filter(
+    (st) =>
+      st.full_name.toLowerCase().includes(q) || st.student_card_number.toLowerCase().includes(q),
+  );
 });
 
 const transferTargetOptions = computed(() => [
@@ -87,6 +164,54 @@ const transferTargetOptions = computed(() => [
     .filter((d) => d.is_active && d.id !== activeDorm.value?.id)
     .map((d) => ({ value: d.id, label: d.name })),
 ]);
+
+watch(assignFacultyId, (facId) => {
+  if (!assignGroupId.value) return;
+  const grp = groupById.value.get(assignGroupId.value);
+  if (!grp || (facId && grp.facultyId !== facId)) {
+    assignGroupId.value = '';
+    selectedStudentIds.value = [];
+  }
+});
+
+watch(assignGroupId, () => {
+  selectedStudentIds.value = [];
+});
+
+function formatResidentMeta(st: Student): string {
+  const grp = groupById.value.get(st.group_id);
+  const facName = grp ? facultyNameById.value.get(grp.facultyId) : undefined;
+  const grpLabel = grp?.name ?? '—';
+  const roomLabel = st.dormitory_room
+    ? t('pages.dormitoryCheck.roomLabel', { room: st.dormitory_room })
+    : t('pages.dormitoryCheck.noRoom');
+  return facName ? `${facName} · ${grpLabel} · ${roomLabel}` : `${grpLabel} · ${roomLabel}`;
+}
+
+function formatCurrentDormNote(st: Student): string {
+  if (!st.dormitory_id) return '';
+  const dName = dormNameById.value.get(st.dormitory_id) ?? '—';
+  const rm = st.dormitory_room ? `, ${st.dormitory_room}` : '';
+  return t('pages.settings.alreadyInDormLabel', { dorm: dName, room: rm });
+}
+
+function toggleStudentSelection(id: string, checked: boolean): void {
+  if (checked) {
+    if (!selectedStudentIds.value.includes(id)) {
+      selectedStudentIds.value = [...selectedStudentIds.value, id];
+    }
+    return;
+  }
+  selectedStudentIds.value = selectedStudentIds.value.filter((x) => x !== id);
+}
+
+function selectAllFilteredStudents(): void {
+  selectedStudentIds.value = filteredGroupStudents.value.map((st) => st.id);
+}
+
+function clearStudentSelection(): void {
+  selectedStudentIds.value = [];
+}
 
 function openCreate(): void {
   editingId.value = null;
@@ -104,15 +229,57 @@ function openEdit(d: Dormitory): void {
 
 function openResidents(d: Dormitory): void {
   activeDorm.value = d;
+  residentSearch.value = '';
   targetDormId.value = '';
   clearRoomsOnTransfer.value = false;
   transferMsg.value = '';
+  assignPanelOpen.value = false;
+  assignFacultyId.value = '';
+  assignGroupId.value = '';
+  assignRoom.value = '';
+  assignSearch.value = '';
+  selectedStudentIds.value = [];
+  assignMsg.value = '';
+  assignError.value = '';
   residentsDialogOpen.value = true;
 }
 
 function openMoveStudent(st: Student): void {
   movingStudent.value = st;
   moveStudentOpen.value = true;
+}
+
+async function onAssignSelected(): Promise<void> {
+  if (!activeDorm.value || selectedStudentIds.value.length === 0) return;
+  assignSaving.value = true;
+  assignMsg.value = '';
+  assignError.value = '';
+  try {
+    const trimmedRoom = assignRoom.value.trim();
+    const body: UpdateStudentRequest = {
+      dormitory_id: activeDorm.value.id,
+      ...(trimmedRoom ? { dormitory_room: trimmedRoom } : {}),
+    };
+    const ids = [...selectedStudentIds.value];
+    for (let i = 0; i < ids.length; i += 10) {
+      const batch = ids.slice(i, i + 10);
+      await Promise.all(batch.map((id) => updateStudentMut.mutateAsync({ id, body })));
+    }
+    selectedStudentIds.value = [];
+    assignMsg.value = t('pages.settings.assignDone', { count: ids.length });
+  } catch {
+    assignError.value = t('common.loadError');
+  } finally {
+    assignSaving.value = false;
+  }
+}
+
+function onImportApplied(summary: { createdCount: number; updatedCount: number }): void {
+  assignError.value = '';
+  assignMsg.value = t('pages.settings.importDormDone', {
+    created: summary.createdCount,
+    updated: summary.updatedCount,
+  });
 }
 
 function onTransferAll(): void {
@@ -301,6 +468,7 @@ function onConfirmDelete(): void {
 
     <UiDialog
       v-model:open="residentsDialogOpen"
+      wide
       :title="
         activeDorm
           ? `${t('pages.settings.dormResidentsTitle')} — ${activeDorm.name}`
@@ -308,6 +476,100 @@ function onConfirmDelete(): void {
       "
     >
       <div class="dorms-tab__residents-body">
+        <div v-if="can('students:write')" class="dorms-tab__residents-toolbar">
+          <UiButton
+            size="sm"
+            :variant="assignPanelOpen ? 'ghost' : 'primary'"
+            @click="assignPanelOpen = !assignPanelOpen"
+          >
+            {{ t('pages.settings.addResidentsButton') }}
+          </UiButton>
+          <UiButton size="sm" variant="ghost" @click="importDormOpen = true">
+            {{ t('pages.settings.importDormResidentsButton') }}
+          </UiButton>
+        </div>
+
+        <UiStatus v-if="assignMsg" tone="ok" :label="assignMsg" />
+        <UiStatus v-if="assignError" tone="danger" :label="assignError" />
+
+        <div v-if="assignPanelOpen && can('students:write')" class="dorms-tab__assign-box">
+          <div class="dorms-tab__assign-grid">
+            <UiSelect
+              v-model="assignFacultyId"
+              :label="t('pages.settings.assignFacultyLabel')"
+              :options="assignFacultyOptions"
+            />
+            <UiSelect
+              v-model="assignGroupId"
+              :label="t('pages.settings.assignGroupLabel')"
+              :options="assignGroupOptions"
+            />
+          </div>
+
+          <div class="dorms-tab__assign-grid">
+            <UiTextField
+              v-model="assignRoom"
+              :label="t('pages.settings.assignRoomLabel')"
+              :placeholder="t('pages.settings.assignRoomPlaceholder')"
+            />
+            <UiTextField
+              v-if="assignGroupId"
+              v-model="assignSearch"
+              :label="t('common.search')"
+              :placeholder="t('pages.settings.assignSearchPlaceholder')"
+            />
+          </div>
+
+          <template v-if="assignGroupId">
+            <div v-if="groupStudentsQuery.isPending.value" class="dorms-tab__center">
+              <UiSpinner />
+            </div>
+            <UiEmptyState
+              v-else-if="filteredGroupStudents.length === 0"
+              :title="t('common.empty')"
+            />
+            <template v-else>
+              <div class="dorms-tab__select-actions">
+                <UiButton size="sm" variant="ghost" @click="selectAllFilteredStudents">
+                  {{ t('pages.settings.selectAllStudents') }}
+                </UiButton>
+                <UiButton
+                  v-if="selectedStudentIds.length > 0"
+                  size="sm"
+                  variant="ghost"
+                  @click="clearStudentSelection"
+                >
+                  {{ t('pages.settings.clearSelection') }}
+                </UiButton>
+              </div>
+              <div class="dorms-tab__checklist">
+                <div v-for="st in filteredGroupStudents" :key="st.id" class="dorms-tab__check-row">
+                  <UiCheckbox
+                    :model-value="selectedStudentIds.includes(st.id)"
+                    :label="st.full_name"
+                    @update:model-value="(val) => toggleStudentSelection(st.id, val)"
+                  />
+                  <span v-if="st.dormitory_id" class="dorms-tab__check-meta">
+                    {{ formatCurrentDormNote(st) }}
+                  </span>
+                </div>
+              </div>
+              <div class="dorms-tab__transfer-actions">
+                <UiButton
+                  size="sm"
+                  :loading="assignSaving"
+                  :disabled="selectedStudentIds.length === 0"
+                  @click="onAssignSelected"
+                >
+                  {{
+                    t('pages.settings.assignSelectedButton', { count: selectedStudentIds.length })
+                  }}
+                </UiButton>
+              </div>
+            </template>
+          </template>
+        </div>
+
         <div
           v-if="can('students:write') && activeDormResidents.length > 0"
           class="dorms-tab__transfer-box"
@@ -332,6 +594,13 @@ function onConfirmDelete(): void {
 
         <UiStatus v-if="transferMsg" tone="ok" :label="transferMsg" />
 
+        <UiTextField
+          v-if="(dormStudentsQuery.data.value ?? []).some((s) => s.dormitory_id === activeDorm?.id)"
+          v-model="residentSearch"
+          :label="t('common.search')"
+          :placeholder="t('pages.settings.residentSearchPlaceholder')"
+        />
+
         <div v-if="dormStudentsQuery.isPending.value" class="dorms-tab__center">
           <UiSpinner />
         </div>
@@ -341,12 +610,7 @@ function onConfirmDelete(): void {
             <div class="dorms-tab__resident-info">
               <strong>{{ st.full_name }}</strong>
               <span class="dorms-tab__resident-meta">
-                {{ groupNameById.get(st.group_id) ?? '—' }} ·
-                {{
-                  st.dormitory_room
-                    ? t('pages.dormitoryCheck.roomLabel', { room: st.dormitory_room })
-                    : t('pages.dormitoryCheck.noRoom')
-                }}
+                {{ formatResidentMeta(st) }}
               </span>
             </div>
             <UiButton
@@ -366,6 +630,14 @@ function onConfirmDelete(): void {
         </UiButton>
       </template>
     </UiDialog>
+
+    <ImportStudentsDialog
+      v-model:open="importDormOpen"
+      kind="students"
+      :default-dormitory-id="activeDorm?.id"
+      :default-dormitory-name="activeDorm?.name"
+      @applied="onImportApplied"
+    />
 
     <MoveDormitoryDialog v-model:open="moveStudentOpen" :student="movingStudent" />
 
@@ -503,6 +775,68 @@ function onConfirmDelete(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.dorms-tab__residents-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.dorms-tab__assign-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-bg-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.dorms-tab__assign-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--space-3);
+}
+
+.dorms-tab__select-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dorms-tab__checklist {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-sm);
+}
+
+.dorms-tab__check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-line-default);
+}
+
+.dorms-tab__check-row:last-child {
+  border-bottom: 0;
+}
+
+.dorms-tab__check-meta {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-500);
 }
 
 .dorms-tab__transfer-box {
