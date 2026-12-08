@@ -53,6 +53,10 @@
   - Контракт OpenAPI (`8b43335`): добавлены множественные файлы + `file_path`, `dormitory_id`, `default_room`, `update_rows`, `files_processed`, `updated_count` в `api/paths/imports.yaml`.
   - Бэкенд (`ae8e83e`): `imports` поддерживает заголовок таблицы после титульной строки, автоопределение группы/комнаты по пути файла и именам в папке, фильтрацию временных `~$*` файлов и upsert существующих студентов в общежитие; добавлены тесты `source_test.go` и `api/import_folder_test.go`.
   - Веб-панель (`75f0b43`): в `ImportStudentsDialog.vue` добавлен выбор нескольких файлов и целой папки с компьютера (`webkitdirectory`), в `DormitoriesTab.vue` («Ýaşaýjylar») — ручное заселение по фильтру факультет → группа → студенты → комната и кнопка импорта папки/Excel/Word. `web:lint` (0 ошибок), `34/34 vitest` (12 файлов) и `vite build` зелёные.
+- **Окончательное удаление студентов и настройка причин удаления вуза — написано, проверено локально (2026-12-08):**
+  - Миграция `00014_student_removal_reasons.sql` и контракт OpenAPI (`20441cc`): `DELETE /students/{id}` (с опциональными `reason_id` и `comment`) и CRUD `/settings/student-removal-reasons`.
+  - Бэкенд (`05f599c`): транзакционное безвозвратное удаление студента (`report_items`, `student_group_history`, `students`) с проверкой настраиваемых причин/обязательности комментария и записью снимка в `audit_log`; тесты `settings/service_test.go` и `api/student_delete_test.go` на PostgreSQL зелёные.
+  - Веб-панель (`026df9d`): `DeleteStudentDialog.vue`, кнопки окончательного удаления в `StudentsPage.vue`, `GroupDetailPage.vue`, `StudentDetailPage.vue` и вкладка «Причины удаления студентов» (`RemovalReasonsTab.vue`) в настройках вуза; `web:lint` (0 ошибок), `35/35 vitest` (13 файлов) и `vite build` зелёные.
 
 ## Следующее (по отдельным планам этапов)
 
