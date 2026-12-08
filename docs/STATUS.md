@@ -60,6 +60,9 @@
 - **Поддержка личных `.docx`-файлов студентов (анкет/Maglumatnama) и удаление типов проверок — написано, проверено локально (2026-12-08):**
   - Контракт OpenAPI (`7a835af`) и бэкенд (`fbf819b`): разбор индивидуальных файлов студентов (`Familiýa_At_Atasynyň_ady.docx` и вертикальных анкет/Maglumatnama) + `DELETE /report-types/{id}` (с защитой `409` при наличии отчётов).
   - Веб-панель (`eeb200f`): выбор учебной группы в `ImportStudentsDialog.vue` и кнопка окончательного удаления «Aýyr» в `ReportTypesTab.vue`. `web:lint` (0 ошибок), `35/35 vitest` (13 файлов) и `vite build` зелёные.
+- **Доработка дополнительных полей (`custom_fields`) — написано, проверено локально (2026-12-08):**
+  - Контракт OpenAPI (`ac92e7b`) и бэкенд (`255f964`): добавлен `DELETE /settings/custom-fields/{id}`, поле `code` при создании стало необязательным (автогенерация), тесты `settings/service_test.go` и `api/admin_config_test.go` на PostgreSQL зелёные.
+  - Веб-панель (`2113f9f`): активные дополнительные поля сразу отображаются колонками в таблицах `GroupsPage.vue` и `StudentsPage.vue` и в карточках `CustomFieldsView.vue`, исправлена инициализация boolean в `CustomFieldsInputs.vue`, в `CustomFieldsTab.vue` переведены типы полей и добавлена кнопка удаления «Aýyr». `web:lint` (0 ошибок), `35/35 vitest` (13 файлов) и `vite build` зелёные.
 
 ## Следующее (по отдельным планам этапов)
 
