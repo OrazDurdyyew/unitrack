@@ -1448,6 +1448,54 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteStudent
+      tags:
+        - students
+      summary: Окончательно удалить студента
+      description: Полностью и безвозвратно удаляет студента (включая отметки посещаемости и историю групп) с фиксацией причины удаления в журнале аудита.
+      parameters:
+        - name: reason_id
+          in: query
+          required: false
+          description: ID причины удаления/отчисления из настроек университета.
+          schema:
+            type: string
+            format: uuid
+        - name: comment
+          in: query
+          required: false
+          description: Комментарий, номер приказа или основание удаления.
+          schema:
+            type: string
+            maxLength: 500
+      responses:
+        '204':
+          description: Студент окончательно удалён.
+        '400':
+          description: Не указана обязательная причина или основание удаления.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Студент не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /students/{id}/group-history:
     parameters:
       - name: id
@@ -3396,6 +3444,158 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '403':
           description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /settings/student-removal-reasons:
+    get:
+      operationId: listStudentRemovalReasons
+      tags:
+        - settings
+      summary: Список причин удаления/отчисления студентов
+      description: Возвращает настроенные университетом причины окончательного удаления или отчисления студентов.
+      responses:
+        '200':
+          description: Список причин удаления студентов.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StudentRemovalReason'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createStudentRemovalReason
+      tags:
+        - settings
+      summary: Создать причину удаления студента
+      description: Добавляет новую причину/правило удаления студента для данного университета.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudentRemovalReasonRequest'
+      responses:
+        '201':
+          description: Причина удаления создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentRemovalReason'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Причина с таким кодом уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /settings/student-removal-reasons/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: updateStudentRemovalReason
+      tags:
+        - settings
+      summary: Изменить причину удаления студента
+      description: Обновляет название, обязательность комментария/приказа и порядок причины удаления студента.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStudentRemovalReasonRequest'
+      responses:
+        '200':
+          description: Причина удаления обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentRemovalReason'
+        '400':
+          description: Ошибка валидации.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Причина удаления не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteStudentRemovalReason
+      tags:
+        - settings
+      summary: Окончательно удалить причину удаления студента
+      description: Безвозвратно удаляет причину удаления студента из справочника университета.
+      responses:
+        '204':
+          description: Причина удаления удалена.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Причина удаления не найдена.
           content:
             application/problem+json:
               schema:
@@ -5854,6 +6054,54 @@ components:
           type: array
           items:
             type: string
+    StudentRemovalReason:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - requires_comment
+        - sort_order
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        requires_comment:
+          type: boolean
+        sort_order:
+          type: integer
+    CreateStudentRemovalReasonRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        code:
+          type: string
+          maxLength: 64
+        requires_comment:
+          type: boolean
+          default: false
+        sort_order:
+          type: integer
+    UpdateStudentRemovalReasonRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 200
+        requires_comment:
+          type: boolean
+        sort_order:
+          type: integer
     TransferDormitoryStudentsRequest:
       type: object
       properties:

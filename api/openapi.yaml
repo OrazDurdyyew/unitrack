@@ -172,6 +172,10 @@ paths:
     $ref: ./paths/settings.yaml#/settingsRolePermissions
   /settings/role-permissions/{role}:
     $ref: ./paths/settings.yaml#/settingsRolePermissionsByRole
+  /settings/student-removal-reasons:
+    $ref: ./paths/settings.yaml#/settingsStudentRemovalReasons
+  /settings/student-removal-reasons/{id}:
+    $ref: ./paths/settings.yaml#/settingsStudentRemovalReasonById
 
 components:
   securitySchemes:
@@ -432,3 +436,9 @@ components:
       $ref: ./paths/settings.yaml#/RolePermissionsResponse
     UpdateRolePermissionsRequest:
       $ref: ./paths/settings.yaml#/UpdateRolePermissionsRequest
+    StudentRemovalReason:
+      $ref: ./paths/settings.yaml#/StudentRemovalReason
+    CreateStudentRemovalReasonRequest:
+      $ref: ./paths/settings.yaml#/CreateStudentRemovalReasonRequest
+    UpdateStudentRemovalReasonRequest:
+      $ref: ./paths/settings.yaml#/UpdateStudentRemovalReasonRequest

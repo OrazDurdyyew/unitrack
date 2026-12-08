@@ -265,6 +265,155 @@ settingsRolePermissionsByRole:
             schema:
               $ref: ../components/problem.yaml#/Problem
 
+settingsStudentRemovalReasons:
+  get:
+    operationId: listStudentRemovalReasons
+    tags: [settings]
+    summary: Список причин удаления/отчисления студентов
+    description: Возвращает настроенные университетом причины окончательного удаления или отчисления студентов.
+    responses:
+      "200":
+        description: Список причин удаления студентов.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: "#/StudentRemovalReason"
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  post:
+    operationId: createStudentRemovalReason
+    tags: [settings]
+    summary: Создать причину удаления студента
+    description: Добавляет новую причину/правило удаления студента для данного университета.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/CreateStudentRemovalReasonRequest"
+    responses:
+      "201":
+        description: Причина удаления создана.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudentRemovalReason"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Причина с таким кодом уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+settingsStudentRemovalReasonById:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  patch:
+    operationId: updateStudentRemovalReason
+    tags: [settings]
+    summary: Изменить причину удаления студента
+    description: Обновляет название, обязательность комментария/приказа и порядок причины удаления студента.
+    parameters:
+      - $ref: ../components/common.yaml#/IdempotencyKeyHeader
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/UpdateStudentRemovalReasonRequest"
+    responses:
+      "200":
+        description: Причина удаления обновлена.
+        content:
+          application/json:
+            schema:
+              $ref: "#/StudentRemovalReason"
+      "400":
+        description: Ошибка валидации.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Причина удаления не найдена.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+  delete:
+    operationId: deleteStudentRemovalReason
+    tags: [settings]
+    summary: Окончательно удалить причину удаления студента
+    description: Безвозвратно удаляет причину удаления студента из справочника университета.
+    responses:
+      "204":
+        description: Причина удаления удалена.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Причина удаления не найдена.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
 DormitoryCheckMode:
   type: string
   enum: [by_group, by_room]
@@ -439,3 +588,48 @@ UpdateRolePermissionsRequest:
       type: array
       items:
         type: string
+
+StudentRemovalReason:
+  type: object
+  required: [id, code, name, requires_comment, sort_order]
+  properties:
+    id:
+      type: string
+      format: uuid
+    code:
+      type: string
+    name:
+      type: string
+    requires_comment:
+      type: boolean
+    sort_order:
+      type: integer
+
+CreateStudentRemovalReasonRequest:
+  type: object
+  required: [name]
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    code:
+      type: string
+      maxLength: 64
+    requires_comment:
+      type: boolean
+      default: false
+    sort_order:
+      type: integer
+
+UpdateStudentRemovalReasonRequest:
+  type: object
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 200
+    requires_comment:
+      type: boolean
+    sort_order:
+      type: integer

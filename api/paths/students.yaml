@@ -177,6 +177,53 @@ studentById:
           application/problem+json:
             schema:
               $ref: ../components/problem.yaml#/Problem
+  delete:
+    operationId: deleteStudent
+    tags: [students]
+    summary: Окончательно удалить студента
+    description: Полностью и безвозвратно удаляет студента (включая отметки посещаемости и историю групп) с фиксацией причины удаления в журнале аудита.
+    parameters:
+      - name: reason_id
+        in: query
+        required: false
+        description: ID причины удаления/отчисления из настроек университета.
+        schema:
+          type: string
+          format: uuid
+      - name: comment
+        in: query
+        required: false
+        description: Комментарий, номер приказа или основание удаления.
+        schema:
+          type: string
+          maxLength: 500
+    responses:
+      "204":
+        description: Студент окончательно удалён.
+      "400":
+        description: Не указана обязательная причина или основание удаления.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Студент не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
 
 studentGroupHistory:
   parameters:
