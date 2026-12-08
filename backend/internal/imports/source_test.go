@@ -58,3 +58,71 @@ func TestParseUserRows_OptionalPasswordAndGenerateTemporaryPassword(t *testing.T
 		t.Fatalf("temporary password %q contains ambiguous characters", p1)
 	}
 }
+
+func TestFolderImportHelpersAndStudentParseOptions(t *testing.T) {
+	if !IsIgnoredImportFilename("~$spisok.docx") || !IsIgnoredImportFilename("folder/.DS_Store") || !IsIgnoredImportFilename("photo.jpg") {
+		t.Fatal("expected lock/hidden/non-table files to be ignored")
+	}
+	if IsIgnoredImportFilename("Dorm1/Otag 204.xlsx") || IsIgnoredImportFilename("YK-101.docx") || IsIgnoredImportFilename("list.CSV") {
+		t.Fatal("expected .xlsx/.docx/.csv files not to be ignored")
+	}
+
+	segs := PathSegmentsWithoutExt(`Dorm1\YK-101\Otag 204.docx`)
+	if len(segs) != 3 || segs[0] != "Dorm1" || segs[1] != "YK-101" || segs[2] != "Otag 204" {
+		t.Fatalf("unexpected path segments: %+v", segs)
+	}
+
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"204", "204"},
+		{"Otag 204", "204"},
+		{"Комната 305A", "305A"},
+		{"room_12-B", "12-B"},
+		{"2026", ""},
+		{"YK-101", ""},
+		{"Dorm 2026", ""},
+	}
+	for _, tc := range cases {
+		if got := ExtractRoomFromText(tc.in); got != tc.want {
+			t.Errorf("ExtractRoomFromText(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// Таблица с титульной строкой над шапкой и заселением по умолчанию.
+	rowsWithTitle := [][]string{
+		{"Ýatakhana №1 — Spisok"},
+		{"№", "F.A.A.", "Otag belgisi"},
+		{"1", "Amanow Aman", "204"},
+		{"2", "Berdiýew Serdar", ""},
+	}
+	res := ParseStudentRowsWithOptions(rowsWithTitle, StudentParseOptions{
+		DefaultDormitoryName: "Ýatakhana №1",
+		DefaultRoom:          "205",
+		AllowDormitoryMatch:  true,
+	})
+	if res.TotalRows != 2 || res.ValidRows != 2 || len(res.Errors) != 0 {
+		t.Fatalf("unexpected titled table parse result: %+v", res)
+	}
+	if res.Students[0].DormitoryName != "Ýatakhana №1" || res.Students[0].DormitoryRoom != "204" {
+		t.Fatalf("unexpected row 0: %+v", res.Students[0])
+	}
+	if res.Students[1].DormitoryRoom != "205" || !res.Students[1].AutoCard {
+		t.Fatalf("unexpected row 1: %+v", res.Students[1])
+	}
+
+	// Список без шапки из Word: ФИО + комната в следующей колонке.
+	headerless := [][]string{
+		{"1.", "Mämmedowa Aýgül", "310"},
+		{"2.", "Durdyýew Nazar", "+99361001122"},
+	}
+	res2 := ParseStudentRowsWithOptions(headerless, StudentParseOptions{
+		DefaultDormitoryName: "Ýatakhana №1",
+		DefaultRoom:          "101",
+		AllowDormitoryMatch:  true,
+	})
+	if res2.ValidRows != 2 || res2.Students[0].DormitoryRoom != "310" || res2.Students[1].DormitoryRoom != "101" || res2.Students[1].Phone != "+99361001122" {
+		t.Fatalf("unexpected headerless dorm parse result: %+v", res2)
+	}
+}

@@ -102,6 +102,39 @@ func (s *Service) ListByScope(ctx context.Context, groupID *uuid.UUID, groupIDs 
 	return items, err
 }
 
+// ListAllByScope возвращает всех студентов в области видимости без ограничения в 100 записей (для импорта и поиска совпадений).
+func (s *Service) ListAllByScope(ctx context.Context, facultyID *uuid.UUID, groupIDs []uuid.UUID, filterByGroupIDs bool) ([]Student, error) {
+	const q = `
+		SELECT st.id, st.full_name, st.student_card_number, st.group_id, st.is_group_leader,
+		       st.dormitory_id, st.dormitory_room, st.phone, st.status, st.is_active, st.custom_fields
+		FROM students st
+		JOIN study_groups sg ON sg.id = st.group_id
+		WHERE ($1::uuid IS NULL OR sg.faculty_id = $1)
+		  AND ($2::boolean = false OR st.group_id = ANY($3))
+		ORDER BY st.full_name ASC, st.id ASC
+	`
+	rows, err := s.pool.Query(ctx, q, facultyID, filterByGroupIDs, groupIDs)
+	if err != nil {
+		return nil, fmt.Errorf("список всех студентов по области доступа: %w", err)
+	}
+	defer rows.Close()
+
+	var items []Student
+	for rows.Next() {
+		var st Student
+		var cfRaw []byte
+		if err := rows.Scan(
+			&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
+			&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
+		); err != nil {
+			return nil, fmt.Errorf("чтение студента: %w", err)
+		}
+		st.CustomFields = decodeCustomFields(cfRaw)
+		items = append(items, st)
+	}
+	return items, rows.Err()
+}
+
 // ListFiltered возвращает страницу студентов с учётом области видимости и фильтров.
 func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Student, bool, error) {
 	limit := f.Limit

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,7 +26,19 @@ const (
 	KindUsers    Kind = "users"
 )
 
-var leadingListNumberRe = regexp.MustCompile(`^\s*(?:№\s*)?\d+\s*[\.\)\-:]\s*`)
+var (
+	leadingListNumberRe = regexp.MustCompile(`^\s*(?:№\s*)?\d+\s*[\.\)\-:]\s*`)
+	keywordRoomRe       = regexp.MustCompile(`(?i)(?:^|[\s_\-.,№()\/])(?:otag|комната|комн\.?|room|к\.?|№)\s*[:#№\-_ ]*\s*(\d{1,4}(?:[-/]?[a-zA-Zа-яА-ЯёЁäöüňşýžçÄÖÜŇŞÝŽÇ])?)\b`)
+	standaloneRoomRe    = regexp.MustCompile(`^\d{1,4}(?:[-/][a-zA-Zа-яА-ЯёЁäöüňşýžçÄÖÜŇŞÝŽÇ\d]{1,2}|[a-zA-Zа-яА-ЯёЁäöüňşýžçÄÖÜŇŞÝŽÇ]{1,2})?$`)
+)
+
+// StudentParseOptions настраивает контекст по умолчанию для разбора таблицы/списка студентов.
+type StudentParseOptions struct {
+	DefaultGroupName     string
+	DefaultDormitoryName string
+	DefaultRoom          string
+	AllowDormitoryMatch  bool
+}
 
 // RowError описывает ошибку валидации конкретной строки файла.
 type RowError struct {
@@ -158,17 +171,22 @@ func buildColIdx(header []string) map[string]int {
 
 func normalizeStudentHeader(h string) string {
 	switch h {
-	case "full_name", "fullname", "fio", "фио", "ф.и.о.", "ф.и.о", "фамилия имя отчество",
-		"f.a.a.", "f.a.a", "faa", "talyp", "talybyň f.a.a.", "ady", "ady familýasy", "студент", "student":
+	case "full_name", "fullname", "fio", "фио", "ф.и.о.", "ф.и.о", "ф. и. о.",
+		"фамилия имя отчество", "фамилия, имя, отчество", "фамилия и имя", "имя фамилия",
+		"f.a.a.", "f.a.a", "f. a. a.", "faa", "talyp", "talybyň f.a.a.",
+		"familiýasy ady atasynyň ady", "familiýasy, ady, atasynyň ady",
+		"ady", "ady familýasy", "студент", "student", "name":
 		return "full_name"
 	case "student_card_number", "card", "student_card", "card_number", "студенческий",
 		"номер студенческого", "студ. билет", "şahadatnama", "sahadatnama", "talyp şahadatnamasy", "belgi":
 		return "student_card_number"
 	case "group_name", "group", "группа", "учебная группа", "topar", "okuw topary":
 		return "group_name"
-	case "dormitory_name", "dormitory", "общежитие", "ýatakhana", "yatakhana", "umumy ýaşaýyş jaýy":
+	case "dormitory_name", "dormitory", "общежитие", "общежитие №", "ýatakhana", "ýatakhana №",
+		"yatakhana", "umumy ýaşaýyş jaýy", "корпус", "building":
 		return "dormitory_name"
-	case "dormitory_room", "room", "комната", "otag":
+	case "dormitory_room", "room", "room_number", "room number", "комната", "комната №",
+		"номер комнаты", "комн.", "комн", "otag", "otag belgisi", "otag №":
 		return "dormitory_room"
 	case "phone", "tel", "телефон", "номер телефона", "telefon":
 		return "phone"
@@ -177,40 +195,137 @@ func normalizeStudentHeader(h string) string {
 	}
 }
 
+// IsIgnoredImportFilename отфильтровывает временные/системные файлы и неподдерживаемые расширения из папок.
+func IsIgnoredImportFilename(name string) bool {
+	normalized := strings.ReplaceAll(strings.TrimSpace(name), "\\", "/")
+	if normalized == "" {
+		return true
+	}
+	base := path.Base(normalized)
+	if base == "" || base == "." || base == ".." {
+		return true
+	}
+	if strings.HasPrefix(base, "~$") || strings.HasPrefix(base, ".") || strings.EqualFold(base, "thumbs.db") {
+		return true
+	}
+	ext := strings.ToLower(path.Ext(base))
+	if ext != "" && ext != ".xlsx" && ext != ".docx" && ext != ".csv" {
+		return true
+	}
+	return false
+}
+
+// PathSegmentsWithoutExt разбивает относительный путь файла на сегменты и убирает расширение последнего файла.
+func PathSegmentsWithoutExt(relPath string) []string {
+	normalized := strings.ReplaceAll(strings.TrimSpace(relPath), "\\", "/")
+	parts := strings.Split(normalized, "/")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" && trimmed != "." {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) > 0 {
+		last := out[len(out)-1]
+		if ext := path.Ext(last); ext != "" {
+			last = strings.TrimSpace(strings.TrimSuffix(last, ext))
+		}
+		if last != "" {
+			out[len(out)-1] = last
+		} else {
+			out = out[:len(out)-1]
+		}
+	}
+	return out
+}
+
+// ExtractRoomFromText пытается извлечь номер комнаты из имени файла или папки (не путая годы 2000–2099).
+func ExtractRoomFromText(segment string) string {
+	trimmed := strings.TrimSpace(segment)
+	if trimmed == "" {
+		return ""
+	}
+	if m := keywordRoomRe.FindStringSubmatch(trimmed); len(m) >= 2 {
+		return strings.TrimSpace(m[1])
+	}
+	if standaloneRoomRe.MatchString(trimmed) {
+		if year, err := strconv.Atoi(trimmed); err == nil && year >= 2000 && year <= 2099 {
+			return ""
+		}
+		return trimmed
+	}
+	return ""
+}
+
+func isRoomToken(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" || len([]rune(trimmed)) > 12 {
+		return false
+	}
+	return standaloneRoomRe.MatchString(trimmed) && ExtractRoomFromText(trimmed) != ""
+}
+
 // ParseStudentRows валидирует табличные строки импорта студентов без целевой группы по умолчанию.
 func ParseStudentRows(rows [][]string) PreviewResult {
-	return ParseStudentRowsWithDefault(rows, "")
+	return ParseStudentRowsWithOptions(rows, StudentParseOptions{})
 }
 
 // ParseStudentRowsWithDefault разбирает студентов из таблицы Excel/Word/CSV или простого списка ФИО (когда задана целевая группа).
 func ParseStudentRowsWithDefault(rows [][]string, defaultGroupName string) PreviewResult {
+	return ParseStudentRowsWithOptions(rows, StudentParseOptions{DefaultGroupName: defaultGroupName})
+}
+
+func findStudentHeaderRow(rows [][]string) (int, map[string]int, bool) {
+	checked := 0
+	for i, rec := range rows {
+		if isEmptyRow(rec) {
+			continue
+		}
+		colIdx := buildColIdx(rec)
+		if _, ok := colIdx["full_name"]; ok {
+			return i, colIdx, true
+		}
+		checked++
+		if checked >= 5 {
+			break
+		}
+	}
+	return 0, nil, false
+}
+
+// ParseStudentRowsWithOptions разбирает студентов из таблицы или списка с контекстом группы/общежития/комнаты по умолчанию.
+func ParseStudentRowsWithOptions(rows [][]string, opts StudentParseOptions) PreviewResult {
 	res := PreviewResult{Kind: KindStudents, Errors: []RowError{}}
 	if len(rows) == 0 {
 		return res
 	}
-	defaultGroup := strings.TrimSpace(defaultGroupName)
-	colIdx := buildColIdx(rows[0])
-	_, hasFullNameHeader := colIdx["full_name"]
+	defaultGroup := strings.TrimSpace(opts.DefaultGroupName)
+	defaultDorm := strings.TrimSpace(opts.DefaultDormitoryName)
+	defaultRoom := strings.TrimSpace(opts.DefaultRoom)
 
-	// Если задана целевая группа, а первая строка не содержит заголовка ФИО — трактуем файл как список без шапки (например, из Word).
-	if defaultGroup != "" && !hasFullNameHeader {
-		return parseHeaderlessStudentRows(rows, defaultGroup)
+	headerIdx, colIdx, hasFullNameHeader := findStudentHeaderRow(rows)
+	if !hasFullNameHeader {
+		if defaultGroup != "" || opts.AllowDormitoryMatch {
+			return parseHeaderlessStudentRowsWithOptions(rows, opts)
+		}
+		colIdx = buildColIdx(rows[0])
 	}
 
 	requiredCols := []string{"full_name"}
-	if defaultGroup == "" {
+	if defaultGroup == "" && !opts.AllowDormitoryMatch {
 		requiredCols = append(requiredCols, "student_card_number", "group_name")
 	}
 	for _, req := range requiredCols {
 		if _, ok := colIdx[req]; !ok {
-			res.Errors = append(res.Errors, RowError{Row: 1, Field: req, Message: "отсутствует обязательный столбец"})
+			res.Errors = append(res.Errors, RowError{Row: headerIdx + 1, Field: req, Message: "отсутствует обязательный столбец"})
 		}
 	}
 	if len(res.Errors) > 0 {
 		return res
 	}
 
-	for i := 1; i < len(rows); i++ {
+	for i := headerIdx + 1; i < len(rows); i++ {
 		rec := rows[i]
 		if isEmptyRow(rec) {
 			continue
@@ -226,10 +341,16 @@ func ParseStudentRowsWithDefault(rows [][]string, defaultGroupName string) Previ
 		}
 		phone := optionalCell(rec, colIdx, "phone")
 		dormName := optionalCell(rec, colIdx, "dormitory_name")
+		if dormName == "" && defaultDorm != "" {
+			dormName = defaultDorm
+		}
 		dormRoom := optionalCell(rec, colIdx, "dormitory_room")
+		if dormRoom == "" && defaultRoom != "" {
+			dormRoom = defaultRoom
+		}
 
 		autoCard := false
-		if card == "" && defaultGroup != "" {
+		if card == "" && (defaultGroup != "" || opts.AllowDormitoryMatch) {
 			card = fmt.Sprintf("AUTO-%03d", rowNum)
 			autoCard = true
 		}
@@ -239,13 +360,15 @@ func ParseStudentRowsWithDefault(rows [][]string, defaultGroupName string) Previ
 			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "full_name", Message: "ФИО обязательно"})
 			rowValid = false
 		}
-		if card == "" {
-			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "student_card_number", Message: "номер студенческого обязателен"})
-			rowValid = false
-		}
-		if group == "" {
-			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "group_name", Message: "название группы обязательно"})
-			rowValid = false
+		if !opts.AllowDormitoryMatch {
+			if card == "" {
+				res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "student_card_number", Message: "номер студенческого обязателен"})
+				rowValid = false
+			}
+			if group == "" {
+				res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "group_name", Message: "название группы обязательно"})
+				rowValid = false
+			}
 		}
 		if rowValid {
 			res.ValidRows++
@@ -264,8 +387,12 @@ func ParseStudentRowsWithDefault(rows [][]string, defaultGroupName string) Previ
 	return res
 }
 
-func parseHeaderlessStudentRows(rows [][]string, defaultGroup string) PreviewResult {
+func parseHeaderlessStudentRowsWithOptions(rows [][]string, opts StudentParseOptions) PreviewResult {
 	res := PreviewResult{Kind: KindStudents, Errors: []RowError{}}
+	defaultGroup := strings.TrimSpace(opts.DefaultGroupName)
+	defaultDorm := strings.TrimSpace(opts.DefaultDormitoryName)
+	defaultRoom := strings.TrimSpace(opts.DefaultRoom)
+
 	for i, rec := range rows {
 		if isEmptyRow(rec) {
 			continue
@@ -273,7 +400,7 @@ func parseHeaderlessStudentRows(rows [][]string, defaultGroup string) PreviewRes
 		rowNum := i + 1
 		res.TotalRows++
 
-		var fullName, card, phone string
+		var fullName, card, phone, dormRoom string
 		if len(rec) == 1 {
 			fullName = stripListPrefix(rec[0])
 		} else {
@@ -283,22 +410,30 @@ func parseHeaderlessStudentRows(rows [][]string, defaultGroup string) PreviewRes
 				startIdx = 1
 			}
 			fullName = stripListPrefix(cell(rec, startIdx))
-			if startIdx+1 < len(rec) {
-				second := cell(rec, startIdx+1)
-				if strings.HasPrefix(second, "+") {
-					phone = second
-				} else {
-					card = second
+			for j := startIdx + 1; j < len(rec); j++ {
+				val := cell(rec, j)
+				if val == "" {
+					continue
 				}
-			}
-			if startIdx+2 < len(rec) && phone == "" {
-				phone = cell(rec, startIdx+2)
+				switch {
+				case strings.HasPrefix(val, "+") && phone == "":
+					phone = val
+				case opts.AllowDormitoryMatch && dormRoom == "" && isRoomToken(val):
+					dormRoom = val
+				case card == "":
+					card = val
+				case phone == "":
+					phone = val
+				}
 			}
 		}
 
 		if len([]rune(fullName)) < 2 {
 			res.Errors = append(res.Errors, RowError{Row: rowNum, Field: "full_name", Message: "ФИО обязательно"})
 			continue
+		}
+		if dormRoom == "" && defaultRoom != "" {
+			dormRoom = defaultRoom
 		}
 		autoCard := false
 		if card == "" {
@@ -312,6 +447,8 @@ func parseHeaderlessStudentRows(rows [][]string, defaultGroup string) PreviewRes
 			StudentCardNumber: card,
 			AutoCard:          autoCard,
 			GroupName:         defaultGroup,
+			DormitoryName:     defaultDorm,
+			DormitoryRoom:     dormRoom,
 			Phone:             phone,
 		})
 	}
