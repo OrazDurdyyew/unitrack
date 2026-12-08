@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -470,4 +471,134 @@ func (s *Service) loadOverrides(ctx context.Context) (map[platformauth.Role][]st
 		res[platformauth.Role(roleStr)] = perms
 	}
 	return res, rows.Err()
+}
+
+// StudentRemovalReason — настраиваемая университетом причина окончательного удаления или отчисления студента.
+type StudentRemovalReason struct {
+	ID              uuid.UUID `json:"id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	RequiresComment bool      `json:"requires_comment"`
+	SortOrder       int       `json:"sort_order"`
+}
+
+// CreateStudentRemovalReasonInput — входные данные создания причины удаления студента.
+type CreateStudentRemovalReasonInput struct {
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	RequiresComment bool   `json:"requires_comment"`
+	SortOrder       int    `json:"sort_order"`
+}
+
+// UpdateStudentRemovalReasonInput — частичное обновление причины удаления студента.
+type UpdateStudentRemovalReasonInput struct {
+	Name            *string `json:"name"`
+	RequiresComment *bool   `json:"requires_comment"`
+	SortOrder       *int    `json:"sort_order"`
+}
+
+// ListStudentRemovalReasons возвращает список настроенных причин удаления/отчисления студентов.
+func (s *Service) ListStudentRemovalReasons(ctx context.Context) ([]StudentRemovalReason, error) {
+	const q = `
+		SELECT id, code, name, requires_comment, sort_order
+		FROM student_removal_reasons
+		ORDER BY sort_order ASC, name ASC
+	`
+	rows, err := s.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("чтение причин удаления студентов: %w", err)
+	}
+	defer rows.Close()
+
+	var items []StudentRemovalReason
+	for rows.Next() {
+		var r StudentRemovalReason
+		if err := rows.Scan(&r.ID, &r.Code, &r.Name, &r.RequiresComment, &r.SortOrder); err != nil {
+			return nil, fmt.Errorf("сканирование причины удаления студента: %w", err)
+		}
+		items = append(items, r)
+	}
+	return items, rows.Err()
+}
+
+// CreateStudentRemovalReason создаёт новую причину/правило удаления студента.
+func (s *Service) CreateStudentRemovalReason(ctx context.Context, in CreateStudentRemovalReasonInput) (StudentRemovalReason, error) {
+	name := strings.TrimSpace(in.Name)
+	if utf8.RuneCountInString(name) < 2 {
+		return StudentRemovalReason{}, fmt.Errorf("%w: название причины не короче 2 символов", ErrValidation)
+	}
+	code := strings.TrimSpace(in.Code)
+	if code == "" {
+		code = "reason_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	}
+	sortOrder := in.SortOrder
+	if sortOrder <= 0 {
+		sortOrder = 100
+	}
+
+	const q = `
+		INSERT INTO student_removal_reasons (code, name, requires_comment, sort_order)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id, code, name, requires_comment, sort_order
+	`
+	var out StudentRemovalReason
+	err := s.pool.QueryRow(ctx, q, code, name, in.RequiresComment, sortOrder).
+		Scan(&out.ID, &out.Code, &out.Name, &out.RequiresComment, &out.SortOrder)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return StudentRemovalReason{}, ErrConflict
+		}
+		return StudentRemovalReason{}, fmt.Errorf("создание причины удаления студента: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateStudentRemovalReason обновляет название, обязательность комментария и порядок причины удаления.
+func (s *Service) UpdateStudentRemovalReason(ctx context.Context, id uuid.UUID, in UpdateStudentRemovalReasonInput) (StudentRemovalReason, error) {
+	var cur StudentRemovalReason
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, code, name, requires_comment, sort_order
+		FROM student_removal_reasons
+		WHERE id = $1
+	`, id).Scan(&cur.ID, &cur.Code, &cur.Name, &cur.RequiresComment, &cur.SortOrder)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return StudentRemovalReason{}, ErrNotFound
+	}
+	if err != nil {
+		return StudentRemovalReason{}, fmt.Errorf("чтение причины удаления студента: %w", err)
+	}
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if utf8.RuneCountInString(name) < 2 {
+			return StudentRemovalReason{}, fmt.Errorf("%w: название причины не короче 2 символов", ErrValidation)
+		}
+		cur.Name = name
+	}
+	if in.RequiresComment != nil {
+		cur.RequiresComment = *in.RequiresComment
+	}
+	if in.SortOrder != nil {
+		cur.SortOrder = *in.SortOrder
+	}
+	if _, err := s.pool.Exec(ctx, `
+		UPDATE student_removal_reasons
+		SET name = $2, requires_comment = $3, sort_order = $4, updated_at = now()
+		WHERE id = $1
+	`, id, cur.Name, cur.RequiresComment, cur.SortOrder); err != nil {
+		return StudentRemovalReason{}, fmt.Errorf("обновление причины удаления студента: %w", err)
+	}
+	return cur, nil
+}
+
+// DeleteStudentRemovalReason безвозвратно удаляет причину удаления студента из справочника университета.
+func (s *Service) DeleteStudentRemovalReason(ctx context.Context, id uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM student_removal_reasons WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("удаление причины удаления студента: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

@@ -414,6 +414,50 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Stu
 	return st, nil
 }
 
+// Delete полностью и безвозвратно удаляет студента вместе со связанными отметками и историей групп.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) (Student, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Student{}, fmt.Errorf("начало транзакции удаления студента: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var st Student
+	var cfRaw []byte
+	err = tx.QueryRow(ctx, `
+		SELECT id, full_name, student_card_number, group_id, is_group_leader,
+		       dormitory_id, dormitory_room, phone, status, is_active, custom_fields
+		FROM students
+		WHERE id = $1
+		FOR UPDATE
+	`, id).Scan(
+		&st.ID, &st.FullName, &st.StudentCardNumber, &st.GroupID, &st.IsGroupLeader,
+		&st.DormitoryID, &st.DormitoryRoom, &st.Phone, &st.Status, &st.IsActive, &cfRaw,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Student{}, ErrNotFound
+	}
+	if err != nil {
+		return Student{}, fmt.Errorf("чтение удаляемого студента: %w", err)
+	}
+	st.CustomFields = decodeCustomFields(cfRaw)
+
+	if _, err := tx.Exec(ctx, `DELETE FROM report_items WHERE student_id = $1`, id); err != nil {
+		return Student{}, fmt.Errorf("удаление отметок посещаемости студента: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM student_group_history WHERE student_id = $1`, id); err != nil {
+		return Student{}, fmt.Errorf("удаление истории групп студента: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM students WHERE id = $1`, id); err != nil {
+		return Student{}, fmt.Errorf("удаление студента: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Student{}, fmt.Errorf("фиксация удаления студента: %w", err)
+	}
+	return st, nil
+}
+
 func encodeCustomFields(cf map[string]any) []byte {
 	if len(cf) == 0 {
 		return []byte("{}")

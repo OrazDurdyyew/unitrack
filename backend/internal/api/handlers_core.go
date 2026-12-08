@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -501,6 +502,93 @@ func (s *Server) GetStudent(w http.ResponseWriter, r *http.Request, id openapi_t
 		s.recordAudit(r, actorID, "student_viewed", "student", &entID, nil)
 	}
 	httpserver.WriteJSON(w, http.StatusOK, mapStudentScoped(st, allowedMap))
+}
+
+func (s *Server) DeleteStudent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params gen.DeleteStudentParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStudentsWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	st, err := s.students.Get(r.Context(), id)
+	if errors.Is(err, students.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Студент не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения студента", "")
+		return
+	}
+	allowedMap, _, err := s.allowedGroupIDs(r.Context(), claims)
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка проверки области доступа", "")
+		return
+	}
+	if allowedMap != nil {
+		if _, allowed := allowedMap[st.GroupID]; !allowed {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к удалению студента другой группы или факультета", "")
+			return
+		}
+	}
+
+	comment := strings.TrimSpace(derefString(params.Comment))
+	deleteDetails := map[string]any{}
+	if comment != "" {
+		deleteDetails["comment"] = comment
+	}
+
+	if s.settings != nil {
+		removalReasons, rErr := s.settings.ListStudentRemovalReasons(r.Context())
+		if rErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения причин удаления студентов", "")
+			return
+		}
+		if len(removalReasons) > 0 {
+			if params.ReasonId == nil {
+				httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Необходимо выбрать причину удаления студента", "")
+				return
+			}
+			var matched *settings.StudentRemovalReason
+			for i := range removalReasons {
+				if removalReasons[i].ID == *params.ReasonId {
+					matched = &removalReasons[i]
+					break
+				}
+			}
+			if matched == nil {
+				httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Выбранная причина удаления не найдена", "")
+				return
+			}
+			if matched.RequiresComment && comment == "" {
+				httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Для выбранной причины необходимо указать комментарий или основание", "")
+				return
+			}
+			deleteDetails["reason_id"] = matched.ID
+			deleteDetails["reason_code"] = matched.Code
+			deleteDetails["reason_name"] = matched.Name
+		}
+	}
+
+	deleted, err := s.students.Delete(r.Context(), id)
+	if errors.Is(err, students.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Студент не найден", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления студента", "")
+		return
+	}
+
+	oldSnapshot := map[string]any{
+		"full_name":           deleted.FullName,
+		"student_card_number": deleted.StudentCardNumber,
+		"group_id":            deleted.GroupID,
+		"dormitory_id":        deleted.DormitoryID,
+		"dormitory_room":      deleted.DormitoryRoom,
+		"status":              deleted.Status,
+	}
+	_ = s.audit.RecordWithDevice(r.Context(), actorID, requestDeviceInfo(r), "deleted", "student", &deleted.ID, oldSnapshot, deleteDetails)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // --- Reasons & Calendar & Analytics ---

@@ -439,3 +439,111 @@ func derefString(v *string) string {
 	}
 	return *v
 }
+
+func (s *Server) ListStudentRemovalReasons(w http.ResponseWriter, r *http.Request) {
+	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
+		return
+	}
+	items, err := s.settings.ListStudentRemovalReasons(r.Context())
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения причин удаления студентов", "")
+		return
+	}
+	out := make([]gen.StudentRemovalReason, 0, len(items))
+	for _, it := range items {
+		out = append(out, mapStudentRemovalReason(it))
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) CreateStudentRemovalReason(w http.ResponseWriter, r *http.Request, _ gen.CreateStudentRemovalReasonParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	var body gen.CreateStudentRemovalReasonRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	created, err := s.settings.CreateStudentRemovalReason(r.Context(), settings.CreateStudentRemovalReasonInput{
+		Code:            derefString(body.Code),
+		Name:            body.Name,
+		RequiresComment: body.RequiresComment != nil && *body.RequiresComment,
+		SortOrder:       derefInt(body.SortOrder, 100),
+	})
+	if errors.Is(err, settings.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации причины удаления", err.Error())
+		return
+	}
+	if errors.Is(err, settings.ErrConflict) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Причина с таким кодом уже существует", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания причины удаления студента", "")
+		return
+	}
+	s.recordAudit(r, actorID, "created", "student_removal_reason", &created.ID, created)
+	httpserver.WriteJSON(w, http.StatusCreated, mapStudentRemovalReason(created))
+}
+
+func (s *Server) UpdateStudentRemovalReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateStudentRemovalReasonParams) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	var body gen.UpdateStudentRemovalReasonRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
+		return
+	}
+	updated, err := s.settings.UpdateStudentRemovalReason(r.Context(), id, settings.UpdateStudentRemovalReasonInput{
+		Name:            body.Name,
+		RequiresComment: body.RequiresComment,
+		SortOrder:       body.SortOrder,
+	})
+	if errors.Is(err, settings.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Причина удаления не найдена", "")
+		return
+	}
+	if errors.Is(err, settings.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации причины удаления", err.Error())
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка обновления причины удаления студента", "")
+		return
+	}
+	s.recordAudit(r, actorID, "updated", "student_removal_reason", &updated.ID, updated)
+	httpserver.WriteJSON(w, http.StatusOK, mapStudentRemovalReason(updated))
+}
+
+func (s *Server) DeleteStudentRemovalReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	if err := s.settings.DeleteStudentRemovalReason(r.Context(), id); errors.Is(err, settings.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Причина удаления не найдена", "")
+		return
+	} else if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления причины удаления студента", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "student_removal_reason", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func mapStudentRemovalReason(r settings.StudentRemovalReason) gen.StudentRemovalReason {
+	return gen.StudentRemovalReason{
+		Id:              r.ID,
+		Code:            r.Code,
+		Name:            r.Name,
+		RequiresComment: r.RequiresComment,
+		SortOrder:       r.SortOrder,
+	}
+}

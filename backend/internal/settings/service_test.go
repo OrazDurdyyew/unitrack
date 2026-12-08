@@ -136,3 +136,52 @@ func TestSettings_InstitutionCustomFieldsAndRolePermissions(t *testing.T) {
 		t.Fatalf("expected synced teacher permission %s", platformauth.PermAnalyticsRead)
 	}
 }
+
+func TestSettings_StudentRemovalReasonsCRUD(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := settings.NewService(pool)
+
+	initial, err := svc.ListStudentRemovalReasons(ctx)
+	if err != nil || len(initial) < 5 {
+		t.Fatalf("expected seeded removal reasons >= 5, got len=%d err=%v", len(initial), err)
+	}
+
+	created, err := svc.CreateStudentRemovalReason(ctx, settings.CreateStudentRemovalReasonInput{
+		Name:            "Ошибочный дубликат из импорта",
+		RequiresComment: true,
+		SortOrder:       5,
+	})
+	if err != nil {
+		t.Fatalf("CreateStudentRemovalReason: %v", err)
+	}
+	if created.Code == "" || !created.RequiresComment || created.SortOrder != 5 {
+		t.Fatalf("unexpected created reason: %+v", created)
+	}
+
+	if _, err := svc.CreateStudentRemovalReason(ctx, settings.CreateStudentRemovalReasonInput{
+		Name: "А",
+	}); !errors.Is(err, settings.ErrValidation) {
+		t.Fatalf("expected ErrValidation for short name, got %v", err)
+	}
+
+	newName := "Техническая ошибка приёма"
+	newReq := false
+	updated, err := svc.UpdateStudentRemovalReason(ctx, created.ID, settings.UpdateStudentRemovalReasonInput{
+		Name:            &newName,
+		RequiresComment: &newReq,
+	})
+	if err != nil {
+		t.Fatalf("UpdateStudentRemovalReason: %v", err)
+	}
+	if updated.Name != newName || updated.RequiresComment {
+		t.Fatalf("unexpected updated reason: %+v", updated)
+	}
+
+	if err := svc.DeleteStudentRemovalReason(ctx, created.ID); err != nil {
+		t.Fatalf("DeleteStudentRemovalReason: %v", err)
+	}
+	if err := svc.DeleteStudentRemovalReason(ctx, created.ID); !errors.Is(err, settings.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after permanent delete, got %v", err)
+	}
+}
