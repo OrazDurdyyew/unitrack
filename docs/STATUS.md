@@ -63,6 +63,10 @@
 - **Доработка дополнительных полей (`custom_fields`) — написано, проверено локально (2026-12-08):**
   - Контракт OpenAPI (`ac92e7b`) и бэкенд (`255f964`): добавлен `DELETE /settings/custom-fields/{id}`, поле `code` при создании стало необязательным (автогенерация), тесты `settings/service_test.go` и `api/admin_config_test.go` на PostgreSQL зелёные.
   - Веб-панель (`2113f9f`): активные дополнительные поля сразу отображаются колонками в таблицах `GroupsPage.vue` и `StudentsPage.vue` и в карточках `CustomFieldsView.vue`, исправлена инициализация boolean в `CustomFieldsInputs.vue`, в `CustomFieldsTab.vue` переведены типы полей и добавлена кнопка удаления «Aýyr». `web:lint` (0 ошибок), `35/35 vitest` (13 файлов) и `vite build` зелёные.
+- **Логотип университета — написано, проверено локально (2026-12-08):**
+  - Миграция `00015_institution_logo.sql` и контракт OpenAPI (`fb87380`): поле `logo_url` в `InstitutionSettings`, публичный `GET /settings/institution/logo`, загрузка `POST /settings/institution/logo` (PNG, JPEG, WebP до 2 МБ с проверкой magic bytes) и удаление `DELETE /settings/institution/logo`.
+  - Бэкенд (`86330d8`): хранение бинарного изображения логотипа в `institution_settings`, выдача с `X-Content-Type-Options: nosniff` и кешированием, аудит и тесты жизненного цикла логотипа в `admin_config_test.go` на PostgreSQL.
+  - Веб-панель (`112b8bc`): блок загрузки/замены/удаления логотипа в `InstitutionTab.vue`, отображение логотипа в `LoginPage.vue`, боковом меню и верхней панели `AppShell.vue`, а также синхронизация favicon в `App.vue`. `web:lint` (0 ошибок), `36/36 vitest` (13 файлов) и `vite build` зелёные; контейнеры `unitrack-api` и `unitrack-web` перезапущены и проверены (`HTTP 200`).
 
 ## Следующее (по отдельным планам этапов)
 
