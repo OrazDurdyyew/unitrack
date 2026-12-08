@@ -194,6 +194,36 @@ func TestHTTP_OpenAPIAdminSettingsReportTypesAndHandover(t *testing.T) {
 		t.Fatalf("expected cleared faculty_id and is_active=false, got err=%v resp=%+v", err, rtPatched)
 	}
 
+	// Permanent DELETE /report-types/{id}: unused succeeds (204), second attempt is 404, type with reports returns 409.
+	st, b = doReq(adminTok, http.MethodDelete, "/report-types/"+rt.Id.String(), nil)
+	if st != http.StatusNoContent {
+		t.Fatalf("DELETE /report-types/{id} = %d: %s", st, string(b))
+	}
+	st, _ = doReq(adminTok, http.MethodDelete, "/report-types/"+rt.Id.String(), nil)
+	if st != http.StatusNotFound {
+		t.Fatalf("second DELETE /report-types/{id} = %d, want 404", st)
+	}
+
+	// Create report using morning_lineup (or first report type) and ensure DELETE returns 409.
+	var usedTypeID uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types LIMIT 1`).Scan(&usedTypeID); err != nil {
+		t.Fatalf("select used report_type: %v", err)
+	}
+	var dummyGrpID uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM study_groups LIMIT 1`).Scan(&dummyGrpID); err != nil {
+		t.Fatalf("select group: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO reports (report_type_id, group_id, faculty_id, report_date, shift, title, author_id, status)
+		VALUES ($1, $2, $3, '2026-12-08', 'morning', '', $4, 'draft')
+	`, usedTypeID, dummyGrpID, fac.ID, adminID); err != nil {
+		t.Fatalf("insert report for 409 test: %v", err)
+	}
+	st, _ = doReq(adminTok, http.MethodDelete, "/report-types/"+usedTypeID.String(), nil)
+	if st != http.StatusConflict {
+		t.Fatalf("DELETE used report_type = %d, want 409", st)
+	}
+
 	// 5. Handover POST /users/{id}/handover.
 	st, b = doReq(adminTok, http.MethodPost, "/users/"+teacherID.String()+"/handover", map[string]any{
 		"new_username":  "t_cfg_new",

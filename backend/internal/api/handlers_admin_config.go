@@ -294,6 +294,29 @@ func (s *Server) UpdateReportType(w http.ResponseWriter, r *http.Request, id ope
 	httpserver.WriteJSON(w, http.StatusOK, mapManageReportType(rt))
 }
 
+func (s *Server) DeleteReportType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	err := s.reports.DeleteType(r.Context(), id)
+	if errors.Is(err, reports.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Тип проверки не найден", "")
+		return
+	}
+	if errors.Is(err, reports.ErrReportTypeInUse) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "report_type_in_use", "Нельзя удалить тип проверки, по которому уже существуют отчёты", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления типа проверки", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "report_type", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) HandoverUser(w http.ResponseWriter, r *http.Request, fromID openapi_types.UUID, _ gen.HandoverUserParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersWrite)
 	if !ok {

@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Kind — вид импортируемых данных (§4.6: студенты, группы, пользователи).
@@ -30,6 +32,7 @@ var (
 	leadingListNumberRe = regexp.MustCompile(`^\s*(?:№\s*)?\d+\s*[\.\)\-:]\s*`)
 	keywordRoomRe       = regexp.MustCompile(`(?i)(?:^|[\s_\-.,№()\/])(?:otag|комната|комн\.?|room|к\.?|№)\s*[:#№\-_ ]*\s*(\d{1,4}(?:[-/]?[a-zA-Zа-яА-ЯёЁäöüňşýžçÄÖÜŇŞÝŽÇ])?)\b`)
 	standaloneRoomRe    = regexp.MustCompile(`^\d{1,4}(?:[-/][a-zA-Zа-яА-ЯёЁäöüňşýžçÄÖÜŇŞÝŽÇ\d]{1,2}|[a-zA-Zа-яА-ЯёЁäöüňşýžçÄÖÜŇŞÝŽÇ]{1,2})?$`)
+	turkmenPhoneRe      = regexp.MustCompile(`(?:\+993|8)\s*6\d[\d\s\-]{6,10}`)
 )
 
 // StudentParseOptions настраивает контекст по умолчанию для разбора таблицы/списка студентов.
@@ -38,6 +41,9 @@ type StudentParseOptions struct {
 	DefaultDormitoryName string
 	DefaultRoom          string
 	AllowDormitoryMatch  bool
+	SourceFilename       string
+	KnownGroups          map[string]string
+	KnownDormitories     map[string]string
 }
 
 // RowError описывает ошибку валидации конкретной строки файла.
@@ -276,15 +282,98 @@ func ParseStudentRowsWithDefault(rows [][]string, defaultGroupName string) Previ
 	return ParseStudentRowsWithOptions(rows, StudentParseOptions{DefaultGroupName: defaultGroupName})
 }
 
+// CleanPersonFilename заменяет разделители в имени файла студента (например, Agahanowa_Narmina_Eldarowna) на пробелы.
+func CleanPersonFilename(stem string) string {
+	s := strings.NewReplacer("_", " ", ".", " ").Replace(strings.TrimSpace(stem))
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// IsPersonFilename проверяет, похоже ли имя файла на ФИО отдельного студента (2–5 слов из букв без цифр и служебных слов).
+func IsPersonFilename(stem string) bool {
+	cleaned := CleanPersonFilename(stem)
+	if cleaned == "" {
+		return false
+	}
+	words := strings.Fields(cleaned)
+	if len(words) < 2 || len(words) > 5 {
+		return false
+	}
+	nonPerson := map[string]bool{
+		"spisok": true, "список": true, "sanaw": true, "list": true,
+		"students": true, "студенты": true, "студент": true, "talyplar": true, "talyp": true,
+		"topar": true, "topary": true, "group": true, "группа": true,
+		"otag": true, "комната": true, "room": true,
+		"общежитие": true, "ýatakhana": true, "yatakhana": true,
+		"факультет": true, "fakultet": true, "fakulteti": true,
+		"курс": true, "kurs": true, "шаблон": true, "template": true,
+		"report": true, "otchet": true, "отчет": true, "отчёт": true, "hasabat": true,
+		"umumy": true, "общий": true, "общая": true,
+	}
+	for _, w := range words {
+		if utf8.RuneCountInString(w) < 2 {
+			return false
+		}
+		if nonPerson[strings.ToLower(w)] {
+			return false
+		}
+		for _, r := range w {
+			if unicode.IsLetter(r) || r == '-' || r == '\'' || r == '’' {
+				continue
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// IsPersonalDossierRows определяет, является ли документ анкетой / Maglumatnama одного студента.
+func IsPersonalDossierRows(rows [][]string) bool {
+	markers := []string{
+		"maglumatnama", "маглуматнама", "анкета", "резюме", "личное дело",
+		"şahsy maglumat", "doglan senesi", "doglan ýyly", "дата рождения",
+		"milleti", "национальность", "ýaşaýan ýeri", "ýaşaýan salgysy",
+		"место жительства", "pasport", "паспорт",
+	}
+	limit := len(rows)
+	if limit > 30 {
+		limit = 30
+	}
+	for i := 0; i < limit; i++ {
+		joined := strings.ToLower(strings.Join(rows[i], " "))
+		for _, m := range markers {
+			if strings.Contains(joined, m) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isVerticalKeyValueRow(rec []string) bool {
+	if len(rec) != 2 {
+		return false
+	}
+	left := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rec[0]), ":"))
+	right := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(rec[1]), ":"))
+	if left == "" || right == "" {
+		return false
+	}
+	leftNorm := normalizeStudentHeader(strings.ToLower(left))
+	rightNorm := normalizeStudentHeader(strings.ToLower(right))
+	return leftNorm != "" && rightNorm == ""
+}
+
 func findStudentHeaderRow(rows [][]string) (int, map[string]int, bool) {
 	checked := 0
 	for i, rec := range rows {
 		if isEmptyRow(rec) {
 			continue
 		}
-		colIdx := buildColIdx(rec)
-		if _, ok := colIdx["full_name"]; ok {
-			return i, colIdx, true
+		if !isVerticalKeyValueRow(rec) {
+			colIdx := buildColIdx(rec)
+			if _, ok := colIdx["full_name"]; ok {
+				return i, colIdx, true
+			}
 		}
 		checked++
 		if checked >= 5 {
@@ -294,10 +383,176 @@ func findStudentHeaderRow(rows [][]string) (int, map[string]int, bool) {
 	return 0, nil, false
 }
 
-// ParseStudentRowsWithOptions разбирает студентов из таблицы или списка с контекстом группы/общежития/комнаты по умолчанию.
+func normalizeDossierFieldKey(k string) string {
+	clean := strings.TrimSpace(strings.TrimRight(strings.ToLower(k), ":"))
+	if alias := normalizeStudentHeader(clean); alias != "" {
+		return alias
+	}
+	switch clean {
+	case "el telefony", "mobil", "mobil telefony", "telefon belgisi", "öý telefony", "мобильный телефон":
+		return "phone"
+	case "topary", "hünäri we topary", "fakulteti we topary", "kursy we topary":
+		return "group_name"
+	case "otagy", "ýaşaýan otagy":
+		return "dormitory_room"
+	case "ýatakhanasy":
+		return "dormitory_name"
+	case "doly ady", "familiýasy, ady, atasynyň ady", "familiýasy ady atasynyň ady":
+		return "full_name"
+	default:
+		return ""
+	}
+}
+
+func parseSingleStudentDossier(rows [][]string, opts StudentParseOptions) PreviewResult {
+	res := PreviewResult{Kind: KindStudents, TotalRows: 1, Errors: []RowError{}}
+	var fullName, card, group, dormName, dormRoom, phone string
+
+	assignField := func(field, val string) {
+		v := strings.TrimSpace(val)
+		if v == "" {
+			return
+		}
+		switch field {
+		case "full_name":
+			if fullName == "" {
+				fullName = stripListPrefix(v)
+			}
+		case "student_card_number":
+			if card == "" {
+				card = v
+			}
+		case "group_name":
+			if group == "" {
+				group = v
+			}
+		case "dormitory_name":
+			if dormName == "" {
+				dormName = v
+			}
+		case "dormitory_room":
+			if dormRoom == "" {
+				dormRoom = v
+			}
+		case "phone":
+			if phone == "" {
+				phone = v
+			}
+		}
+	}
+
+	for _, rec := range rows {
+		if isEmptyRow(rec) {
+			continue
+		}
+		if len(rec) >= 2 {
+			var parts []string
+			for _, c := range rec[1:] {
+				if trimmed := strings.TrimSpace(c); trimmed != "" {
+					parts = append(parts, trimmed)
+				}
+			}
+			if field := normalizeDossierFieldKey(rec[0]); field != "" {
+				assignField(field, strings.Join(parts, " "))
+			}
+		} else if len(rec) == 1 {
+			line := strings.TrimSpace(rec[0])
+			if colonIdx := strings.Index(line, ":"); colonIdx > 0 {
+				if field := normalizeDossierFieldKey(line[:colonIdx]); field != "" {
+					assignField(field, line[colonIdx+1:])
+				}
+			}
+		}
+
+		for _, c := range rec {
+			val := strings.TrimSpace(c)
+			if val == "" {
+				continue
+			}
+			if phone == "" {
+				if m := turkmenPhoneRe.FindString(val); m != "" {
+					phone = strings.Join(strings.Fields(m), " ")
+				}
+			}
+			if group == "" && len(opts.KnownGroups) > 0 {
+				if canon, ok := opts.KnownGroups[strings.ToLower(val)]; ok {
+					group = canon
+				} else {
+					tokens := strings.FieldsFunc(val, func(r rune) bool {
+						return unicode.IsSpace(r) || r == ',' || r == ';' || r == '(' || r == ')'
+					})
+					for _, tok := range tokens {
+						if canon, ok := opts.KnownGroups[strings.ToLower(tok)]; ok {
+							group = canon
+							break
+						}
+					}
+				}
+			}
+			if dormName == "" && len(opts.KnownDormitories) > 0 {
+				lowerVal := strings.ToLower(val)
+				if canon, ok := opts.KnownDormitories[lowerVal]; ok {
+					dormName = canon
+				} else {
+					for k, canon := range opts.KnownDormitories {
+						if strings.Contains(lowerVal, k) {
+							dormName = canon
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if fullName == "" && IsPersonFilename(opts.SourceFilename) {
+		fullName = CleanPersonFilename(opts.SourceFilename)
+	}
+	if group == "" {
+		group = strings.TrimSpace(opts.DefaultGroupName)
+	}
+	if dormName == "" {
+		dormName = strings.TrimSpace(opts.DefaultDormitoryName)
+	}
+	if dormRoom == "" {
+		dormRoom = strings.TrimSpace(opts.DefaultRoom)
+	}
+	autoCard := false
+	if card == "" {
+		card = "AUTO-001"
+		autoCard = true
+	}
+
+	if fullName == "" {
+		res.Errors = append(res.Errors, RowError{Row: 1, Field: "full_name", Message: "ФИО обязательно"})
+		return res
+	}
+	if !opts.AllowDormitoryMatch && group == "" {
+		res.Errors = append(res.Errors, RowError{Row: 1, Field: "group_name", Message: "укажите учебную группу (выберите группу в окне импорта)"})
+		return res
+	}
+
+	res.ValidRows = 1
+	res.Students = []StudentRow{{
+		RowNumber:         1,
+		FullName:          fullName,
+		StudentCardNumber: card,
+		AutoCard:          autoCard,
+		GroupName:         group,
+		DormitoryName:     dormName,
+		DormitoryRoom:     dormRoom,
+		Phone:             phone,
+	}}
+	return res
+}
+
+// ParseStudentRowsWithOptions разбирает студентов из таблицы, списка или анкеты одного студента с контекстом по умолчанию.
 func ParseStudentRowsWithOptions(rows [][]string, opts StudentParseOptions) PreviewResult {
 	res := PreviewResult{Kind: KindStudents, Errors: []RowError{}}
 	if len(rows) == 0 {
+		if IsPersonFilename(opts.SourceFilename) {
+			return parseSingleStudentDossier(rows, opts)
+		}
 		return res
 	}
 	defaultGroup := strings.TrimSpace(opts.DefaultGroupName)
@@ -306,6 +561,9 @@ func ParseStudentRowsWithOptions(rows [][]string, opts StudentParseOptions) Prev
 
 	headerIdx, colIdx, hasFullNameHeader := findStudentHeaderRow(rows)
 	if !hasFullNameHeader {
+		if IsPersonFilename(opts.SourceFilename) || IsPersonalDossierRows(rows) {
+			return parseSingleStudentDossier(rows, opts)
+		}
 		if defaultGroup != "" || opts.AllowDormitoryMatch {
 			return parseHeaderlessStudentRowsWithOptions(rows, opts)
 		}

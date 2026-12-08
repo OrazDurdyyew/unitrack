@@ -233,4 +233,79 @@ func TestHTTP_FolderImportExcelAndWordDormitoryUpsert(t *testing.T) {
 	if !foundNew {
 		t.Fatalf("expected Berdiýew Serdar to be created, got %+v", allInGroup)
 	}
+
+	// Проверяем загрузку папки из отдельных личных файлов .docx студентов (как Maglumatnama) с group_id.
+	var dossierBuf bytes.Buffer
+	dmw := multipart.NewWriter(&dossierBuf)
+	_ = dmw.WriteField("group_id", grp.ID.String())
+	dossierFiles := []struct {
+		name string
+		data []byte
+	}{
+		{"Agahanowa_Narmina_Eldarowna.docx", buildMinimalDOCX(t, []string{"MAGLUMATNAMA", "Doglan senesi: 12.03.2005"})},
+		{"Aripjanowa_Çynar_Aripjan_gyzy.docx", buildMinimalDOCX(t, []string{"Şahsy maglumat"})},
+	}
+	for _, df := range dossierFiles {
+		_ = dmw.WriteField("file_path", "Talyplar/"+df.name)
+		fw, fErr := dmw.CreateFormFile("file", df.name)
+		if fErr != nil {
+			t.Fatalf("CreateFormFile dossier: %v", fErr)
+		}
+		if _, wErr := fw.Write(df.data); wErr != nil {
+			t.Fatalf("write dossier file: %v", wErr)
+		}
+	}
+	_ = dmw.Close()
+
+	sendDossier := func(endpoint string) (int, []byte) {
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/api/v1"+endpoint, bytes.NewReader(dossierBuf.Bytes()))
+		if rErr != nil {
+			t.Fatalf("new dossier req: %v", rErr)
+		}
+		req.Header.Set("Authorization", "Bearer "+adminTok)
+		req.Header.Set("Content-Type", dmw.FormDataContentType())
+		resp, dErr := ts.Client().Do(req)
+		if dErr != nil {
+			t.Fatalf("do dossier req: %v", dErr)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, b
+	}
+
+	pCode, pRaw := sendDossier("/imports/students/preview")
+	if pCode != http.StatusOK {
+		t.Fatalf("dossier preview = %d: %s", pCode, string(pRaw))
+	}
+	var dossierPrev gen.ImportPreviewResponse
+	if err := json.Unmarshal(pRaw, &dossierPrev); err != nil {
+		t.Fatalf("unmarshal dossier preview: %v", err)
+	}
+	if dossierPrev.TotalRows != 2 || dossierPrev.ValidRows != 2 || len(dossierPrev.Errors) != 0 {
+		t.Fatalf("unexpected dossier preview: %+v", dossierPrev)
+	}
+
+	aCode, aRaw := sendDossier("/imports/students/apply")
+	if aCode != http.StatusOK {
+		t.Fatalf("dossier apply = %d: %s", aCode, string(aRaw))
+	}
+	var dossierApply gen.ImportApplyResponse
+	if err := json.Unmarshal(aRaw, &dossierApply); err != nil {
+		t.Fatalf("unmarshal dossier apply: %v", err)
+	}
+	if dossierApply.CreatedCount != 2 || dossierApply.SkippedCount != 0 {
+		t.Fatalf("unexpected dossier apply: %+v", dossierApply)
+	}
+
+	afterDossier, err := studentSvc.ListAllByScope(ctx, nil, []uuid.UUID{grp.ID}, true)
+	if err != nil || len(afterDossier) != 4 {
+		t.Fatalf("expected 4 students after dossier import, got %d err=%v", len(afterDossier), err)
+	}
+	foundNames := map[string]bool{}
+	for _, st := range afterDossier {
+		foundNames[st.FullName] = true
+	}
+	if !foundNames["Agahanowa Narmina Eldarowna"] || !foundNames["Aripjanowa Çynar Aripjan gyzy"] {
+		t.Fatalf("expected clean dossier names in DB, got %+v", foundNames)
+	}
 }

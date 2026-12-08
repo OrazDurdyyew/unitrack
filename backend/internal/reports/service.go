@@ -45,6 +45,7 @@ var (
 	ErrInvalidDate       = errors.New("недопустимая дата отчёта")
 	ErrEmptyComment      = errors.New("комментарий обязателен")
 	ErrValidation        = errors.New("ошибка валидации строк отчёта")
+	ErrReportTypeInUse   = errors.New("нельзя удалить тип проверки, по которому уже существуют отчёты")
 )
 
 // AlreadyExistsError возвращает идентификатор уже созданного отчёта (ADR 0011).

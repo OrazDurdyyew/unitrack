@@ -544,11 +544,18 @@ func (s *Server) parseAndValidateStudents(w http.ResponseWriter, r *http.Request
 		}
 		filesProcessed++
 
+		fileStem := ""
+		if len(segments) > 0 {
+			fileStem = segments[len(segments)-1]
+		}
 		fileRes := imports.ParseStudentRowsWithOptions(rows, imports.StudentParseOptions{
 			DefaultGroupName:     fileGroupName,
 			DefaultDormitoryName: fileDormName,
 			DefaultRoom:          fileDefaultRoom,
 			AllowDormitoryMatch:  fileDormName != "",
+			SourceFilename:       fileStem,
+			KnownGroups:          groupCanonical,
+			KnownDormitories:     dormCanonical,
 		})
 		combined.TotalRows += fileRes.TotalRows
 		for _, re := range fileRes.Errors {

@@ -240,6 +240,39 @@ func (s *Service) UpdateType(ctx context.Context, id uuid.UUID, in UpdateReportT
 	return cur, nil
 }
 
+// DeleteType окончательно удаляет тип проверки, если по нему ещё не создано ни одного отчёта.
+func (s *Service) DeleteType(ctx context.Context, id uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("начало транзакции удаления типа отчёта: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var dummy uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM report_types WHERE id = $1 FOR UPDATE`, id).Scan(&dummy); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("поиск типа отчёта: %w", err)
+	}
+
+	var inUse bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reports WHERE report_type_id = $1)`, id).Scan(&inUse); err != nil {
+		return fmt.Errorf("проверка отчётов этого типа: %w", err)
+	}
+	if inUse {
+		return ErrReportTypeInUse
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM report_types WHERE id = $1`, id); err != nil {
+		return fmt.Errorf("удаление типа отчёта: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("фиксация удаления типа отчёта: %w", err)
+	}
+	return nil
+}
+
 type ListFilter struct {
 	Status           *string
 	FacultyID        *uuid.UUID

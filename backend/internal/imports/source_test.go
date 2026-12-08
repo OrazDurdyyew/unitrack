@@ -126,3 +126,46 @@ func TestFolderImportHelpersAndStudentParseOptions(t *testing.T) {
 		t.Fatalf("unexpected headerless dorm parse result: %+v", res2)
 	}
 }
+
+func TestPersonalDossierFilenameAndVerticalTableParsing(t *testing.T) {
+	if !IsPersonFilename("Agahanowa_Narmina_Eldarowna") {
+		t.Fatal("expected Agahanowa_Narmina_Eldarowna to be detected as person filename")
+	}
+	if !IsPersonFilename("Aripjanowa_Çynar_Aripjan_gyzy") {
+		t.Fatal("expected Aripjanowa_Çynar_Aripjan_gyzy to be detected as person filename")
+	}
+	for _, bad := range []string{"YK-101", "Otag 204", "Spisok_studentov", "Talyp"} {
+		if IsPersonFilename(bad) {
+			t.Errorf("did not expect %q to be treated as person filename", bad)
+		}
+	}
+
+	// Вертикальная таблица Maglumatnama (2 колонки: ключ/значение) должна разбираться как 1 студент, а не таблица заголовков.
+	maglumatnama := [][]string{
+		{"MAGLUMATNAMA"},
+		{"F.A.A.", "Agahanowa Narmina Eldarowna"},
+		{"Doglan ýyly", "2005"},
+		{"El telefony", "+993 61 001122"},
+	}
+	res := ParseStudentRowsWithOptions(maglumatnama, StudentParseOptions{
+		SourceFilename: "Agahanowa_Narmina_Eldarowna",
+		KnownGroups:    map[string]string{"yk-101": "YK-101"},
+		DefaultGroupName: "YK-101",
+	})
+	if res.TotalRows != 1 || res.ValidRows != 1 || len(res.Errors) != 0 {
+		t.Fatalf("unexpected maglumatnama result: %+v", res)
+	}
+	st := res.Students[0]
+	if st.FullName != "Agahanowa Narmina Eldarowna" || st.GroupName != "YK-101" || st.Phone != "+993 61 001122" {
+		t.Fatalf("unexpected parsed dossier student: %+v", st)
+	}
+
+	// Пустой или нестандартный docx без таблицы, но названный именем студента и с выбранной группой.
+	emptyDoc := ParseStudentRowsWithOptions(nil, StudentParseOptions{
+		SourceFilename:   "Aripjanowa_Çynar_Aripjan_gyzy",
+		DefaultGroupName: "YK-101",
+	})
+	if emptyDoc.TotalRows != 1 || emptyDoc.ValidRows != 1 || emptyDoc.Students[0].FullName != "Aripjanowa Çynar Aripjan gyzy" {
+		t.Fatalf("unexpected fallback filename dossier result: %+v", emptyDoc)
+	}
+}
