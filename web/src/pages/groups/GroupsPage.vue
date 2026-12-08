@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { useSessionStore } from '@/entities/session';
+import { formatCustomFieldValue, useCustomFieldsQuery } from '@/entities/settings';
 import { useFacultiesQuery, useStudyGroupsQuery, type StudyGroup } from '@/entities/structure';
 import { CreateFacultyDialog } from '@/features/create-faculty';
 import { CreateGroupDialog } from '@/features/create-group';
@@ -46,6 +47,10 @@ const effectiveFacultyId = computed<string | undefined>(() => {
 
 const faculties = useFacultiesQuery();
 const groups = useStudyGroupsQuery(effectiveFacultyId, search);
+const customFieldsQuery = useCustomFieldsQuery('study_group', false);
+const activeCustomFields = computed(() =>
+  (customFieldsQuery.data.value ?? []).filter((f) => f.is_active),
+);
 
 const facultyOptions = computed(() => [
   { value: '', label: t('common.all') },
@@ -142,6 +147,9 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
             <th class="groups-page__th">{{ t('pages.groups.colCourse') }}</th>
             <th class="groups-page__th">{{ t('pages.groups.colShift') }}</th>
             <th class="groups-page__th">{{ t('pages.groups.colStatus') }}</th>
+            <th v-for="cf in activeCustomFields" :key="cf.id" class="groups-page__th">
+              {{ cf.label }}
+            </th>
             <th v-if="can('groups:write') || can('students:read')" class="groups-page__th">
               {{ t('pages.groups.colActions') }}
             </th>
@@ -161,6 +169,16 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
                 :tone="statusTone(g.status)"
                 :label="t(`common.groupStatuses.${g.status}`)"
               />
+            </td>
+            <td v-for="cf in activeCustomFields" :key="cf.id" class="groups-page__td">
+              {{
+                formatCustomFieldValue(
+                  cf,
+                  g.custom_fields?.[cf.code],
+                  t('common.yes'),
+                  t('common.no'),
+                )
+              }}
             </td>
             <td v-if="can('groups:write') || can('students:read')" class="groups-page__td">
               <div class="groups-page__actions">

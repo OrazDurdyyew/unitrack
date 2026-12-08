@@ -2,9 +2,8 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { formatAshgabatDate } from '@/shared/lib/date';
-
-import { type CustomField, type CustomFieldEntityType } from '../api/settings';
+import { type CustomFieldEntityType } from '../api/settings';
+import { formatCustomFieldValue } from '../model/format-custom-field';
 import { useCustomFieldsQuery } from '../model/use-settings';
 
 const props = defineProps<{
@@ -18,27 +17,12 @@ const fieldsQuery = useCustomFieldsQuery(props.entityType, false);
 const entries = computed(() => {
   const vals = props.values ?? {};
   const defs = (fieldsQuery.data.value ?? []).filter((f) => f.is_active);
-  return defs
-    .map((def) => ({
-      id: def.id,
-      label: def.label,
-      display: formatValue(def, vals[def.code]),
-    }))
-    .filter((item) => item.display !== '');
+  return defs.map((def) => ({
+    id: def.id,
+    label: def.label,
+    display: formatCustomFieldValue(def, vals[def.code], t('common.yes'), t('common.no')),
+  }));
 });
-
-function formatValue(def: CustomField, raw: unknown): string {
-  if (raw === undefined || raw === null) return '';
-  if (def.field_type === 'boolean') {
-    return typeof raw === 'boolean' && raw ? t('common.yes') : t('common.no');
-  }
-  if (def.field_type === 'date' && typeof raw === 'string' && raw.trim() !== '') {
-    return formatAshgabatDate(raw);
-  }
-  if (typeof raw === 'string') return raw.trim();
-  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
-  return '';
-}
 </script>
 
 <template>

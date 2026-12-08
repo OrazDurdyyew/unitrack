@@ -21,6 +21,7 @@ export {
   useCreateReportTypeMutation,
   useCreateStudentRemovalReasonMutation,
   useCustomFieldsQuery,
+  useDeleteCustomFieldMutation,
   useDeleteReportTypeMutation,
   useDeleteStudentRemovalReasonMutation,
   useInstitutionSettingsQuery,
@@ -33,5 +34,6 @@ export {
   useUpdateRolePermissionsMutation,
   useUpdateStudentRemovalReasonMutation,
 } from './model/use-settings';
+export { formatCustomFieldValue } from './model/format-custom-field';
 export { default as CustomFieldsInputs } from './ui/CustomFieldsInputs.vue';
 export { default as CustomFieldsView } from './ui/CustomFieldsView.vue';

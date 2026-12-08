@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 
 import { UiCheckbox, UiSelect, UiTextField } from '@/shared/ui';
 
@@ -14,6 +14,24 @@ const model = defineModel<Record<string, unknown>>({ default: () => ({}) });
 
 const fieldsQuery = useCustomFieldsQuery(props.entityType, false);
 const fields = computed(() => (fieldsQuery.data.value ?? []).filter((f) => f.is_active));
+
+watch(
+  fields,
+  (defs) => {
+    const next = { ...model.value };
+    let changed = false;
+    for (const def of defs) {
+      if (def.field_type === 'boolean' && next[def.code] === undefined) {
+        next[def.code] = false;
+        changed = true;
+      }
+    }
+    if (changed) {
+      model.value = next;
+    }
+  },
+  { immediate: true },
+);
 
 function getString(code: string): string {
   const val = model.value[code];

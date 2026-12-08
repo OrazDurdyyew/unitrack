@@ -5,11 +5,14 @@ import { useI18n } from 'vue-i18n';
 import {
   useCreateCustomFieldMutation,
   useCustomFieldsQuery,
+  useDeleteCustomFieldMutation,
   useUpdateCustomFieldMutation,
+  type CreateCustomFieldRequest,
   type CustomField,
   type CustomFieldEntityType,
   type CustomFieldType,
 } from '@/entities/settings';
+import { useAccess } from '@/shared/lib/access';
 import {
   UiButton,
   UiCheckbox,
@@ -22,9 +25,11 @@ import {
 } from '@/shared/ui';
 
 const { t } = useI18n();
+const { can } = useAccess();
 const fieldsQuery = useCustomFieldsQuery(undefined, true);
 const createMut = useCreateCustomFieldMutation();
 const updateMut = useUpdateCustomFieldMutation();
+const deleteMut = useDeleteCustomFieldMutation();
 
 const dialogOpen = ref(false);
 const entityType = ref<CustomFieldEntityType>('student');
@@ -32,6 +37,11 @@ const code = ref('');
 const label = ref('');
 const fieldType = ref<CustomFieldType>('text');
 const isRequired = ref(false);
+const formError = ref('');
+
+const deleteDialogOpen = ref(false);
+const deletingField = ref<CustomField | null>(null);
+const actionError = ref('');
 
 const entityOptions = computed(() => [
   { value: 'student', label: t('pages.settings.entityStudent') },
@@ -45,29 +55,76 @@ const typeOptions = computed(() => [
   { value: 'boolean', label: t('pages.settings.typeBoolean') },
 ]);
 
+function fieldTypeLabel(ft: CustomFieldType): string {
+  switch (ft) {
+    case 'text':
+      return t('pages.settings.typeText');
+    case 'number':
+      return t('pages.settings.typeNumber');
+    case 'date':
+      return t('pages.settings.typeDate');
+    case 'boolean':
+      return t('pages.settings.typeBoolean');
+    case 'select':
+      return t('pages.settings.typeSelect');
+  }
+}
+
 function onCreate(): void {
-  if (code.value.trim().length < 2 || label.value.trim().length < 1) return;
-  createMut.mutate(
-    {
-      entity_type: entityType.value,
-      code: code.value.trim(),
-      label: label.value.trim(),
-      field_type: fieldType.value,
-      is_required: isRequired.value,
+  const trimmedLabel = label.value.trim();
+  if (trimmedLabel.length < 1) return;
+  formError.value = '';
+  const trimmedCode = code.value.trim();
+  const body: CreateCustomFieldRequest = {
+    entity_type: entityType.value,
+    label: trimmedLabel,
+    field_type: fieldType.value,
+    is_required: isRequired.value,
+    ...(trimmedCode ? { code: trimmedCode } : {}),
+  };
+  createMut.mutate(body, {
+    onSuccess: () => {
+      code.value = '';
+      label.value = '';
+      isRequired.value = false;
+      dialogOpen.value = false;
     },
+    onError: () => {
+      formError.value = t('common.loadError');
+    },
+  });
+}
+
+function toggleActive(f: CustomField): void {
+  actionError.value = '';
+  updateMut.mutate(
+    { id: f.id, body: { is_active: !f.is_active } },
     {
-      onSuccess: () => {
-        code.value = '';
-        label.value = '';
-        isRequired.value = false;
-        dialogOpen.value = false;
+      onError: () => {
+        actionError.value = t('common.loadError');
       },
     },
   );
 }
 
-function toggleActive(f: CustomField): void {
-  updateMut.mutate({ id: f.id, body: { is_active: !f.is_active } });
+function openDelete(f: CustomField): void {
+  actionError.value = '';
+  deletingField.value = f;
+  deleteDialogOpen.value = true;
+}
+
+function onConfirmDelete(): void {
+  if (!deletingField.value) return;
+  deleteMut.mutate(deletingField.value.id, {
+    onSuccess: () => {
+      deletingField.value = null;
+      deleteDialogOpen.value = false;
+    },
+    onError: () => {
+      deleteDialogOpen.value = false;
+      actionError.value = t('common.loadError');
+    },
+  });
 }
 </script>
 
@@ -75,7 +132,13 @@ function toggleActive(f: CustomField): void {
   <section class="cf-tab">
     <div class="cf-tab__header">
       <p class="cf-tab__desc">{{ t('pages.settings.customFieldsDesc') }}</p>
-      <UiButton @click="dialogOpen = true">{{ t('pages.settings.addCustomField') }}</UiButton>
+      <UiButton v-if="can('structure:write')" @click="dialogOpen = true">
+        {{ t('pages.settings.addCustomField') }}
+      </UiButton>
+    </div>
+
+    <div v-if="actionError" class="cf-tab__alert">
+      <UiStatus tone="danger" :label="actionError" />
     </div>
 
     <div v-if="fieldsQuery.isPending.value" class="cf-tab__center"><UiSpinner /></div>
@@ -90,7 +153,9 @@ function toggleActive(f: CustomField): void {
           <th class="cf-tab__th">{{ t('pages.settings.colEntity') }}</th>
           <th class="cf-tab__th">{{ t('pages.settings.colFieldType') }}</th>
           <th class="cf-tab__th">{{ t('pages.settings.colStatus') }}</th>
-          <th class="cf-tab__th">{{ t('pages.users.colActions') }}</th>
+          <th v-if="can('structure:write')" class="cf-tab__th">
+            {{ t('pages.users.colActions') }}
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -103,22 +168,32 @@ function toggleActive(f: CustomField): void {
                 : t('pages.settings.entityGroup')
             }}
           </td>
-          <td class="cf-tab__td">{{ f.field_type }}</td>
+          <td class="cf-tab__td">{{ fieldTypeLabel(f.field_type) }}</td>
           <td class="cf-tab__td">
             <UiStatus
               :tone="f.is_active ? 'ok' : 'neutral'"
               :label="f.is_active ? t('common.active') : t('common.inactive')"
             />
           </td>
-          <td class="cf-tab__td">
-            <UiButton
-              size="sm"
-              :variant="f.is_active ? 'danger' : 'ghost'"
-              :disabled="updateMut.isPending.value"
-              @click="toggleActive(f)"
-            >
-              {{ f.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
-            </UiButton>
+          <td v-if="can('structure:write')" class="cf-tab__td">
+            <div class="cf-tab__actions">
+              <UiButton
+                size="sm"
+                variant="ghost"
+                :disabled="updateMut.isPending.value"
+                @click="toggleActive(f)"
+              >
+                {{ f.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
+              </UiButton>
+              <UiButton
+                size="sm"
+                variant="danger"
+                :disabled="deleteMut.isPending.value"
+                @click="openDelete(f)"
+              >
+                {{ t('pages.settings.deletePermanentButton') }}
+              </UiButton>
+            </div>
           </td>
         </tr>
       </tbody>
@@ -132,22 +207,37 @@ function toggleActive(f: CustomField): void {
           :options="entityOptions"
         />
         <UiTextField v-model="label" :label="t('pages.settings.colName')" />
-        <UiTextField v-model="code" :label="t('pages.settings.colCode')" />
+        <UiTextField v-model="code" :label="t('pages.settings.codeOptionalLabel')" />
         <UiSelect
           v-model="fieldType"
           :label="t('pages.settings.colFieldType')"
           :options="typeOptions"
         />
         <UiCheckbox v-model="isRequired" :label="t('pages.settings.isRequired')" />
+        <UiStatus v-if="formError" tone="danger" :label="formError" />
       </form>
       <template #footer>
         <UiButton variant="ghost" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
         <UiButton
           :loading="createMut.isPending.value"
-          :disabled="code.trim().length < 2 || label.trim().length < 1"
+          :disabled="label.trim().length < 1"
           @click="onCreate"
         >
           {{ t('common.create') }}
+        </UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog v-model:open="deleteDialogOpen" :title="t('pages.settings.deleteCustomFieldTitle')">
+      <p v-if="deletingField" class="cf-tab__hint">
+        {{ t('pages.settings.deleteCustomFieldConfirm', { name: deletingField.label }) }}
+      </p>
+      <template #footer>
+        <UiButton variant="ghost" @click="deleteDialogOpen = false">
+          {{ t('common.cancel') }}
+        </UiButton>
+        <UiButton variant="danger" :loading="deleteMut.isPending.value" @click="onConfirmDelete">
+          {{ t('pages.settings.deletePermanentButton') }}
         </UiButton>
       </template>
     </UiDialog>
@@ -179,6 +269,11 @@ function toggleActive(f: CustomField): void {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-ink-500);
+}
+
+.cf-tab__alert {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-line-default);
 }
 
 .cf-tab__center {
@@ -219,9 +314,22 @@ function toggleActive(f: CustomField): void {
   color: var(--color-ink-900);
 }
 
+.cf-tab__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .cf-tab__form {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.cf-tab__hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-500);
 }
 </style>

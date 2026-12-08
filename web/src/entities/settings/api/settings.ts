@@ -83,6 +83,15 @@ export async function updateCustomField(
   return data;
 }
 
+export async function deleteCustomField(id: string): Promise<void> {
+  const { response } = await api.DELETE('/settings/custom-fields/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) {
+    throw new Error(`custom_field_delete_failed:${String(response.status)}`);
+  }
+}
+
 export async function listRolePermissions(): Promise<RolePermissionsResponse> {
   const { data, response } = await api.GET('/settings/role-permissions');
   if (data === undefined) {

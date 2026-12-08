@@ -5,6 +5,7 @@ import {
   createCustomField,
   createReportType,
   createStudentRemovalReason,
+  deleteCustomField,
   deleteReportType,
   deleteStudentRemovalReason,
   getInstitutionSettings,
@@ -77,6 +78,16 @@ export function useUpdateCustomFieldMutation() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateCustomFieldRequest }) =>
       updateCustomField(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['settings', 'custom-fields'] });
+    },
+  });
+}
+
+export function useDeleteCustomFieldMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteCustomField(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['settings', 'custom-fields'] });
     },

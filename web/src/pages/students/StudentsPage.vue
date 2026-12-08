@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
 import { useSessionStore } from '@/entities/session';
+import { formatCustomFieldValue, useCustomFieldsQuery } from '@/entities/settings';
 import { useFacultiesQuery, useStudyGroupsQuery } from '@/entities/structure';
 import {
   useStudentsPageQuery,
@@ -56,6 +57,10 @@ const effectiveFacultyId = computed<string | undefined>(() => {
 
 const faculties = useFacultiesQuery();
 const groups = useStudyGroupsQuery(effectiveFacultyId);
+const studentCustomFieldsQuery = useCustomFieldsQuery('student', false);
+const activeCustomFields = computed(() =>
+  (studentCustomFieldsQuery.data.value ?? []).filter((f) => f.is_active),
+);
 
 watch(selectedFacultyId, () => {
   selectedGroupId.value = '';
@@ -202,6 +207,9 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
             <th class="students-page__th">{{ t('pages.students.colCard') }}</th>
             <th class="students-page__th">{{ t('pages.students.colLeader') }}</th>
             <th class="students-page__th">{{ t('pages.students.colStatus') }}</th>
+            <th v-for="cf in activeCustomFields" :key="cf.id" class="students-page__th">
+              {{ cf.label }}
+            </th>
             <th v-if="can('students:write')" class="students-page__th">
               {{ t('pages.students.colActions') }}
             </th>
@@ -225,6 +233,16 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
                 :tone="statusTone(st.status)"
                 :label="t(`common.studentStatuses.${st.status}`)"
               />
+            </td>
+            <td v-for="cf in activeCustomFields" :key="cf.id" class="students-page__td">
+              {{
+                formatCustomFieldValue(
+                  cf,
+                  st.custom_fields?.[cf.code],
+                  t('common.yes'),
+                  t('common.no'),
+                )
+              }}
             </td>
             <td v-if="can('students:write')" class="students-page__td">
               <div class="students-page__row-actions">
