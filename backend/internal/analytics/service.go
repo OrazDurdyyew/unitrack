@@ -179,11 +179,24 @@ func NewService(pool *pgxpool.Pool) *Service {
 }
 
 func isoWeekday(d time.Time) int16 {
-	wd := d.Weekday()
-	if wd == time.Sunday {
+	switch d.Weekday() {
+	case time.Monday:
+		return 1
+	case time.Tuesday:
+		return 2
+	case time.Wednesday:
+		return 3
+	case time.Thursday:
+		return 4
+	case time.Friday:
+		return 5
+	case time.Saturday:
+		return 6
+	case time.Sunday:
 		return 7
+	default:
+		return 1
 	}
-	return int16(wd)
 }
 
 func (s *Service) isWorkingDay(ctx context.Context, date time.Time) (bool, string, *string, error) {

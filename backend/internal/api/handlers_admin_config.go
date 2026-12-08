@@ -371,9 +371,10 @@ func (s *Server) UpdateReportType(w http.ResponseWriter, r *http.Request, id ope
 		in.FacultyID = &fid
 	}
 	if body.Weekdays != nil {
-		weekdays := make([]int16, 0, len(*body.Weekdays))
-		for _, wd := range *body.Weekdays {
-			weekdays = append(weekdays, int16(wd))
+		weekdays, err := parseWeekdays(*body.Weekdays)
+		if err != nil {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Некорректный день недели", err.Error())
+			return
 		}
 		in.Weekdays = weekdays
 		in.HasWeekdays = true
@@ -671,4 +672,29 @@ func mapStudentRemovalReason(r settings.StudentRemovalReason) gen.StudentRemoval
 		RequiresComment: r.RequiresComment,
 		SortOrder:       r.SortOrder,
 	}
+}
+
+func parseWeekdays(raw []int) ([]int16, error) {
+	out := make([]int16, 0, len(raw))
+	for _, wd := range raw {
+		switch wd {
+		case 1:
+			out = append(out, 1)
+		case 2:
+			out = append(out, 2)
+		case 3:
+			out = append(out, 3)
+		case 4:
+			out = append(out, 4)
+		case 5:
+			out = append(out, 5)
+		case 6:
+			out = append(out, 6)
+		case 7:
+			out = append(out, 7)
+		default:
+			return nil, fmt.Errorf("день недели должен быть от 1 до 7, получено %d", wd)
+		}
+	}
+	return out, nil
 }

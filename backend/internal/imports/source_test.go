@@ -148,8 +148,8 @@ func TestPersonalDossierFilenameAndVerticalTableParsing(t *testing.T) {
 		{"El telefony", "+993 61 001122"},
 	}
 	res := ParseStudentRowsWithOptions(maglumatnama, StudentParseOptions{
-		SourceFilename: "Agahanowa_Narmina_Eldarowna",
-		KnownGroups:    map[string]string{"yk-101": "YK-101"},
+		SourceFilename:   "Agahanowa_Narmina_Eldarowna",
+		KnownGroups:      map[string]string{"yk-101": "YK-101"},
 		DefaultGroupName: "YK-101",
 	})
 	if res.TotalRows != 1 || res.ValidRows != 1 || len(res.Errors) != 0 {

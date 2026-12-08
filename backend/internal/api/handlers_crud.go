@@ -972,9 +972,11 @@ func (s *Server) CreateReportType(w http.ResponseWriter, r *http.Request, _ gen.
 	}
 	var weekdays []int16
 	if body.Weekdays != nil {
-		weekdays = make([]int16, 0, len(*body.Weekdays))
-		for _, wd := range *body.Weekdays {
-			weekdays = append(weekdays, int16(wd))
+		var wErr error
+		weekdays, wErr = parseWeekdays(*body.Weekdays)
+		if wErr != nil {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Некорректный день недели", wErr.Error())
+			return
 		}
 	}
 	rt, err := s.reports.CreateType(r.Context(), reports.CreateReportTypeInput{
