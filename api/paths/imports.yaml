@@ -44,7 +44,7 @@ importPreview:
     operationId: previewImport
     tags: [imports]
     summary: Предпросмотр и валидация импорта
-    description: Разбирает загруженный Excel (.xlsx), Word (.docx) или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+    description: Разбирает один или несколько загруженных файлов Excel (.xlsx), Word (.docx) или CSV (включая целую папку) и возвращает число корректных строк и ошибки валидации без записи в БД.
     requestBody:
       required: true
       content:
@@ -56,10 +56,21 @@ importPreview:
               file:
                 type: string
                 format: binary
+                description: Один или несколько файлов (.xlsx, .docx, .csv), переданных через повторяющееся поле file.
+              file_path:
+                type: string
+                description: Относительный путь файла в выбранной папке для автоопределения группы или комнаты.
               group_id:
                 type: string
                 format: uuid
                 description: Целевая учебная группа для импорта студентов (если group_name не указан в файле).
+              dormitory_id:
+                type: string
+                format: uuid
+                description: Целевое общежитие для импорта и заселения студентов.
+              default_room:
+                type: string
+                description: Номер комнаты по умолчанию при заселении в общежитие.
         application/json:
           schema:
             $ref: "#/ImportPayload"
@@ -101,7 +112,7 @@ importApply:
     operationId: applyImport
     tags: [imports]
     summary: Применить импорт данных
-    description: Создаёт корректные записи студентов, групп или пользователей из проверенного файла Excel (.xlsx), Word (.docx) или CSV.
+    description: Создаёт или обновляет (при заселении в общежитие) записи студентов, групп или пользователей из проверенных файлов Excel (.xlsx), Word (.docx) или CSV.
     requestBody:
       required: true
       content:
@@ -113,10 +124,21 @@ importApply:
               file:
                 type: string
                 format: binary
+                description: Один или несколько файлов (.xlsx, .docx, .csv), переданных через повторяющееся поле file.
+              file_path:
+                type: string
+                description: Относительный путь файла в выбранной папке для автоопределения группы или комнаты.
               group_id:
                 type: string
                 format: uuid
                 description: Целевая учебная группа для импорта студентов (если group_name не указан в файле).
+              dormitory_id:
+                type: string
+                format: uuid
+                description: Целевое общежитие для импорта и заселения студентов.
+              default_room:
+                type: string
+                description: Номер комнаты по умолчанию при заселении в общежитие.
         application/json:
           schema:
             $ref: "#/ImportPayload"
@@ -163,6 +185,15 @@ ImportPayload:
         - string
         - "null"
       format: uuid
+    dormitory_id:
+      type:
+        - string
+        - "null"
+      format: uuid
+    default_room:
+      type:
+        - string
+        - "null"
 
 ImportRowError:
   type: object
@@ -185,6 +216,12 @@ ImportPreviewResponse:
       type: integer
     valid_rows:
       type: integer
+    update_rows:
+      type: integer
+      description: Количество существующих студентов, которым будет обновлено общежитие или комната.
+    files_processed:
+      type: integer
+      description: Количество обработанных файлов.
     errors:
       type: array
       items:
@@ -211,6 +248,9 @@ ImportApplyResponse:
   properties:
     created_count:
       type: integer
+    updated_count:
+      type: integer
+      description: Количество обновлённых существующих записей при заселении в общежитие.
     skipped_count:
       type: integer
     errors:

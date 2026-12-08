@@ -1275,7 +1275,7 @@ export interface paths {
         put?: never;
         /**
          * Предпросмотр и валидация импорта
-         * @description Разбирает загруженный Excel (.xlsx), Word (.docx) или CSV-файл и возвращает число корректных строк и ошибки валидации без записи в БД.
+         * @description Разбирает один или несколько загруженных файлов Excel (.xlsx), Word (.docx) или CSV (включая целую папку) и возвращает число корректных строк и ошибки валидации без записи в БД.
          */
         post: operations["previewImport"];
         delete?: never;
@@ -1303,7 +1303,7 @@ export interface paths {
         put?: never;
         /**
          * Применить импорт данных
-         * @description Создаёт корректные записи студентов, групп или пользователей из проверенного файла Excel (.xlsx), Word (.docx) или CSV.
+         * @description Создаёт или обновляет (при заселении в общежитие) записи студентов, групп или пользователей из проверенных файлов Excel (.xlsx), Word (.docx) или CSV.
          */
         post: operations["applyImport"];
         delete?: never;
@@ -2339,6 +2339,9 @@ export interface components {
             xlsx_base64?: string;
             /** Format: uuid */
             group_id?: string | null;
+            /** Format: uuid */
+            dormitory_id?: string | null;
+            default_room?: string | null;
         };
         ImportRowError: {
             row: number;
@@ -2349,6 +2352,10 @@ export interface components {
             kind: components["schemas"]["ImportKind"];
             total_rows: number;
             valid_rows: number;
+            /** @description Количество существующих студентов, которым будет обновлено общежитие или комната. */
+            update_rows?: number;
+            /** @description Количество обработанных файлов. */
+            files_processed?: number;
             errors: components["schemas"]["ImportRowError"][];
         };
         ImportedUserCredential: {
@@ -2360,6 +2367,8 @@ export interface components {
         };
         ImportApplyResponse: {
             created_count: number;
+            /** @description Количество обновлённых существующих записей при заселении в общежитие. */
+            updated_count?: number;
             skipped_count: number;
             errors: components["schemas"]["ImportRowError"][];
             created_credentials?: components["schemas"]["ImportedUserCredential"][];
@@ -6065,13 +6074,25 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
-                    /** Format: binary */
+                    /**
+                     * Format: binary
+                     * @description Один или несколько файлов (.xlsx, .docx, .csv), переданных через повторяющееся поле file.
+                     */
                     file: string;
+                    /** @description Относительный путь файла в выбранной папке для автоопределения группы или комнаты. */
+                    file_path?: string;
                     /**
                      * Format: uuid
                      * @description Целевая учебная группа для импорта студентов (если group_name не указан в файле).
                      */
                     group_id?: string;
+                    /**
+                     * Format: uuid
+                     * @description Целевое общежитие для импорта и заселения студентов.
+                     */
+                    dormitory_id?: string;
+                    /** @description Номер комнаты по умолчанию при заселении в общежитие. */
+                    default_room?: string;
                 };
                 "application/json": components["schemas"]["ImportPayload"];
             };
@@ -6133,13 +6154,25 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
-                    /** Format: binary */
+                    /**
+                     * Format: binary
+                     * @description Один или несколько файлов (.xlsx, .docx, .csv), переданных через повторяющееся поле file.
+                     */
                     file: string;
+                    /** @description Относительный путь файла в выбранной папке для автоопределения группы или комнаты. */
+                    file_path?: string;
                     /**
                      * Format: uuid
                      * @description Целевая учебная группа для импорта студентов (если group_name не указан в файле).
                      */
                     group_id?: string;
+                    /**
+                     * Format: uuid
+                     * @description Целевое общежитие для импорта и заселения студентов.
+                     */
+                    dormitory_id?: string;
+                    /** @description Номер комнаты по умолчанию при заселении в общежитие. */
+                    default_room?: string;
                 };
                 "application/json": components["schemas"]["ImportPayload"];
             };
