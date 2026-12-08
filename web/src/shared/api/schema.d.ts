@@ -1344,6 +1344,34 @@ export interface paths {
         patch: operations["updateInstitutionSettings"];
         trace?: never;
     };
+    "/settings/institution/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Получить логотип университета
+         * @description Возвращает изображение логотипа университета (PNG, JPEG или WebP). Публичный эндпоинт.
+         */
+        get: operations["getInstitutionLogo"];
+        put?: never;
+        /**
+         * Загрузить или заменить логотип университета
+         * @description Принимает изображение PNG, JPEG или WebP (до 2 МБ) и сохраняет его как логотип университета.
+         */
+        post: operations["uploadInstitutionLogo"];
+        /**
+         * Удалить логотип университета
+         * @description Безвозвратно удаляет логотип университета.
+         */
+        delete: operations["deleteInstitutionLogo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/custom-fields": {
         parameters: {
             query?: never;
@@ -2448,6 +2476,8 @@ export interface components {
             risk_absences_threshold: number;
             allow_adhoc_reports: boolean;
             dormitory_check_mode: components["schemas"]["DormitoryCheckMode"];
+            /** @description URL логотипа университета (с параметром версии для сброса кэша) или null, если логотип не задан. */
+            logo_url?: string | null;
             /** Format: date-time */
             updated_at?: string;
         };
@@ -6480,6 +6510,136 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getInstitutionLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Изображение логотипа университета. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Логотип не задан. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadInstitutionLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Логотип обновлён. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionSettings"];
+                };
+            };
+            /** @description Некорректный формат или содержимое изображения. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Размер изображения превышает 2 МБ. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteInstitutionLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Логотип удалён. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Не авторизован. */
             401: {

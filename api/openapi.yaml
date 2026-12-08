@@ -164,6 +164,8 @@ paths:
     $ref: ./paths/imports.yaml#/importApply
   /settings/institution:
     $ref: ./paths/settings.yaml#/settingsInstitution
+  /settings/institution/logo:
+    $ref: ./paths/settings.yaml#/settingsInstitutionLogo
   /settings/custom-fields:
     $ref: ./paths/settings.yaml#/settingsCustomFields
   /settings/custom-fields/{id}:

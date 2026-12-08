@@ -3273,6 +3273,106 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /settings/institution/logo:
+    get:
+      operationId: getInstitutionLogo
+      tags:
+        - settings
+      summary: Получить логотип университета
+      description: Возвращает изображение логотипа университета (PNG, JPEG или WebP). Публичный эндпоинт.
+      security: []
+      responses:
+        '200':
+          description: Изображение логотипа университета.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Логотип не задан.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: uploadInstitutionLogo
+      tags:
+        - settings
+      summary: Загрузить или заменить логотип университета
+      description: Принимает изображение PNG, JPEG или WebP (до 2 МБ) и сохраняет его как логотип университета.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Логотип обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionSettings'
+        '400':
+          description: Некорректный формат или содержимое изображения.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Размер изображения превышает 2 МБ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteInstitutionLogo
+      tags:
+        - settings
+      summary: Удалить логотип университета
+      description: Безвозвратно удаляет логотип университета.
+      responses:
+        '204':
+          description: Логотип удалён.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /settings/custom-fields:
     get:
       operationId: listCustomFields
@@ -5968,6 +6068,11 @@ components:
           type: boolean
         dormitory_check_mode:
           $ref: '#/components/schemas/DormitoryCheckMode'
+        logo_url:
+          type:
+            - string
+            - 'null'
+          description: URL логотипа университета (с параметром версии для сброса кэша) или null, если логотип не задан.
         updated_at:
           type: string
           format: date-time
