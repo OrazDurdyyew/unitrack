@@ -24,3 +24,13 @@ tasks:
     desc: Состояние контейнеров
     cmds:
       - docker compose --env-file .env ps
+
+  backup:
+    desc: Создать сжатую резервную копию PostgreSQL
+    cmds:
+      - sh backup/backup.sh
+
+  verify-restore:
+    desc: Проверить восстановление последней резервной копии во временном контейнере
+    cmds:
+      - sh backup/verify-restore.sh

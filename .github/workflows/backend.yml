@@ -40,6 +40,9 @@ jobs:
         run: task backend:tools
       - name: Линтер
         run: task backend:lint
+      - name: Проверка уязвимостей (govulncheck)
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Тесты
         run: task backend:test
       - name: Сборка образа

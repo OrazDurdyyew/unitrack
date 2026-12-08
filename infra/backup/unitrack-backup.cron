@@ -1,0 +1,10 @@
+# Установите в /etc/cron.d/unitrack-backup (права 0644, владелец root).
+# Замените /opt/unitrack на фактический путь развёртывания репозитория.
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+# Ежедневное резервное копирование PostgreSQL в 03:00 (хранение 30 дней).
+0 3 * * * root cd /opt/unitrack && sh infra/backup/backup.sh >> /var/log/unitrack-backup.log 2>&1
+
+# Еженедельная проверка восстановления копии каждое воскресенье в 04:00.
+0 4 * * 0 root cd /opt/unitrack && sh infra/backup/verify-restore.sh >> /var/log/unitrack-restore-check.log 2>&1

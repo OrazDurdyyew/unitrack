@@ -35,3 +35,5 @@ jobs:
         run: task web:test
       - name: Сборка
         run: task web:build
+      - name: Проверка уязвимостей (pnpm audit)
+        run: pnpm --dir web audit --prod --audit-level=critical

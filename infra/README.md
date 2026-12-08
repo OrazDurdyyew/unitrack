@@ -33,8 +33,8 @@ task infra:up      # пересобирает образы и перезапус
 - `task infra:logs` — логи API в JSON, по одной записи на запрос, с `request_id`.
 - `task infra:ps` — состояние контейнеров; `api` считается здоровым только при доступной базе.
 
-## Что появится позже
+## Резервные копии и TLS
 
-- Резервные копии: ежедневный `pg_dump`, хранение 30 дней, проверка восстановлением — этап 6.
-- TLS: внутренний центр сертификации или самоподписанный сертификат — открытый вопрос №4 проектного документа.
+- Ежедневное резервное копирование и проверка восстановления описаны в `infra/backup/backup.sh`, `infra/backup/verify-restore.sh` и готовом расписании `infra/backup/unitrack-backup.cron` (установка в `/etc/cron.d/unitrack-backup`). Задачи также доступны как `task infra:backup` и `task infra:verify-restore`.
+- Для HTTPS во внутренней сети используйте шаблон `infra/nginx/nginx-tls.conf.example` и генератор самоподписанного сертификата `infra/scripts/gen-self-signed-cert.sh` (либо сертификат от внутреннего CA института) с установкой `UNITRACK_COOKIE_SECURE=true` в `infra/.env`.
 - Раздача APK и самообновление приложения — этап 9 (том `apk` и `location /apk/` уже предусмотрены).

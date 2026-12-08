@@ -28,7 +28,7 @@ ADR не редактируются по смыслу. Если решение �
 |---|---|---|
 | 0001 | [Go и PostgreSQL для сервера](0001-go-postgresql-backend.md) | принято |
 | 0002 | [Контракт сначала: OpenAPI как источник типов](0002-contract-first-openapi.md) | принято |
-| 0003 | [sqlc и pgx без ORM, миграции goose](0003-sqlc-without-orm.md) | принято |
+| 0003 | [sqlc и pgx без ORM, миграции goose](0003-sqlc-without-orm.md) | заменено на 0017 |
 | 0004 | [Модульный монолит с тремя слоями](0004-modular-monolith.md) | принято |
 | 0005 | [Vue 3 + Vite SPA с архитектурой FSD](0005-vue3-fsd-spa.md) | принято |
 | 0006 | [Чистый CSS, БЭМ, токены и Reka UI](0006-pure-css-bem-tokens-reka.md) | принято |
@@ -42,3 +42,4 @@ ADR не редактируются по смыслу. Если решение �
 | 0014 | [Единая роль `admin` с взаимным управлением (без `super_admin`)](0014-peer-admin-role-without-super-admin.md) | принято |
 | 0015 | [Универсальная настройка университета из веб-панели администратора](0015-configurable-university-platform.md) | принято |
 | 0016 | [Самописный HS256 JWT на stdlib и bootstrap первого администратора из env](0016-stdlib-hs256-jwt-and-bootstrap-env.md) | принято |
+| 0017 | [Прямые параметризованные запросы pgx/v5 и интеграционные тесты на PostgreSQL](0017-direct-pgx-and-postgres-integration-tests.md) | принято |
