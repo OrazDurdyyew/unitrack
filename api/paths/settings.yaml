@@ -192,6 +192,32 @@ settingsCustomFieldById:
           application/problem+json:
             schema:
               $ref: ../components/problem.yaml#/Problem
+  delete:
+    operationId: deleteCustomField
+    tags: [settings]
+    summary: Окончательно удалить дополнительное поле
+    description: Безвозвратно удаляет определение дополнительного поля из настроек университета.
+    responses:
+      "204":
+        description: Поле удалено.
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Дополнительное поле не найдено.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
 
 settingsRolePermissions:
   get:
@@ -519,7 +545,7 @@ CustomField:
 
 CreateCustomFieldRequest:
   type: object
-  required: [entity_type, code, label, field_type]
+  required: [entity_type, label, field_type]
   properties:
     entity_type:
       $ref: "#/CustomFieldEntityType"

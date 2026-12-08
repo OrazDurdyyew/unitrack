@@ -1380,7 +1380,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Окончательно удалить дополнительное поле
+         * @description Безвозвратно удаляет определение дополнительного поля из настроек университета.
+         */
+        delete: operations["deleteCustomField"];
         options?: never;
         head?: never;
         /**
@@ -2475,7 +2479,7 @@ export interface components {
         };
         CreateCustomFieldRequest: {
             entity_type: components["schemas"]["CustomFieldEntityType"];
-            code: string;
+            code?: string;
             label: string;
             field_type: components["schemas"]["CustomFieldType"];
             options?: string[];
@@ -6588,6 +6592,53 @@ export interface operations {
             };
             /** @description Поле с таким кодом уже существует. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCustomField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Поле удалено. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Дополнительное поле не найдено. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
