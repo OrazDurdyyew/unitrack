@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -66,6 +68,85 @@ func (s *Server) UpdateInstitutionSettings(w http.ResponseWriter, r *http.Reques
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "institution_settings", nil, nil, inst)
 	httpserver.WriteJSON(w, http.StatusOK, mapInstitutionSettings(inst))
+}
+
+func (s *Server) GetInstitutionLogo(w http.ResponseWriter, r *http.Request) {
+	logo, err := s.settings.GetInstitutionLogo(r.Context())
+	if errors.Is(err, settings.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Логотип университета не задан", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения логотипа университета", "")
+		return
+	}
+	w.Header().Set("Content-Type", logo.ContentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Content-Length", strconv.Itoa(len(logo.Data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(logo.Data)
+}
+
+func (s *Server) UploadInstitutionLogo(w http.ResponseWriter, r *http.Request) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+
+	r.Body = http.MaxBytesReader(w, r.Body, settings.MaxInstitutionLogoBytes+(64<<10))
+	if err := r.ParseMultipartForm(settings.MaxInstitutionLogoBytes); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			httpserver.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "Размер изображения превышает 2 МБ", "")
+			return
+		}
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректная форма загрузки логотипа", "")
+		return
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Файл логотипа не передан", "")
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, settings.MaxInstitutionLogoBytes+1))
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Ошибка чтения файла логотипа", "")
+		return
+	}
+	if len(data) > settings.MaxInstitutionLogoBytes {
+		httpserver.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "Размер изображения превышает 2 МБ", "")
+		return
+	}
+
+	inst, err := s.settings.SetInstitutionLogo(r.Context(), data)
+	if errors.Is(err, settings.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Некорректный формат изображения", err.Error())
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка сохранения логотипа университета", "")
+		return
+	}
+	s.recordAudit(r, actorID, "updated", "institution_logo", nil, map[string]any{"size_bytes": len(data)})
+	httpserver.WriteJSON(w, http.StatusOK, mapInstitutionSettings(inst))
+}
+
+func (s *Server) DeleteInstitutionLogo(w http.ResponseWriter, r *http.Request) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	if err := s.settings.DeleteInstitutionLogo(r.Context()); err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления логотипа университета", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "institution_logo", nil, nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) ListCustomFields(w http.ResponseWriter, r *http.Request, params gen.ListCustomFieldsParams) {
@@ -418,6 +499,10 @@ func mapInstitutionSettings(inst settings.Institution) gen.InstitutionSettings {
 		RiskAbsencesThreshold: inst.RiskAbsencesThreshold,
 		AllowAdhocReports:     inst.AllowAdhocReports,
 		DormitoryCheckMode:    gen.DormitoryCheckMode(inst.DormitoryCheckMode),
+	}
+	if inst.LogoUpdatedAt != nil {
+		u := fmt.Sprintf("/api/v1/settings/institution/logo?v=%d", inst.LogoUpdatedAt.UnixMilli())
+		out.LogoUrl = &u
 	}
 	if !inst.UpdatedAt.IsZero() {
 		ts := inst.UpdatedAt

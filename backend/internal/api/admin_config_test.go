@@ -3,11 +3,14 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -133,6 +136,91 @@ func TestHTTP_OpenAPIAdminSettingsReportTypesAndHandover(t *testing.T) {
 	var inst gen.InstitutionSettings
 	if err := json.Unmarshal(b, &inst); err != nil || inst.InstitutionShortName != "UTK" || inst.DormitoryCheckMode != gen.ByRoom {
 		t.Fatalf("unexpected institution settings: err=%v resp=%+v", err, inst)
+	}
+	if inst.LogoUrl != nil {
+		t.Fatalf("expected initial logo_url = nil, got %v", *inst.LogoUrl)
+	}
+
+	// 1b. Логотип университета: 404 пока не задан, 403 для teacher, 400 для SVG/текста, 200 для PNG, публичный GET, сохранение при PATCH, DELETE -> 204/404.
+	st, _ = doReq("", http.MethodGet, "/settings/institution/logo", nil)
+	if st != http.StatusNotFound {
+		t.Fatalf("GET /settings/institution/logo (empty) = %d, want 404", st)
+	}
+	uploadLogo := func(tok, filename string, payload []byte) (int, []byte) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		fw, fErr := mw.CreateFormFile("file", filename)
+		if fErr != nil {
+			t.Fatalf("create form file: %v", fErr)
+		}
+		if _, wErr := fw.Write(payload); wErr != nil {
+			t.Fatalf("write form file: %v", wErr)
+		}
+		_ = mw.Close()
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/api/v1/settings/institution/logo", &buf)
+		if rErr != nil {
+			t.Fatalf("new upload req: %v", rErr)
+		}
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		resp, dErr := ts.Client().Do(req)
+		if dErr != nil {
+			t.Fatalf("do upload req: %v", dErr)
+		}
+		rb, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, rb
+	}
+	pngBytes, decErr := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+	if decErr != nil {
+		t.Fatalf("decode test png: %v", decErr)
+	}
+	st, _ = uploadLogo(teacherTok, "logo.png", pngBytes)
+	if st != http.StatusForbidden {
+		t.Fatalf("teacher POST /settings/institution/logo = %d, want 403", st)
+	}
+	st, _ = uploadLogo(adminTok, "bad.svg", []byte("<svg><script>alert(1)</script></svg>"))
+	if st != http.StatusBadRequest {
+		t.Fatalf("invalid svg upload = %d, want 400", st)
+	}
+	st, b = uploadLogo(adminTok, "logo.png", pngBytes)
+	if st != http.StatusOK {
+		t.Fatalf("admin POST /settings/institution/logo = %d: %s", st, string(b))
+	}
+	if err := json.Unmarshal(b, &inst); err != nil || inst.LogoUrl == nil || !strings.HasPrefix(*inst.LogoUrl, "/api/v1/settings/institution/logo?v=") {
+		t.Fatalf("expected non-null logo_url, got err=%v resp=%+v", err, inst)
+	}
+	logoReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/settings/institution/logo", nil)
+	logoResp, logoErr := ts.Client().Do(logoReq)
+	if logoErr != nil {
+		t.Fatalf("GET logo: %v", logoErr)
+	}
+	gotLogo, _ := io.ReadAll(logoResp.Body)
+	_ = logoResp.Body.Close()
+	if logoResp.StatusCode != http.StatusOK || logoResp.Header.Get("Content-Type") != "image/png" || logoResp.Header.Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(gotLogo, pngBytes) {
+		t.Fatalf("unexpected public GET logo response: status=%d ct=%q nosniff=%q len=%d", logoResp.StatusCode, logoResp.Header.Get("Content-Type"), logoResp.Header.Get("X-Content-Type-Options"), len(gotLogo))
+	}
+	st, b = doReq(adminTok, http.MethodPatch, "/settings/institution", map[string]any{"institution_short_name": "UTK2"})
+	if st != http.StatusOK {
+		t.Fatalf("admin PATCH after logo = %d: %s", st, string(b))
+	}
+	if err := json.Unmarshal(b, &inst); err != nil || inst.LogoUrl == nil {
+		t.Fatalf("expected logo_url preserved after PATCH, got err=%v resp=%+v", err, inst)
+	}
+	st, _ = doReq(adminTok, http.MethodDelete, "/settings/institution/logo", nil)
+	if st != http.StatusNoContent {
+		t.Fatalf("DELETE /settings/institution/logo = %d, want 204", st)
+	}
+	st, _ = doReq("", http.MethodGet, "/settings/institution/logo", nil)
+	if st != http.StatusNotFound {
+		t.Fatalf("GET /settings/institution/logo after delete = %d, want 404", st)
+	}
+	st, b = doReq("", http.MethodGet, "/settings/institution", nil)
+	var afterDel gen.InstitutionSettings
+	if st != http.StatusOK || json.Unmarshal(b, &afterDel) != nil || afterDel.LogoUrl != nil {
+		t.Fatalf("expected logo_url=nil after delete, status=%d body=%s", st, string(b))
 	}
 
 	// 2. Custom fields POST/GET/PATCH.

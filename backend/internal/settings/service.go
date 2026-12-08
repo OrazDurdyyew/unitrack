@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -28,17 +29,28 @@ var (
 	ErrValidation = errors.New("ошибка валидации настроек")
 )
 
+// MaxInstitutionLogoBytes — максимальный размер логотипа университета (2 МБ).
+const MaxInstitutionLogoBytes = 2 << 20
+
 // Institution — профиль и базовые правила университета.
 type Institution struct {
-	InstitutionName       string    `json:"institution_name"`
-	InstitutionShortName  string    `json:"institution_short_name"`
-	DefaultLocale         string    `json:"default_locale"`
-	Timezone              string    `json:"timezone"`
-	MaxBackdateDays       int       `json:"max_backdate_days"`
-	RiskAbsencesThreshold int       `json:"risk_absences_threshold"`
-	AllowAdhocReports     bool      `json:"allow_adhoc_reports"`
-	DormitoryCheckMode    string    `json:"dormitory_check_mode"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	InstitutionName       string     `json:"institution_name"`
+	InstitutionShortName  string     `json:"institution_short_name"`
+	DefaultLocale         string     `json:"default_locale"`
+	Timezone              string     `json:"timezone"`
+	MaxBackdateDays       int        `json:"max_backdate_days"`
+	RiskAbsencesThreshold int        `json:"risk_absences_threshold"`
+	AllowAdhocReports     bool       `json:"allow_adhoc_reports"`
+	DormitoryCheckMode    string     `json:"dormitory_check_mode"`
+	LogoUpdatedAt         *time.Time `json:"logo_updated_at,omitempty"`
+	UpdatedAt             time.Time  `json:"updated_at"`
+}
+
+// InstitutionLogo — бинарные данные и MIME-тип логотипа университета.
+type InstitutionLogo struct {
+	Data        []byte
+	ContentType string
+	UpdatedAt   time.Time
 }
 
 // UpdateInstitutionInput — частичное обновление профиля университета.
@@ -108,14 +120,14 @@ func NewService(pool *pgxpool.Pool) *Service {
 func (s *Service) GetInstitution(ctx context.Context) (Institution, error) {
 	const q = `
 		SELECT institution_name, institution_short_name, default_locale, timezone,
-		       max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, updated_at
+		       max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, logo_updated_at, updated_at
 		FROM institution_settings
 		WHERE id = 1
 	`
 	var out Institution
 	err := s.pool.QueryRow(ctx, q).Scan(
 		&out.InstitutionName, &out.InstitutionShortName, &out.DefaultLocale, &out.Timezone,
-		&out.MaxBackdateDays, &out.RiskAbsencesThreshold, &out.AllowAdhocReports, &out.DormitoryCheckMode, &out.UpdatedAt,
+		&out.MaxBackdateDays, &out.RiskAbsencesThreshold, &out.AllowAdhocReports, &out.DormitoryCheckMode, &out.LogoUpdatedAt, &out.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Institution{
@@ -219,6 +231,69 @@ func (s *Service) UpdateInstitution(ctx context.Context, in UpdateInstitutionInp
 		return Institution{}, fmt.Errorf("обновление настроек университета: %w", err)
 	}
 	return cur, nil
+}
+
+// GetInstitutionLogo возвращает бинарное изображение логотипа университета.
+func (s *Service) GetInstitutionLogo(ctx context.Context) (InstitutionLogo, error) {
+	const q = `
+		SELECT logo_bytes, logo_content_type, logo_updated_at
+		FROM institution_settings
+		WHERE id = 1 AND logo_bytes IS NOT NULL AND logo_content_type IS NOT NULL AND logo_updated_at IS NOT NULL
+	`
+	var out InstitutionLogo
+	err := s.pool.QueryRow(ctx, q).Scan(&out.Data, &out.ContentType, &out.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) || len(out.Data) == 0 {
+		return InstitutionLogo{}, ErrNotFound
+	}
+	if err != nil {
+		return InstitutionLogo{}, fmt.Errorf("чтение логотипа университета: %w", err)
+	}
+	return out, nil
+}
+
+// SetInstitutionLogo валидирует и сохраняет логотип университета (PNG, JPEG, WebP).
+func (s *Service) SetInstitutionLogo(ctx context.Context, data []byte) (Institution, error) {
+	if len(data) == 0 {
+		return Institution{}, fmt.Errorf("%w: файл изображения пуст", ErrValidation)
+	}
+	if len(data) > MaxInstitutionLogoBytes {
+		return Institution{}, fmt.Errorf("%w: размер логотипа превышает 2 МБ", ErrValidation)
+	}
+	ct := http.DetectContentType(data)
+	switch ct {
+	case "image/png", "image/jpeg", "image/webp":
+	default:
+		return Institution{}, fmt.Errorf("%w: поддерживаются только изображения PNG, JPEG и WebP", ErrValidation)
+	}
+	const q = `
+		INSERT INTO institution_settings (
+			id, institution_name, institution_short_name, default_locale, timezone,
+			max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode,
+			logo_bytes, logo_content_type, logo_updated_at, updated_at
+		) VALUES (1, 'UniTrack', 'UniTrack', 'tk', 'Asia/Ashgabat', 7, 5, true, 'by_group', $1, $2, now(), now())
+		ON CONFLICT (id) DO UPDATE SET
+			logo_bytes        = EXCLUDED.logo_bytes,
+			logo_content_type = EXCLUDED.logo_content_type,
+			logo_updated_at   = now(),
+			updated_at        = now()
+	`
+	if _, err := s.pool.Exec(ctx, q, data, ct); err != nil {
+		return Institution{}, fmt.Errorf("сохранение логотипа университета: %w", err)
+	}
+	return s.GetInstitution(ctx)
+}
+
+// DeleteInstitutionLogo удаляет логотип университета.
+func (s *Service) DeleteInstitutionLogo(ctx context.Context) error {
+	const q = `
+		UPDATE institution_settings
+		SET logo_bytes = NULL, logo_content_type = NULL, logo_updated_at = NULL, updated_at = now()
+		WHERE id = 1
+	`
+	if _, err := s.pool.Exec(ctx, q); err != nil {
+		return fmt.Errorf("удаление логотипа университета: %w", err)
+	}
+	return nil
 }
 
 // ListCustomFields возвращает список дополнительных полей (с опциональным фильтром entityType).
