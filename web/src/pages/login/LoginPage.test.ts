@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 
 import type * as SessionModule from '@/entities/session';
 import { AuthApiError } from '@/entities/session';
@@ -9,6 +10,10 @@ import LoginPage from './LoginPage.vue';
 const mockLogin = vi.fn();
 const mockReplace = vi.fn();
 const mockQuery: Record<string, string | undefined> = {};
+const mockInstitutionData = ref<
+  | { logo_url?: string | null; institution_short_name?: string; institution_name?: string }
+  | undefined
+>(undefined);
 
 vi.mock('@/entities/session', async () => {
   const actual = await vi.importActual<typeof SessionModule>('@/entities/session');
@@ -21,7 +26,8 @@ vi.mock('@/entities/session', async () => {
 });
 
 vi.mock('@/entities/settings', () => ({
-  useInstitutionSettingsQuery: () => ({ data: { value: undefined } }),
+  resolveInstitutionLogoUrl: (url: string | null | undefined) => url ?? null,
+  useInstitutionSettingsQuery: () => ({ data: mockInstitutionData }),
 }));
 
 vi.mock('vue-router', () => ({
@@ -33,6 +39,7 @@ describe('LoginPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete mockQuery.redirect;
+    mockInstitutionData.value = undefined;
   });
 
   it('показывает ошибки валидации при пустых полях', async () => {
@@ -70,5 +77,19 @@ describe('LoginPage', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(true);
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('показывает логотип университета при наличии logo_url', () => {
+    mockInstitutionData.value = {
+      institution_short_name: 'TDU',
+      institution_name: 'Türkmen döwlet uniwersiteti',
+      logo_url: '/api/v1/settings/institution/logo?v=123',
+    };
+
+    const wrapper = mount(LoginPage);
+    const img = wrapper.find('img.login-page__logo');
+    expect(img.exists()).toBe(true);
+    expect(img.attributes('src')).toBe('/api/v1/settings/institution/logo?v=123');
+    expect(wrapper.find('.login-page__mark').exists()).toBe(false);
   });
 });

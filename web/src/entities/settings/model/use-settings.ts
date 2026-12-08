@@ -6,6 +6,7 @@ import {
   createReportType,
   createStudentRemovalReason,
   deleteCustomField,
+  deleteInstitutionLogo,
   deleteReportType,
   deleteStudentRemovalReason,
   getInstitutionSettings,
@@ -18,6 +19,7 @@ import {
   updateReportType,
   updateRolePermissions,
   updateStudentRemovalReason,
+  uploadInstitutionLogo,
   type CreateCustomFieldRequest,
   type CreateReportTypePayload,
   type CreateStudentRemovalReasonRequest,
@@ -40,6 +42,27 @@ export function useUpdateInstitutionMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: UpdateInstitutionRequest) => updateInstitutionSettings(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['settings', 'institution'] });
+    },
+  });
+}
+
+export function useUploadInstitutionLogoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => uploadInstitutionLogo(file),
+    onSuccess: (data) => {
+      qc.setQueryData(['settings', 'institution'], data);
+      void qc.invalidateQueries({ queryKey: ['settings', 'institution'] });
+    },
+  });
+}
+
+export function useDeleteInstitutionLogoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => deleteInstitutionLogo(),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['settings', 'institution'] });
     },

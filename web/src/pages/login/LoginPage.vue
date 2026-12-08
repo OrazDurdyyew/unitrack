@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { z } from 'zod';
 
 import { AuthApiError, useSessionStore } from '@/entities/session';
-import { useInstitutionSettingsQuery } from '@/entities/settings';
+import { resolveInstitutionLogoUrl, useInstitutionSettingsQuery } from '@/entities/settings';
 import { UiButton, UiTextField } from '@/shared/ui';
 
 const { t } = useI18n();
@@ -20,6 +20,7 @@ const brandTitle = computed(
 const brandSubtitle = computed(
   () => institution.data.value?.institution_name ?? t('pages.login.subtitle'),
 );
+const logoUrl = computed(() => resolveInstitutionLogoUrl(institution.data.value?.logo_url));
 
 const username = ref('');
 const password = ref('');
@@ -91,7 +92,8 @@ async function onSubmit(): Promise<void> {
   <main class="login-page">
     <section class="login-page__card">
       <header class="login-page__brand">
-        <div class="login-page__mark" aria-hidden="true">
+        <img v-if="logoUrl" :src="logoUrl" :alt="brandTitle" class="login-page__logo" />
+        <div v-else class="login-page__mark" aria-hidden="true">
           <svg
             class="login-page__mark-icon"
             viewBox="0 0 24 24"
@@ -184,6 +186,14 @@ async function onSubmit(): Promise<void> {
 .login-page__mark-icon {
   width: 18px;
   height: 18px;
+}
+
+.login-page__logo {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: var(--radius-md);
 }
 
 .login-page__title {

@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import {
+  resolveInstitutionLogoUrl,
+  useDeleteInstitutionLogoMutation,
   useInstitutionSettingsQuery,
   useUpdateInstitutionMutation,
+  useUploadInstitutionLogoMutation,
   type DormitoryCheckMode,
 } from '@/entities/settings';
 import { UiButton, UiCheckbox, UiSelect, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
 const { t } = useI18n();
 const query = useInstitutionSettingsQuery();
 const updateMut = useUpdateInstitutionMutation();
+const uploadLogoMut = useUploadInstitutionLogoMutation();
+const deleteLogoMut = useDeleteInstitutionLogoMutation();
+
+const logoInputRef = ref<HTMLInputElement | null>(null);
+const logoFeedback = ref('');
+const logoError = ref('');
+const logoUrl = computed(() => resolveInstitutionLogoUrl(query.data.value?.logo_url));
 
 const institutionName = ref('');
 const institutionShortName = ref('');
@@ -69,6 +82,53 @@ function onSave(): void {
     },
   );
 }
+
+function onPickLogo(): void {
+  logoFeedback.value = '';
+  logoError.value = '';
+  logoInputRef.value?.click();
+}
+
+function onLogoFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+
+  logoFeedback.value = '';
+  logoError.value = '';
+
+  if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+    logoError.value = t('pages.settings.logoInvalidTypeError');
+    return;
+  }
+  if (file.size > MAX_LOGO_BYTES) {
+    logoError.value = t('pages.settings.logoTooLargeError');
+    return;
+  }
+
+  uploadLogoMut.mutate(file, {
+    onSuccess: () => {
+      logoFeedback.value = t('pages.settings.logoUploaded');
+    },
+    onError: () => {
+      logoError.value = t('pages.settings.logoUploadError');
+    },
+  });
+}
+
+function onRemoveLogo(): void {
+  logoFeedback.value = '';
+  logoError.value = '';
+  deleteLogoMut.mutate(undefined, {
+    onSuccess: () => {
+      logoFeedback.value = t('pages.settings.logoRemoved');
+    },
+    onError: () => {
+      logoError.value = t('common.loadError');
+    },
+  });
+}
 </script>
 
 <template>
@@ -77,6 +137,70 @@ function onSave(): void {
       <UiSpinner />
     </div>
     <form v-else class="inst-tab__form" @submit.prevent="onSave">
+      <div class="inst-tab__logo-card">
+        <div class="inst-tab__logo-preview">
+          <img
+            v-if="logoUrl"
+            :src="logoUrl"
+            :alt="
+              institutionName || institutionShortName || t('pages.settings.institutionLogoLabel')
+            "
+            class="inst-tab__logo-img"
+          />
+          <div v-else class="inst-tab__logo-placeholder" aria-hidden="true">
+            <svg
+              class="inst-tab__logo-fallback-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+          </div>
+        </div>
+        <div class="inst-tab__logo-body">
+          <strong class="inst-tab__logo-title">{{
+            t('pages.settings.institutionLogoLabel')
+          }}</strong>
+          <p class="inst-tab__logo-hint">{{ t('pages.settings.institutionLogoHint') }}</p>
+          <input
+            ref="logoInputRef"
+            class="inst-tab__file-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            @change="onLogoFileChange"
+          />
+          <div class="inst-tab__logo-actions">
+            <UiButton
+              type="button"
+              variant="ghost"
+              :loading="uploadLogoMut.isPending.value"
+              @click="onPickLogo"
+            >
+              {{
+                logoUrl
+                  ? t('pages.settings.changeLogoButton')
+                  : t('pages.settings.uploadLogoButton')
+              }}
+            </UiButton>
+            <UiButton
+              v-if="logoUrl"
+              type="button"
+              variant="danger"
+              :loading="deleteLogoMut.isPending.value"
+              @click="onRemoveLogo"
+            >
+              {{ t('pages.settings.removeLogoButton') }}
+            </UiButton>
+          </div>
+          <UiStatus v-if="logoFeedback" tone="ok" :label="logoFeedback" />
+          <UiStatus v-if="logoError" tone="danger" :label="logoError" />
+        </div>
+      </div>
+
       <UiTextField v-model="institutionName" :label="t('pages.settings.institutionName')" />
       <UiTextField
         v-model="institutionShortName"
@@ -135,6 +259,84 @@ function onSave(): void {
 .inst-tab__actions {
   display: flex;
   gap: var(--space-3);
+  align-items: center;
+}
+
+.inst-tab__logo-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-4);
+  background: var(--color-bg-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-md);
+}
+
+.inst-tab__logo-preview {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+  border-radius: var(--radius-md);
+}
+
+.inst-tab__logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.inst-tab__logo-placeholder {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--color-surface-default);
+  background: var(--color-green-600);
+  border-radius: var(--radius-md);
+}
+
+.inst-tab__logo-fallback-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.inst-tab__logo-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 220px;
+}
+
+.inst-tab__logo-title {
+  font-size: var(--font-size-md);
+  color: var(--color-ink-900);
+}
+
+.inst-tab__logo-hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-500);
+}
+
+.inst-tab__file-input {
+  display: none;
+}
+
+.inst-tab__logo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   align-items: center;
 }
 </style>

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink, useRoute } from 'vue-router';
 
-import { useInstitutionSettingsQuery } from '@/entities/settings';
+import { resolveInstitutionLogoUrl, useInstitutionSettingsQuery } from '@/entities/settings';
 import { useAccess } from '@/shared/lib/access';
 
 import AppShellFooter from './AppShellFooter.vue';
@@ -18,6 +18,7 @@ const brandName = computed(() => institution.data.value?.institution_short_name 
 const brandInstitute = computed(
   () => institution.data.value?.institution_name ?? t('app.institute'),
 );
+const logoUrl = computed(() => resolveInstitutionLogoUrl(institution.data.value?.logo_url));
 
 watch(
   () => route.fullPath,
@@ -40,6 +41,7 @@ watch(
           <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
+      <img v-if="logoUrl" :src="logoUrl" :alt="brandName" class="app-shell__topbar-logo" />
       <strong class="app-shell__brand-name">{{ brandName }}</strong>
     </header>
 
@@ -47,7 +49,8 @@ watch(
 
     <aside class="app-shell__sidebar" :class="{ 'app-shell__sidebar--open': menuOpen }">
       <div class="app-shell__brand">
-        <div class="app-shell__mark" aria-hidden="true">
+        <img v-if="logoUrl" :src="logoUrl" :alt="brandName" class="app-shell__logo" />
+        <div v-else class="app-shell__mark" aria-hidden="true">
           <svg
             class="app-shell__mark-icon"
             viewBox="0 0 24 24"
@@ -200,6 +203,22 @@ watch(
 .app-shell__mark-icon {
   width: 16px;
   height: 16px;
+}
+
+.app-shell__logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+}
+
+.app-shell__topbar-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
 }
 
 .app-shell__brand-name {

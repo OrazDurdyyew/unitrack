@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { RouterView, useRoute } from 'vue-router';
 
 import { useSessionStore } from '@/entities/session';
-import { useInstitutionSettingsQuery } from '@/entities/settings';
+import { resolveInstitutionLogoUrl, useInstitutionSettingsQuery } from '@/entities/settings';
 import { ChangePasswordDialog } from '@/features/change-password';
 import { readStoredLocale } from '@/shared/i18n';
 import { provideAccess } from '@/shared/lib/access';
@@ -18,6 +18,22 @@ const institution = useInstitutionSettingsQuery();
 
 provideAccess(computed(() => session.permissions));
 
+function syncInstitutionFavicon(logoUrl: string | null): void {
+  const doc = globalThis.document;
+  const existing = doc.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (logoUrl) {
+    const link = existing ?? doc.createElement('link');
+    link.rel = 'icon';
+    link.href = logoUrl;
+    link.setAttribute('data-institution-logo', 'true');
+    if (!existing) {
+      doc.head.append(link);
+    }
+  } else if (existing?.getAttribute('data-institution-logo') === 'true') {
+    existing.remove();
+  }
+}
+
 watch(
   () => institution.data.value,
   (inst) => {
@@ -29,6 +45,7 @@ watch(
     if (title) {
       globalThis.document.title = title;
     }
+    syncInstitutionFavicon(resolveInstitutionLogoUrl(inst.logo_url));
     if (!readStoredLocale()) {
       locale.value = inst.default_locale;
     }

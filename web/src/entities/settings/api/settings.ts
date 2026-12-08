@@ -1,4 +1,5 @@
-import { api, type components, type paths } from '@/shared/api';
+import { api, postFormData, type components, type paths } from '@/shared/api';
+import { env } from '@/shared/config';
 
 export type DormitoryCheckMode = components['schemas']['DormitoryCheckMode'];
 export type InstitutionSettings = components['schemas']['InstitutionSettings'];
@@ -43,6 +44,27 @@ export async function updateInstitutionSettings(
     throw new Error(`institution_settings_save_failed:${String(response.status)}`);
   }
   return data;
+}
+
+export function resolveInstitutionLogoUrl(logoUrl: string | null | undefined): string | null {
+  if (!logoUrl) return null;
+  if (logoUrl.startsWith('/api/v1/') && env.apiBaseUrl !== '/api/v1') {
+    return `${env.apiBaseUrl.replace(/\/$/, '')}${logoUrl.slice('/api/v1'.length)}`;
+  }
+  return logoUrl;
+}
+
+export async function uploadInstitutionLogo(file: File): Promise<InstitutionSettings> {
+  const fd = new FormData();
+  fd.append('file', file);
+  return postFormData<InstitutionSettings>('/settings/institution/logo', fd);
+}
+
+export async function deleteInstitutionLogo(): Promise<void> {
+  const { response } = await api.DELETE('/settings/institution/logo');
+  if (!response.ok) {
+    throw new Error(`institution_logo_delete_failed:${String(response.status)}`);
+  }
 }
 
 export async function listCustomFields(params?: {
