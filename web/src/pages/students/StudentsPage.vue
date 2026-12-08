@@ -12,6 +12,7 @@ import {
   type StudentStatus,
 } from '@/entities/student';
 import { CreateStudentDialog } from '@/features/create-student';
+import { DeleteStudentDialog } from '@/features/delete-student';
 import { EditStudentDialog } from '@/features/edit-student';
 import { ImportStudentsDialog } from '@/features/import-students';
 import { useAccess } from '@/shared/lib/access';
@@ -44,6 +45,8 @@ const createOpen = ref(false);
 const importOpen = ref(false);
 const editOpen = ref(false);
 const editingStudent = ref<Student | null>(null);
+const deleteOpen = ref(false);
+const deletingStudent = ref<Student | null>(null);
 
 const canPickFaculty = computed(() => !session.user?.faculty_id);
 const effectiveFacultyId = computed<string | undefined>(() => {
@@ -124,6 +127,11 @@ function openEdit(st: Student): void {
   editOpen.value = true;
 }
 
+function openDelete(st: Student): void {
+  deletingStudent.value = st;
+  deleteOpen.value = true;
+}
+
 function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
   if (status === 'studying') return 'ok';
   if (status === 'academic_leave') return 'wait';
@@ -147,6 +155,7 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
     <CreateStudentDialog v-model:open="createOpen" />
     <ImportStudentsDialog v-model:open="importOpen" />
     <EditStudentDialog v-model:open="editOpen" :student="editingStudent" />
+    <DeleteStudentDialog v-model:open="deleteOpen" :student="deletingStudent" />
 
     <section class="students-page__panel">
       <div class="students-page__toolbar">
@@ -218,9 +227,14 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
               />
             </td>
             <td v-if="can('students:write')" class="students-page__td">
-              <UiButton size="sm" variant="ghost" @click="openEdit(st)">
-                {{ t('pages.students.editButton') }}
-              </UiButton>
+              <div class="students-page__row-actions">
+                <UiButton size="sm" variant="ghost" @click="openEdit(st)">
+                  {{ t('pages.students.editButton') }}
+                </UiButton>
+                <UiButton size="sm" variant="danger" @click="openDelete(st)">
+                  {{ t('pages.students.deleteButton') }}
+                </UiButton>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -339,5 +353,12 @@ function statusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral' {
   font-size: var(--font-size-sm);
   color: var(--color-ink-500);
   font-variant-numeric: tabular-nums;
+}
+
+.students-page__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
 </style>

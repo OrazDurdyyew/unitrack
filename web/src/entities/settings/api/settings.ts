@@ -13,6 +13,11 @@ export type RolePermissionsResponse = components['schemas']['RolePermissionsResp
 export type ManageReportType = components['schemas']['ManageReportType'];
 export type CreateReportTypePayload = components['schemas']['CreateReportTypeRequest'];
 export type UpdateReportTypePayload = components['schemas']['UpdateReportTypeRequest'];
+export type StudentRemovalReason = components['schemas']['StudentRemovalReason'];
+export type CreateStudentRemovalReasonRequest =
+  components['schemas']['CreateStudentRemovalReasonRequest'];
+export type UpdateStudentRemovalReasonRequest =
+  components['schemas']['UpdateStudentRemovalReasonRequest'];
 
 type ListCustomFieldsQuery = NonNullable<
   paths['/settings/custom-fields']['get']['parameters']['query']
@@ -136,4 +141,45 @@ export async function updateReportType(
     throw new Error(`report_type_update_failed:${String(response.status)}`);
   }
   return data;
+}
+
+export async function listStudentRemovalReasons(): Promise<StudentRemovalReason[]> {
+  const { data, response } = await api.GET('/settings/student-removal-reasons');
+  if (data === undefined) {
+    throw new Error(`removal_reasons_load_failed:${String(response.status)}`);
+  }
+  return data.items;
+}
+
+export async function createStudentRemovalReason(
+  body: CreateStudentRemovalReasonRequest,
+): Promise<StudentRemovalReason> {
+  const { data, response } = await api.POST('/settings/student-removal-reasons', { body });
+  if (data === undefined) {
+    throw new Error(`removal_reason_create_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
+export async function updateStudentRemovalReason(
+  id: string,
+  body: UpdateStudentRemovalReasonRequest,
+): Promise<StudentRemovalReason> {
+  const { data, response } = await api.PATCH('/settings/student-removal-reasons/{id}', {
+    params: { path: { id } },
+    body,
+  });
+  if (data === undefined) {
+    throw new Error(`removal_reason_update_failed:${String(response.status)}`);
+  }
+  return data;
+}
+
+export async function deleteStudentRemovalReason(id: string): Promise<void> {
+  const { response } = await api.DELETE('/settings/student-removal-reasons/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) {
+    throw new Error(`removal_reason_delete_failed:${String(response.status)}`);
+  }
 }

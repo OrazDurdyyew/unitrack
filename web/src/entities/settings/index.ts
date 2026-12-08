@@ -1,6 +1,7 @@
 export type {
   CreateCustomFieldRequest,
   CreateReportTypePayload,
+  CreateStudentRemovalReasonRequest,
   CustomField,
   CustomFieldEntityType,
   CustomFieldType,
@@ -9,21 +10,27 @@ export type {
   ManageReportType,
   RolePermissionsItem,
   RolePermissionsResponse,
+  StudentRemovalReason,
   UpdateCustomFieldRequest,
   UpdateInstitutionRequest,
   UpdateReportTypePayload,
+  UpdateStudentRemovalReasonRequest,
 } from './api/settings';
 export {
   useCreateCustomFieldMutation,
   useCreateReportTypeMutation,
+  useCreateStudentRemovalReasonMutation,
   useCustomFieldsQuery,
+  useDeleteStudentRemovalReasonMutation,
   useInstitutionSettingsQuery,
   useManageReportTypesQuery,
   useRolePermissionsQuery,
+  useStudentRemovalReasonsQuery,
   useUpdateCustomFieldMutation,
   useUpdateInstitutionMutation,
   useUpdateReportTypeMutation,
   useUpdateRolePermissionsMutation,
+  useUpdateStudentRemovalReasonMutation,
 } from './model/use-settings';
 export { default as CustomFieldsInputs } from './ui/CustomFieldsInputs.vue';
 export { default as CustomFieldsView } from './ui/CustomFieldsView.vue';

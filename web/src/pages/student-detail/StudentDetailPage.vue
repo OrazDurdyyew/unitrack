@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { RouterLink, useRoute } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { CustomFieldsView } from '@/entities/settings';
 import { useDormitoriesQuery, useStudyGroupsQuery } from '@/entities/structure';
@@ -10,14 +10,22 @@ import {
   useStudentDetailQuery,
   useStudentGroupHistoryQuery,
 } from '@/entities/student';
+import { DeleteStudentDialog } from '@/features/delete-student';
+import { EditStudentDialog } from '@/features/edit-student';
+import { useAccess } from '@/shared/lib/access';
 import { formatAshgabatDate } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
-import { UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
+import { UiButton, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
 
 const { t } = useI18n();
+const { can } = useAccess();
 const { localizeReportType } = useLocalizer();
 const route = useRoute();
+const router = useRouter();
 const studentId = computed(() => String(route.params.id ?? ''));
+
+const editOpen = ref(false);
+const deleteOpen = ref(false);
 
 const student = useStudentDetailQuery(studentId);
 const history = useStudentGroupHistoryQuery(studentId);
@@ -67,6 +75,22 @@ function stateTone(state: string): 'ok' | 'wait' | 'danger' | 'neutral' {
       <UiPageHeader
         :title="student.data.value.full_name"
         :subtitle="`${t('pages.students.colCard')}: ${student.data.value.student_card_number}`"
+      >
+        <template #actions>
+          <UiButton v-if="can('students:write')" variant="ghost" @click="editOpen = true">
+            {{ t('pages.students.editButton') }}
+          </UiButton>
+          <UiButton v-if="can('students:write')" variant="danger" @click="deleteOpen = true">
+            {{ t('pages.students.deleteButton') }}
+          </UiButton>
+        </template>
+      </UiPageHeader>
+
+      <EditStudentDialog v-model:open="editOpen" :student="student.data.value" />
+      <DeleteStudentDialog
+        v-model:open="deleteOpen"
+        :student="student.data.value"
+        @deleted="void router.push('/students')"
       />
 
       <section class="student-detail-page__meta">

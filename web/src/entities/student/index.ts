@@ -1,5 +1,6 @@
 export type {
   CreateStudentRequest,
+  DeleteStudentParams,
   ListStudentsParams,
   Student,
   StudentAttendanceEntry,
@@ -11,6 +12,7 @@ export type {
 export {
   useAllStudentsQuery,
   useCreateStudentMutation,
+  useDeleteStudentMutation,
   useStudentAttendanceQuery,
   useStudentDetailQuery,
   useStudentGroupHistoryQuery,

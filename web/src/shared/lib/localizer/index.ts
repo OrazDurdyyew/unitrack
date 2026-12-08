@@ -45,11 +45,20 @@ export function useLocalizer() {
     return action;
   }
 
+  function localizeRemovalReason(name?: string | null): string {
+    if (!name) return '';
+    if (i18n.te(`entities.removalReasons.${name}`)) {
+      return i18n.t(`entities.removalReasons.${name}`);
+    }
+    return name;
+  }
+
   return {
     localizeUserName,
     localizeReason,
     localizeReportType,
     localizeFaculty,
     localizeAction,
+    localizeRemovalReason,
   };
 }

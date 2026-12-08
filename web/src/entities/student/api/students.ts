@@ -8,6 +8,14 @@ export type StudentAttendanceEntry = components['schemas']['StudentAttendanceEnt
 export type ListStudentsParams = NonNullable<paths['/students']['get']['parameters']['query']>;
 export type CreateStudentRequest = components['schemas']['CreateStudentRequest'];
 export type UpdateStudentRequest = components['schemas']['UpdateStudentRequest'];
+export type DeleteStudentQuery = NonNullable<
+  paths['/students/{id}']['delete']['parameters']['query']
+>;
+export interface DeleteStudentParams {
+  id: string;
+  reason_id?: string | undefined;
+  comment?: string | undefined;
+}
 
 export async function listStudentsPage(params?: ListStudentsParams): Promise<StudentListResponse> {
   const { data, response } = await api.GET('/students', {
@@ -89,4 +97,19 @@ export async function updateStudent(id: string, body: UpdateStudentRequest): Pro
     throw new Error(`student_update_failed:${String(response.status)}`);
   }
   return data;
+}
+
+export async function deleteStudent(params: DeleteStudentParams): Promise<void> {
+  const query: DeleteStudentQuery = {};
+  if (params.reason_id) query.reason_id = params.reason_id;
+  if (params.comment) query.comment = params.comment;
+  const { response } = await api.DELETE('/students/{id}', {
+    params: {
+      path: { id: params.id },
+      ...(Object.keys(query).length > 0 ? { query } : {}),
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`student_delete_failed:${String(response.status)}`);
+  }
 }

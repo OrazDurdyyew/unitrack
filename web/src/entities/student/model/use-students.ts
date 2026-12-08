@@ -3,6 +3,7 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 
 import {
   createStudent,
+  deleteStudent,
   getStudent,
   listAllStudents,
   listStudentAttendance,
@@ -11,6 +12,7 @@ import {
   listStudentsPage,
   updateStudent,
   type CreateStudentRequest,
+  type DeleteStudentParams,
   type ListStudentsParams,
   type UpdateStudentRequest,
 } from '../api/students';
@@ -91,6 +93,18 @@ export function useUpdateStudentMutation() {
       updateStudent(id, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['students'] });
+    },
+  });
+}
+
+export function useDeleteStudentMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: DeleteStudentParams) => deleteStudent(params),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['students'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }

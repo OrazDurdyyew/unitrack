@@ -12,6 +12,7 @@ import {
 import { useStudentsPageQuery, type ListStudentsParams, type Student } from '@/entities/student';
 import { useUsersQuery } from '@/entities/user';
 import { CreateStudentDialog } from '@/features/create-student';
+import { DeleteStudentDialog } from '@/features/delete-student';
 import { EditGroupDialog } from '@/features/edit-group';
 import { EditStudentDialog } from '@/features/edit-student';
 import { ImportStudentsDialog } from '@/features/import-students';
@@ -47,6 +48,8 @@ const importStudentsOpen = ref(false);
 const editGroupOpen = ref(false);
 const editStudentOpen = ref(false);
 const editingStudent = ref<Student | null>(null);
+const deleteStudentOpen = ref(false);
+const deletingStudent = ref<Student | null>(null);
 
 watch([groupId, search], () => {
   cursorStack.value = [undefined];
@@ -101,6 +104,11 @@ function openEditStudent(st: Student): void {
   editStudentOpen.value = true;
 }
 
+function openDeleteStudent(st: Student): void {
+  deletingStudent.value = st;
+  deleteStudentOpen.value = true;
+}
+
 function groupStatusTone(status: string): 'ok' | 'neutral' | 'wait' {
   if (status === 'active') return 'ok';
   if (status === 'graduated') return 'wait';
@@ -153,6 +161,7 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
         :default-group-name="group.data.value.name"
       />
       <EditStudentDialog v-model:open="editStudentOpen" :student="editingStudent" />
+      <DeleteStudentDialog v-model:open="deleteStudentOpen" :student="deletingStudent" />
 
       <section class="group-detail-page__meta">
         <div class="group-detail-page__meta-item">
@@ -258,9 +267,14 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
                 />
               </td>
               <td v-if="can('students:write')" class="group-detail-page__td">
-                <UiButton size="sm" variant="ghost" @click="openEditStudent(st)">
-                  {{ t('pages.students.editButton') }}
-                </UiButton>
+                <div class="group-detail-page__row-actions">
+                  <UiButton size="sm" variant="ghost" @click="openEditStudent(st)">
+                    {{ t('pages.students.editButton') }}
+                  </UiButton>
+                  <UiButton size="sm" variant="danger" @click="openDeleteStudent(st)">
+                    {{ t('pages.students.deleteButton') }}
+                  </UiButton>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -469,5 +483,12 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
   font-size: var(--font-size-xs);
   color: var(--color-ink-500);
   font-variant-numeric: tabular-nums;
+}
+
+.group-detail-page__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
 </style>

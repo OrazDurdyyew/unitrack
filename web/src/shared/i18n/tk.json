@@ -191,6 +191,16 @@
       "applySummary": "Döredildi: {created} · Täzelendi: {updated}",
       "editButton": "Üýtget",
       "editTitle": "Talyp kartasy",
+      "deleteButton": "Aýyr",
+      "deleteTitle": "Talyby hemişelik aýyrmak",
+      "deletePermanentWarning": "Talyp «{name}» ulgamdan hemişelik we yzyna gaýtarylmaz görnüşde (ähli gatnaşyk bellikleri we topar taryhy bilen bilelikde) aýrylar.",
+      "deleteReasonLabel": "Aýyrmagyň / okuwdan çykarmagyň sebäbi",
+      "deleteReasonPlaceholder": "Sebäbi saýlaň",
+      "deleteCommentLabel": "Teswir / buýruk belgisi (hökmany däl)",
+      "deleteCommentRequiredLabel": "Teswir / buýruk belgisi (hökmany)",
+      "deleteCommentPlaceholder": "Meselem, Buýruk №42 ýa-da ýalňyşlyk bilen goşuldy",
+      "deleteConfirmButton": "Hemişelik aýyr",
+      "deleteNoReasonsHint": "Uniwersitet sazlamalarynda sebäp görkezilmedik — zerur bolsa teswirde esasyny ýazyň.",
       "statusLabel": "Okuw ýagdaýy",
       "facultyFilterLabel": "Fakultet",
       "dormitoryFilterLabel": "Umumy ýaşaýyş jaýy",
@@ -428,7 +438,20 @@
       "tabRolePermissions": "Rol hukuklary",
       "tabYears": "Okuw ýyllary",
       "tabDormitories": "Ýatakhanalar",
+      "tabRemovalReasons": "Çykarylyş sebäpleri",
       "tabCalendar": "Okuw senenamasy",
+      "removalReasonsDesc": "Uniwersitetiňiziň düzgünlerine görä talyplary çykarmagyň / aýyrmagyň sebäplerini we talaplaryny sazlaň (islendik sebäbi üýtgedip ýa-da hemişelik aýryp bolýar).",
+      "addRemovalReason": "Çykarylyş sebäbini goşmak",
+      "editRemovalReasonTitle": "Çykarylyş sebäbini üýtgetmek",
+      "removalReasonNameLabel": "Sebäbiň ady",
+      "removalReasonNamePlaceholder": "Meselem, Rektoryň buýrugy boýunça çykaryldy",
+      "removalReasonRequiresComment": "Hökmany teswir / buýruk belgisini talap et",
+      "colCommentRequirement": "Teswir / buýruk",
+      "commentRequiredBadge": "Hökmany",
+      "commentOptionalBadge": "Hökmany däl",
+      "deleteRemovalReasonTitle": "Sebäbi aýyrmak",
+      "deleteRemovalReasonConfirm": "«{name}» sebäbini hemişelik aýyrmalymy? Bu hereketi yzyna gaýtaryp bolmaz.",
+      "deletePermanentButton": "Aýyr",
       "calendarDesc": "Baýramçylyklary, dynç günlerini, sessiýalary we iş günlerini belläň — jemlemeler we möhletler senenamany awtomatiki hasaba alýar.",
       "editDayTitle": "Güni sazlamak",
       "dayTypeLabel": "Günüň görnüşi",
@@ -738,6 +761,13 @@
       "Опоздание": "Gijä galmak",
       "Другое": "Başga"
     },
+    "removalReasons": {
+      "Ошибочно добавлен": "Ýalňyşlyk bilen goşuldy",
+      "По собственному желанию": "Öz islegi boýunça",
+      "Академическая неуспеваемость": "Ýetişiksizlik sebäpli",
+      "Перевод в другой вуз": "Başga ýokary okuw jaýyna geçmek",
+      "Нарушение правил внутреннего распорядка": "Içki tertip-düzgüni bozmak"
+    },
     "actions": {
       "created": "Döredildi",
       "submitted": "Iberildi",
@@ -745,7 +775,8 @@
       "approved_rectorate": "Rektorat tarapyndan tassyklandy",
       "approved": "Tassyklandy",
       "returned": "Yzyna gaýtaryldy",
-      "updated": "Üýtgedildi"
+      "updated": "Üýtgedildi",
+      "deleted": "Aýryldy"
     }
   }
 }

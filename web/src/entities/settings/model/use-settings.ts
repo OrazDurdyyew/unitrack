@@ -4,20 +4,26 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 import {
   createCustomField,
   createReportType,
+  createStudentRemovalReason,
+  deleteStudentRemovalReason,
   getInstitutionSettings,
   listCustomFields,
   listManageReportTypes,
   listRolePermissions,
+  listStudentRemovalReasons,
   updateCustomField,
   updateInstitutionSettings,
   updateReportType,
   updateRolePermissions,
+  updateStudentRemovalReason,
   type CreateCustomFieldRequest,
   type CreateReportTypePayload,
+  type CreateStudentRemovalReasonRequest,
   type CustomFieldEntityType,
   type UpdateCustomFieldRequest,
   type UpdateInstitutionRequest,
   type UpdateReportTypePayload,
+  type UpdateStudentRemovalReasonRequest,
 } from '../api/settings';
 
 export function useInstitutionSettingsQuery() {
@@ -118,6 +124,44 @@ export function useUpdateReportTypeMutation() {
       updateReportType(id, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['report-types'] });
+    },
+  });
+}
+
+export function useStudentRemovalReasonsQuery() {
+  return useQuery({
+    queryKey: ['settings', 'student-removal-reasons'],
+    queryFn: listStudentRemovalReasons,
+  });
+}
+
+export function useCreateStudentRemovalReasonMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateStudentRemovalReasonRequest) => createStudentRemovalReason(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['settings', 'student-removal-reasons'] });
+    },
+  });
+}
+
+export function useUpdateStudentRemovalReasonMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateStudentRemovalReasonRequest }) =>
+      updateStudentRemovalReason(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['settings', 'student-removal-reasons'] });
+    },
+  });
+}
+
+export function useDeleteStudentRemovalReasonMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteStudentRemovalReason(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['settings', 'student-removal-reasons'] });
     },
   });
 }

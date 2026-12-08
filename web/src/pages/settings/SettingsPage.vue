@@ -11,6 +11,7 @@ import CustomFieldsTab from './CustomFieldsTab.vue';
 import DormitoriesTab from './DormitoriesTab.vue';
 import FacultiesTab from './FacultiesTab.vue';
 import InstitutionTab from './InstitutionTab.vue';
+import RemovalReasonsTab from './RemovalReasonsTab.vue';
 import ReportTypesTab from './ReportTypesTab.vue';
 import RolePermissionsTab from './RolePermissionsTab.vue';
 
@@ -24,7 +25,8 @@ type SettingsTab =
   | 'custom_fields'
   | 'role_permissions'
   | 'years'
-  | 'dormitories';
+  | 'dormitories'
+  | 'removal_reasons';
 const activeTab = ref<SettingsTab>('institution');
 </script>
 
@@ -98,6 +100,14 @@ const activeTab = ref<SettingsTab>('institution');
       >
         {{ t('pages.settings.tabDormitories') }}
       </button>
+      <button
+        type="button"
+        class="settings-page__tab"
+        :class="{ 'settings-page__tab--active': activeTab === 'removal_reasons' }"
+        @click="activeTab = 'removal_reasons'"
+      >
+        {{ t('pages.settings.tabRemovalReasons') }}
+      </button>
     </div>
 
     <InstitutionTab v-if="activeTab === 'institution'" />
@@ -107,7 +117,8 @@ const activeTab = ref<SettingsTab>('institution');
     <CustomFieldsTab v-else-if="activeTab === 'custom_fields'" />
     <RolePermissionsTab v-else-if="activeTab === 'role_permissions'" />
     <AcademicYearsTab v-else-if="activeTab === 'years'" />
-    <DormitoriesTab v-else />
+    <DormitoriesTab v-else-if="activeTab === 'dormitories'" />
+    <RemovalReasonsTab v-else />
   </main>
 </template>
 
