@@ -57,6 +57,9 @@
   - Миграция `00014_student_removal_reasons.sql` и контракт OpenAPI (`20441cc`): `DELETE /students/{id}` (с опциональными `reason_id` и `comment`) и CRUD `/settings/student-removal-reasons`.
   - Бэкенд (`05f599c`): транзакционное безвозвратное удаление студента (`report_items`, `student_group_history`, `students`) с проверкой настраиваемых причин/обязательности комментария и записью снимка в `audit_log`; тесты `settings/service_test.go` и `api/student_delete_test.go` на PostgreSQL зелёные.
   - Веб-панель (`026df9d`): `DeleteStudentDialog.vue`, кнопки окончательного удаления в `StudentsPage.vue`, `GroupDetailPage.vue`, `StudentDetailPage.vue` и вкладка «Причины удаления студентов» (`RemovalReasonsTab.vue`) в настройках вуза; `web:lint` (0 ошибок), `35/35 vitest` (13 файлов) и `vite build` зелёные.
+- **Поддержка личных `.docx`-файлов студентов (анкет/Maglumatnama) и удаление типов проверок — написано, проверено локально (2026-12-08):**
+  - Контракт OpenAPI (`7a835af`) и бэкенд (`fbf819b`): разбор индивидуальных файлов студентов (`Familiýa_At_Atasynyň_ady.docx` и вертикальных анкет/Maglumatnama) + `DELETE /report-types/{id}` (с защитой `409` при наличии отчётов).
+  - Веб-панель (`eeb200f`): выбор учебной группы в `ImportStudentsDialog.vue` и кнопка окончательного удаления «Aýyr» в `ReportTypesTab.vue`. `web:lint` (0 ошибок), `35/35 vitest` (13 файлов) и `vite build` зелёные.
 
 ## Следующее (по отдельным планам этапов)
 
