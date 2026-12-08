@@ -261,8 +261,13 @@ func (s *Service) CreateCustomField(ctx context.Context, in CreateCustomFieldInp
 	}
 	code := strings.TrimSpace(in.Code)
 	label := strings.TrimSpace(in.Label)
-	if len(code) < 2 || len(label) < 1 {
-		return CustomField{}, fmt.Errorf("%w: код и название поля обязательны", ErrValidation)
+	if len(label) < 1 {
+		return CustomField{}, fmt.Errorf("%w: название поля обязательно", ErrValidation)
+	}
+	if code == "" {
+		code = "field_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	} else if len(code) < 2 {
+		return CustomField{}, fmt.Errorf("%w: код поля не короче 2 символов", ErrValidation)
 	}
 	switch in.FieldType {
 	case "text", "number", "date", "boolean", "select":
@@ -352,6 +357,18 @@ func (s *Service) UpdateCustomField(ctx context.Context, id uuid.UUID, in Update
 		return CustomField{}, fmt.Errorf("обновление доп. поля: %w", err)
 	}
 	return cur, nil
+}
+
+// DeleteCustomField безвозвратно удаляет определение дополнительного поля.
+func (s *Service) DeleteCustomField(ctx context.Context, id uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM custom_field_definitions WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("удаление доп. поля: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // AllRoles — список всех поддерживаемых ролей в порядке отображения.

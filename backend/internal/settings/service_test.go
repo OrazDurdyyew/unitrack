@@ -184,4 +184,19 @@ func TestSettings_StudentRemovalReasonsCRUD(t *testing.T) {
 	if err := svc.DeleteStudentRemovalReason(ctx, created.ID); !errors.Is(err, settings.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound after permanent delete, got %v", err)
 	}
+
+	autoField, err := svc.CreateCustomField(ctx, settings.CreateCustomFieldInput{
+		EntityType: "study_group",
+		Label:      "Hemishe nyzam",
+		FieldType:  "boolean",
+	})
+	if err != nil || autoField.Code == "" {
+		t.Fatalf("CreateCustomField auto code: got %+v err=%v", autoField, err)
+	}
+	if err := svc.DeleteCustomField(ctx, autoField.ID); err != nil {
+		t.Fatalf("DeleteCustomField: %v", err)
+	}
+	if err := svc.DeleteCustomField(ctx, autoField.ID); !errors.Is(err, settings.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after DeleteCustomField, got %v", err)
+	}
 }

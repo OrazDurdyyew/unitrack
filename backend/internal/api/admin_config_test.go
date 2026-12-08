@@ -157,6 +157,26 @@ func TestHTTP_OpenAPIAdminSettingsReportTypesAndHandover(t *testing.T) {
 	if st != http.StatusOK {
 		t.Fatalf("PATCH /settings/custom-fields/{id} = %d: %s", st, string(b))
 	}
+	st, b = doReq(adminTok, http.MethodPost, "/settings/custom-fields", map[string]any{
+		"entity_type": "study_group",
+		"label":       "Hemishe nyzam",
+		"field_type":  "boolean",
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("POST /settings/custom-fields (auto code) = %d: %s", st, string(b))
+	}
+	var cfAuto gen.CustomField
+	if err := json.Unmarshal(b, &cfAuto); err != nil || cfAuto.Code == "" {
+		t.Fatalf("expected auto-generated code, got err=%v cf=%+v", err, cfAuto)
+	}
+	st, _ = doReq(adminTok, http.MethodDelete, "/settings/custom-fields/"+cfAuto.Id.String(), nil)
+	if st != http.StatusNoContent {
+		t.Fatalf("DELETE /settings/custom-fields/{id} = %d, want 204", st)
+	}
+	st, _ = doReq(adminTok, http.MethodDelete, "/settings/custom-fields/"+cfAuto.Id.String(), nil)
+	if st != http.StatusNotFound {
+		t.Fatalf("second DELETE /settings/custom-fields/{id} = %d, want 404", st)
+	}
 
 	// 3. Role permissions GET/PUT.
 	st, b = doReq(adminTok, http.MethodGet, "/settings/role-permissions", nil)

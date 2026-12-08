@@ -106,7 +106,7 @@ func (s *Server) CreateCustomField(w http.ResponseWriter, r *http.Request, _ gen
 	}
 	f, err := s.settings.CreateCustomField(r.Context(), settings.CreateCustomFieldInput{
 		EntityType: string(body.EntityType),
-		Code:       body.Code,
+		Code:       derefString(body.Code),
 		Label:      body.Label,
 		FieldType:  string(body.FieldType),
 		Options:    opts,
@@ -166,6 +166,23 @@ func (s *Server) UpdateCustomField(w http.ResponseWriter, r *http.Request, id op
 	}
 	_ = s.audit.Record(r.Context(), actorID, "updated", "custom_field", &f.ID, nil, f)
 	httpserver.WriteJSON(w, http.StatusOK, mapCustomField(f))
+}
+
+func (s *Server) DeleteCustomField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermStructureWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	if err := s.settings.DeleteCustomField(r.Context(), id); errors.Is(err, settings.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Дополнительное поле не найдено", "")
+		return
+	} else if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления дополнительного поля", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "custom_field", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) ListRolePermissions(w http.ResponseWriter, r *http.Request) {
