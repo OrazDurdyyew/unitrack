@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 
 import {
   createAbsenceReason,
+  deleteAbsenceReason,
   listAbsenceReasons,
   updateAbsenceReason,
   type CreateAbsenceReasonRequest,
@@ -30,6 +31,16 @@ export function useUpdateAbsenceReasonMutation() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateAbsenceReasonRequest }) =>
       updateAbsenceReason(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['reasons'] });
+    },
+  });
+}
+
+export function useDeleteAbsenceReasonMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteAbsenceReason(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['reasons'] });
     },

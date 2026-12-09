@@ -706,7 +706,10 @@
       "colComment": "Teswir",
       "colCounts": "Gelmänlik hökmünde",
       "colStatus": "Ýagdaýy",
-      "colActions": "Dolandyryş"
+      "colActions": "Dolandyryş",
+      "deleteTitle": "Gelmänlik sebäbini aýyrmak",
+      "deleteConfirm": "«{name}» sebäbini hemişelik aýyrmalymy? Bu hereketi yzyna gaýtaryp bolmaz.",
+      "reasonInUse": "Bu sebäbi aýryp bolmaz — ol eýýäm hasabatlarda ulanylýar. Diňe «Öçür» ulanyp bilersiňiz."
     },
     "dormitoryCheck": {
       "title": "Ýatakhanada agşamky barlag",

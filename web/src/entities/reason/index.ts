@@ -6,5 +6,6 @@ export type {
 export {
   useAbsenceReasonsQuery,
   useCreateAbsenceReasonMutation,
+  useDeleteAbsenceReasonMutation,
   useUpdateAbsenceReasonMutation,
 } from './model/use-reasons';

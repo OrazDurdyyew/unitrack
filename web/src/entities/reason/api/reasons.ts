@@ -31,3 +31,10 @@ export async function updateAbsenceReason(
   if (data === undefined) throw new Error(`reason_update_failed:${String(response.status)}`);
   return data;
 }
+
+export async function deleteAbsenceReason(id: string): Promise<void> {
+  const { response } = await api.DELETE('/absence-reasons/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) throw new Error(`reason_delete_failed:${String(response.status)}`);
+}

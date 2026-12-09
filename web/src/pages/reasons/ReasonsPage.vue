@@ -4,23 +4,59 @@ import { useI18n } from 'vue-i18n';
 
 import {
   useAbsenceReasonsQuery,
+  useDeleteAbsenceReasonMutation,
   useUpdateAbsenceReasonMutation,
   type AbsenceReason,
 } from '@/entities/reason';
 import { CreateReasonDialog } from '@/features/create-reason';
 import { useAccess } from '@/shared/lib/access';
 import { useLocalizer } from '@/shared/lib/localizer';
-import { UiButton, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
+import { UiButton, UiDialog, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/shared/ui';
 
 const { t } = useI18n();
 const { can } = useAccess();
 const { localizeReason } = useLocalizer();
 const createOpen = ref(false);
+const deleteDialogOpen = ref(false);
+const deletingReason = ref<AbsenceReason | null>(null);
+const actionError = ref('');
 const reasons = useAbsenceReasonsQuery(true);
 const updateMut = useUpdateAbsenceReasonMutation();
+const deleteMut = useDeleteAbsenceReasonMutation();
 
 function toggleActive(r: AbsenceReason): void {
-  updateMut.mutate({ id: r.id, body: { is_active: !r.is_active } });
+  actionError.value = '';
+  updateMut.mutate(
+    { id: r.id, body: { is_active: !r.is_active } },
+    {
+      onError: () => {
+        actionError.value = t('common.loadError');
+      },
+    },
+  );
+}
+
+function openDelete(r: AbsenceReason): void {
+  actionError.value = '';
+  deletingReason.value = r;
+  deleteDialogOpen.value = true;
+}
+
+function onConfirmDelete(): void {
+  if (!deletingReason.value) return;
+  deleteMut.mutate(deletingReason.value.id, {
+    onSuccess: () => {
+      deletingReason.value = null;
+      deleteDialogOpen.value = false;
+    },
+    onError: (err) => {
+      deleteDialogOpen.value = false;
+      actionError.value =
+        err instanceof Error && err.message.includes(':409')
+          ? t('pages.reasons.reasonInUse')
+          : t('common.loadError');
+    },
+  });
 }
 </script>
 
@@ -34,6 +70,10 @@ function toggleActive(r: AbsenceReason): void {
       </template>
     </UiPageHeader>
     <CreateReasonDialog v-model:open="createOpen" />
+
+    <div v-if="actionError" class="reasons-page__alert">
+      <UiStatus tone="danger" :label="actionError" />
+    </div>
 
     <section class="reasons-page__panel">
       <div v-if="reasons.isPending.value" class="reasons-page__state">
@@ -80,19 +120,42 @@ function toggleActive(r: AbsenceReason): void {
               />
             </td>
             <td v-if="can('reasons:write')" class="reasons-page__td">
-              <UiButton
-                size="sm"
-                :variant="r.is_active ? 'danger' : 'ghost'"
-                :loading="updateMut.isPending.value"
-                @click="toggleActive(r)"
-              >
-                {{ r.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
-              </UiButton>
+              <div class="reasons-page__actions">
+                <UiButton
+                  size="sm"
+                  variant="ghost"
+                  :loading="updateMut.isPending.value"
+                  @click="toggleActive(r)"
+                >
+                  {{ r.is_active ? t('pages.users.deactivate') : t('pages.users.activate') }}
+                </UiButton>
+                <UiButton size="sm" variant="danger" @click="openDelete(r)">
+                  {{ t('common.delete') }}
+                </UiButton>
+              </div>
             </td>
           </tr>
         </tbody>
       </table>
     </section>
+
+    <UiDialog v-model:open="deleteDialogOpen" :title="t('pages.reasons.deleteTitle')">
+      <p v-if="deletingReason" class="reasons-page__confirm">
+        {{
+          t('pages.reasons.deleteConfirm', {
+            name: localizeReason(deletingReason.code || deletingReason.name),
+          })
+        }}
+      </p>
+      <template #footer>
+        <UiButton variant="ghost" @click="deleteDialogOpen = false">
+          {{ t('common.cancel') }}
+        </UiButton>
+        <UiButton variant="danger" :loading="deleteMut.isPending.value" @click="onConfirmDelete">
+          {{ t('common.delete') }}
+        </UiButton>
+      </template>
+    </UiDialog>
   </main>
 </template>
 
@@ -148,5 +211,22 @@ function toggleActive(r: AbsenceReason): void {
 .reasons-page__td--strong {
   font-weight: 600;
   color: var(--color-ink-900);
+}
+
+.reasons-page__alert {
+  margin-bottom: var(--space-3);
+}
+
+.reasons-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.reasons-page__confirm {
+  margin: 0;
+  font-size: var(--font-size-md);
+  color: var(--color-ink-700);
 }
 </style>
