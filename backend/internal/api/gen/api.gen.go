@@ -2354,6 +2354,9 @@ type ServerInterface interface {
 	// CreateAbsenceReason Создать причину отсутствия
 	// (POST /absence-reasons)
 	CreateAbsenceReason(w http.ResponseWriter, r *http.Request, params CreateAbsenceReasonParams)
+	// DeleteAbsenceReason Окончательно удалить причину отсутствия
+	// (DELETE /absence-reasons/{id})
+	DeleteAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// UpdateAbsenceReason Изменить причину отсутствия
 	// (PATCH /absence-reasons/{id})
 	UpdateAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateAbsenceReasonParams)
@@ -2636,6 +2639,12 @@ func (_ Unimplemented) ListAbsenceReasons(w http.ResponseWriter, r *http.Request
 // CreateAbsenceReason Создать причину отсутствия
 // (POST /absence-reasons)
 func (_ Unimplemented) CreateAbsenceReason(w http.ResponseWriter, r *http.Request, params CreateAbsenceReasonParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAbsenceReason Окончательно удалить причину отсутствия
+// (DELETE /absence-reasons/{id})
+func (_ Unimplemented) DeleteAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3247,6 +3256,32 @@ func (siw *ServerInterfaceWrapper) CreateAbsenceReason(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateAbsenceReason(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAbsenceReason operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAbsenceReason(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAbsenceReason(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7266,6 +7301,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/absence-reasons", wrapper.CreateAbsenceReason)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/absence-reasons/{id}", wrapper.DeleteAbsenceReason)
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/absence-reasons/{id}", wrapper.UpdateAbsenceReason)

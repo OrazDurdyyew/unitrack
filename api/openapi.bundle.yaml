@@ -1717,6 +1717,39 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteAbsenceReason
+      tags:
+        - reasons
+      summary: Окончательно удалить причину отсутствия
+      description: Безвозвратно удаляет причину отсутствия из справочника. Если причина уже использована в отчётах, возвращает 409 Conflict.
+      responses:
+        '204':
+          description: Причина удалена.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Причина не найдена.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Причина уже используется в отчётах.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /academic-calendar:
     get:
       operationId: getAcademicCalendar
