@@ -67,6 +67,8 @@
   - Миграция `00015_institution_logo.sql` и контракт OpenAPI (`fb87380`): поле `logo_url` в `InstitutionSettings`, публичный `GET /settings/institution/logo`, загрузка `POST /settings/institution/logo` (PNG, JPEG, WebP до 2 МБ с проверкой magic bytes) и удаление `DELETE /settings/institution/logo`.
   - Бэкенд (`86330d8`): хранение бинарного изображения логотипа в `institution_settings`, выдача с `X-Content-Type-Options: nosniff` и кешированием, аудит и тесты жизненного цикла логотипа в `admin_config_test.go` на PostgreSQL.
   - Веб-панель (`112b8bc`): блок загрузки/замены/удаления логотипа в `InstitutionTab.vue`, отображение логотипа в `LoginPage.vue`, боковом меню и верхней панели `AppShell.vue`, а также синхронизация favicon в `App.vue`. `web:lint` (0 ошибок), `36/36 vitest` (13 файлов) и `vite build` зелёные; контейнеры `unitrack-api` и `unitrack-web` перезапущены и проверены (`HTTP 200`).
+- **Окончательное удаление причин отсутствия (2026-12-09):**
+  - Контракт OpenAPI (`a9df92d`), бэкенд (`ae9f2c4`) и веб-панель (`b8867a9`): добавлен `DELETE /absence-reasons/{id}` с защитой `409 Conflict` при использовании в отчётах и диалогом подтверждения «Aýyr» в `ReasonsPage.vue`. `web:lint` (0 ошибок), `36/36 vitest` (13 файлов) и `vite build` зелёные; `cmd/api` пересобран и проверен в Docker (`HTTP 200`, `401` без токена).
 
 ## Следующее (по отдельным планам этапов)
 
