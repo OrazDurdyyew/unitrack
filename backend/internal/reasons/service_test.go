@@ -67,4 +67,18 @@ func TestReasons_ListCreateUpdateAndConflict(t *testing.T) {
 	if len(withInactive) != len(activeOnly)+1 {
 		t.Fatalf("expected 1 inactive reason difference: active=%d all=%d", len(activeOnly), len(withInactive))
 	}
+
+	if err := svc.Delete(ctx, created.ID); err != nil {
+		t.Fatalf("Delete reason: %v", err)
+	}
+	if err := svc.Delete(ctx, created.ID); !errors.Is(err, reasons.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound on second delete, got %v", err)
+	}
+	afterDelete, err := svc.List(ctx, true)
+	if err != nil {
+		t.Fatalf("List after delete: %v", err)
+	}
+	if len(afterDelete) != len(activeOnly) {
+		t.Fatalf("expected count %d after delete, got %d", len(activeOnly), len(afterDelete))
+	}
 }

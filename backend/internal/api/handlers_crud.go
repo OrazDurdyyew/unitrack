@@ -309,6 +309,26 @@ func (s *Server) UpdateAbsenceReason(w http.ResponseWriter, r *http.Request, id 
 	})
 }
 
+func (s *Server) DeleteAbsenceReason(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReasonsWrite)
+	if !ok {
+		return
+	}
+	actorID := claimsUserID(claims)
+	if err := s.reasons.Delete(r.Context(), id); errors.Is(err, reasons.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Причина не найдена", "")
+		return
+	} else if errors.Is(err, reasons.ErrInUse) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Нельзя удалить причину, используемую в отчётах", "")
+		return
+	} else if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления причины", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "absence_reason", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) ListRiskStudents(w http.ResponseWriter, r *http.Request, params gen.ListRiskStudentsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermAnalyticsRead)
 	if !ok {

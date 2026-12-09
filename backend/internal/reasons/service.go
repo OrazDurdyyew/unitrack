@@ -15,6 +15,7 @@ import (
 var (
 	ErrNotFound = errors.New("причина отсутствия не найдена")
 	ErrConflict = errors.New("причина с таким кодом уже существует")
+	ErrInUse    = errors.New("причина используется в отчётах")
 )
 
 type AbsenceReason struct {
@@ -119,4 +120,20 @@ func (s *Service) Update(
 		return AbsenceReason{}, fmt.Errorf("обновление причины отсутствия: %w", err)
 	}
 	return out, nil
+}
+
+// Delete безвозвратно удаляет причину отсутствия, если она не используется в отчётах.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM absence_reasons WHERE id = $1`, id)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return ErrInUse
+		}
+		return fmt.Errorf("удаление причины отсутствия: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
