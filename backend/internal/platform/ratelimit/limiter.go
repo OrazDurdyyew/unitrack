@@ -5,7 +5,9 @@ package ratelimit
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +40,14 @@ func (l *Limiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
 
 	now := l.now()
 	cutoff := now.Add(-l.window)
+
+	if len(l.buckets) > 10000 {
+		for k, b := range l.buckets {
+			if len(b) == 0 || !b[len(b)-1].After(cutoff) {
+				delete(l.buckets, k)
+			}
+		}
+	}
 
 	ts := l.buckets[key]
 	kept := ts[:0]
@@ -75,11 +85,26 @@ func Middleware(limiter *Limiter, keyFn func(*http.Request) string) func(http.Ha
 	}
 }
 
-// ClientIP извлекает IP-адрес клиента из RemoteAddr.
+// ClientIP извлекает IP-адрес клиента; за доверенным локальным/приватным прокси учитывает X-Real-IP и X-Forwarded-For.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	peer, pErr := netip.ParseAddr(host)
+	if pErr != nil || (!peer.IsLoopback() && !peer.IsPrivate()) {
+		return host
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		if addr, err := netip.ParseAddr(xri); err == nil {
+			return addr.Unmap().String()
+		}
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		first, _, _ := strings.Cut(xff, ",")
+		if addr, err := netip.ParseAddr(strings.TrimSpace(first)); err == nil {
+			return addr.Unmap().String()
+		}
 	}
 	return host
 }

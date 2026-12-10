@@ -4,6 +4,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,9 +16,12 @@ func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("разбор строки подключения к базе: %w", err)
 	}
-	cfg.MaxConns = 10
-	cfg.MinConns = 1
+	if !strings.Contains(url, "pool_max_conns=") {
+		cfg.MaxConns = 32
+	}
+	cfg.MinConns = 2
 	cfg.MaxConnLifetime = time.Hour
+	cfg.MaxConnIdleTime = 15 * time.Minute
 	cfg.HealthCheckPeriod = 30 * time.Second
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
