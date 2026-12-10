@@ -442,7 +442,13 @@
         "report_returned": "Отчёт возвращён на доработку",
         "change_request_created": "Новый запрос на изменение",
         "change_request_resolved": "Решение по запросу на изменение",
+        "change_request_approved": "Запрос на изменение утверждён",
+        "change_request_rejected": "Запрос на изменение отклонён",
         "change_request_reminder": "Напоминание о запросе на изменение"
+      },
+      "bodies": {
+        "changesApplied": "Изменения применены к отчёту",
+        "reminderDays": "Запрос ожидает рассмотрения более {days} дн."
       }
     },
     "settings": {
@@ -780,6 +786,68 @@
       "roomResidentsBadge": "Чел.: {count}",
       "changeRoomButton": "Сменить комнату",
       "moveDialogTitle": "Переселение / смена комнаты"
+    }
+  },
+  "errors": {
+    "importFields": {
+      "full_name": "ФИО",
+      "student_card_number": "Номер студ. билета",
+      "group_name": "Группа",
+      "dormitory_name": "Общежитие",
+      "dormitory_room": "Комната",
+      "phone": "Телефон",
+      "faculty_code": "Код факультета",
+      "name": "Название",
+      "admission_year": "Год набора",
+      "shift": "Смена",
+      "curator_username": "Логин куратора",
+      "username": "Логин",
+      "role": "Роль",
+      "password": "Пароль",
+      "file": "Файл"
+    },
+    "importMessages": {
+      "missingColumn": "отсутствует обязательный столбец",
+      "fullNameRequired": "ФИО обязательно",
+      "groupOrColumnRequired": "укажите учебную группу при импорте или выберите её перед загрузкой",
+      "studentCardRequired": "номер студенческого обязателен",
+      "groupNameRequired": "название группы обязательно",
+      "facultyCodeRequired": "код факультета обязателен",
+      "invalidAdmissionYear": "некорректный год набора",
+      "usernameTooShort": "логин не короче 3 символов",
+      "unknownRole": "неизвестная роль: {value}",
+      "passwordTooShort": "пароль не короче 10 символов",
+      "dormitoryNotFound": "общежитие не найдено: {value}",
+      "multipleStudentsFound": "найдено несколько студентов с таким ФИО — укажите группу или номер студенческого",
+      "studentNotFoundNeedGroup": "студент не найден в базе; укажите группу для создания нового",
+      "groupNotFound": "группа не найдена: {value}",
+      "facultyNotFoundOrForbidden": "факультет не найден или недоступен: {value}",
+      "facultyNotFound": "факультет не найден: {value}",
+      "curatorNoPermission": "недостаточно прав для назначения куратора",
+      "curatorNotFound": "куратор не найден среди активных сотрудников: {value}",
+      "curatorMustBeTeacher": "куратором можно назначить только преподавателя: {value}",
+      "curatorOtherFaculty": "куратор относится к другому факультету: {value}",
+      "roleNoPermission": "недостаточно прав для роли: {value}",
+      "roleRequiresFaculty": "для этой роли требуется код факультета",
+      "roleForbidsFaculty": "для руководящих и админ-ролей код факультета должен быть пустым",
+      "invalidDocx": "некорректный или повреждённый файл Word (.docx)",
+      "emptyDocx": "в файле Word не найдено содержимое документа",
+      "invalidXlsx": "некорректный или повреждённый файл Excel (.xlsx)",
+      "emptyXlsx": "в файле Excel не найден лист данных",
+      "invalidCsv": "не удалось прочитать CSV-файл"
+    },
+    "server": {
+      "adhocDisabled": "Внеплановые отчёты отключены в настройках университета.",
+      "wrongWeekday": "Выбранный тип проверки не проводится в этот день недели.",
+      "titleRequired": "Для данного типа отчёта обязательно название.",
+      "reportTypeWrongFaculty": "Выбранный тип проверки не относится к факультету группы.",
+      "invalidDate": "Недопустимая дата отчёта (вне разрешённого периода).",
+      "reasonRequired": "Для отсутствующего студента требуется указать причину.",
+      "reasonNotFound": "Причина отсутствия не найдена или отключена.",
+      "commentRequired": "Для выбранной причины обязателен комментарий.",
+      "emptyItems": "Список строк отчёта пуст.",
+      "invalidItemState": "Недопустимое состояние отметки студента.",
+      "validationError": "Ошибка проверки данных."
     }
   },
   "entities": {

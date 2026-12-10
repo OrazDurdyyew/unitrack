@@ -8,7 +8,7 @@ export interface HealthInfo {
 export async function getHealth(): Promise<HealthInfo> {
   const { data, response } = await api.GET('/health');
   if (data === undefined) {
-    throw new Error(`Сервер недоступен: HTTP ${String(response.status)}`);
+    throw new Error(`health_unavailable:${String(response.status)}`);
   }
   return { version: data.version };
 }

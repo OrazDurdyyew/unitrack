@@ -147,7 +147,9 @@ function onConfirmDelete(): void {
       </thead>
       <tbody>
         <tr v-for="rt in typesQuery.data.value" :key="rt.id" class="rt-tab__row">
-          <td class="rt-tab__td rt-tab__td--strong">{{ localizeReportType(rt.name) }}</td>
+          <td class="rt-tab__td rt-tab__td--strong">
+            {{ localizeReportType(rt.code || rt.name) }}
+          </td>
           <td class="rt-tab__td">{{ facultyLabel(rt.faculty_id) }}</td>
           <td class="rt-tab__td">{{ rt.due_time || '—' }}</td>
           <td class="rt-tab__td">
@@ -214,7 +216,7 @@ function onConfirmDelete(): void {
       <p v-if="deletingType" class="rt-tab__hint">
         {{
           t('pages.settings.deleteReportTypeConfirm', {
-            name: localizeReportType(deletingType.name),
+            name: localizeReportType(deletingType.code || deletingType.name),
           })
         }}
       </p>

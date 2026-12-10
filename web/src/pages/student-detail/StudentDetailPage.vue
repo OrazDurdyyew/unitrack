@@ -19,7 +19,7 @@ import { UiButton, UiEmptyState, UiPageHeader, UiSpinner, UiStatus } from '@/sha
 
 const { t } = useI18n();
 const { can } = useAccess();
-const { localizeReportType } = useLocalizer();
+const { localizeReason, localizeReportType } = useLocalizer();
 const route = useRoute();
 const router = useRouter();
 const studentId = computed(() => String(route.params.id ?? ''));
@@ -187,7 +187,9 @@ function stateTone(state: string): 'ok' | 'wait' | 'danger' | 'neutral' {
               <td class="student-detail-page__td">
                 <UiStatus :tone="stateTone(a.state)" :label="t(`pages.reportDetail.${a.state}`)" />
               </td>
-              <td class="student-detail-page__td">{{ a.reason_name || '—' }}</td>
+              <td class="student-detail-page__td">
+                {{ a.reason_name ? localizeReason(a.reason_name) : '—' }}
+              </td>
               <td class="student-detail-page__td">{{ a.comment || '—' }}</td>
             </tr>
           </tbody>

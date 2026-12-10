@@ -19,7 +19,7 @@ const props = withDefaults(
 
 const { t } = useI18n();
 const session = useSessionStore();
-const { localizeFaculty, localizeReportType } = useLocalizer();
+const { localizeFaculty, localizeReason, localizeReportType } = useLocalizer();
 
 const date = ref(todayAshgabatISO());
 const selectedFacultyId = ref('');
@@ -155,10 +155,11 @@ async function onExportXLSX(): Promise<void> {
               <UiStatus
                 :tone="item.counts_as_absence ? 'danger' : 'wait'"
                 :label="
-                  item.reason_name ??
-                  (item.counts_as_absence
-                    ? t('pages.analytics.absentBadge')
-                    : t('pages.analytics.lateBadge'))
+                  item.reason_name
+                    ? localizeReason(item.reason_name)
+                    : item.counts_as_absence
+                      ? t('pages.analytics.absentBadge')
+                      : t('pages.analytics.lateBadge')
                 "
               />
             </td>

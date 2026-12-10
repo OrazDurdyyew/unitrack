@@ -13,7 +13,7 @@ import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui
 const open = defineModel<boolean>('open', { required: true });
 
 const { t } = useI18n();
-const { localizeReportType } = useLocalizer();
+const { localizeReportType, localizeServerError } = useLocalizer();
 const router = useRouter();
 const institution = useInstitutionSettingsQuery();
 const manageReportTypes = useManageReportTypesQuery(false);
@@ -54,7 +54,7 @@ const existingReportId = computed(() => {
 const validationErrorText = computed(() => {
   const msg = createMut.error.value instanceof Error ? createMut.error.value.message : '';
   if (msg.startsWith('report_validation:')) {
-    return msg.slice('report_validation:'.length).trim();
+    return localizeServerError(msg.slice('report_validation:'.length).trim());
   }
   return '';
 });

@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { useStudyGroupsQuery } from '@/entities/structure';
 import { downloadBinary, postFormData, type components } from '@/shared/api';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
+import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui';
 
 type ImportKind = 'students' | 'groups' | 'users';
@@ -30,8 +31,14 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { required: true });
 
-const { t } = useI18n();
+const i18n = useI18n();
+const { t } = i18n;
+const { localizeImportError, localizeImportField } = useLocalizer();
 const qc = useQueryClient();
+
+function roleLabel(role: string): string {
+  return i18n.te(`roles.${role}`) ? t(`roles.${role}`) : role;
+}
 
 const filesInputRef = ref<HTMLInputElement | null>(null);
 const folderInputRef = ref<HTMLInputElement | null>(null);
@@ -143,7 +150,7 @@ function onDownloadCredentialsCSV(): void {
     credentials.value.map((c) => [
       c.username,
       c.full_name,
-      c.role,
+      roleLabel(c.role),
       c.faculty_code ?? '',
       c.temporary_password,
     ]),
@@ -242,7 +249,7 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
             <tr v-for="cred in credentials" :key="cred.username" class="import-form__creds-row">
               <td class="import-form__creds-td import-form__creds-td--mono">{{ cred.username }}</td>
               <td class="import-form__creds-td">{{ cred.full_name }}</td>
-              <td class="import-form__creds-td">{{ cred.role }}</td>
+              <td class="import-form__creds-td">{{ roleLabel(cred.role) }}</td>
               <td class="import-form__creds-td">{{ cred.faculty_code || '—' }}</td>
               <td class="import-form__creds-td import-form__creds-td--mono">
                 {{ cred.temporary_password }}
@@ -369,7 +376,9 @@ async function callImport(step: 'preview' | 'apply'): Promise<void> {
             :key="idx"
             class="import-form__err"
           >
-            {{ `#${String(err.row)} (${err.field}): ${err.message}` }}
+            {{
+              `#${String(err.row)} (${localizeImportField(err.field)}): ${localizeImportError(err.message)}`
+            }}
           </div>
         </div>
       </div>

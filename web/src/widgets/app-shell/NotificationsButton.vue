@@ -10,10 +10,11 @@ import {
   type Notification,
 } from '@/entities/notification';
 import { formatAshgabatDateTime } from '@/shared/lib/date';
+import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiDialog, UiEmptyState, UiSpinner } from '@/shared/ui';
 
-const i18n = useI18n();
-const { t } = i18n;
+const { t } = useI18n();
+const { localizeNotificationBody, localizeNotificationTitle } = useLocalizer();
 const router = useRouter();
 const open = ref(false);
 const notifications = useNotificationsQuery();
@@ -22,11 +23,6 @@ const markAll = useMarkAllNotificationsReadMutation();
 
 const unreadCount = computed(() => notifications.data.value?.unread_count ?? 0);
 const items = computed(() => notifications.data.value?.items ?? []);
-
-function localizedTitle(n: Notification): string {
-  const key = `pages.notifications.events.${n.event_type}`;
-  return i18n.te(key) ? t(key) : n.title;
-}
 
 function onSelectNotification(n: Notification): void {
   if (!n.is_read) {
@@ -64,8 +60,10 @@ function onSelectNotification(n: Notification): void {
         :class="{ 'notif-list__item--unread': !n.is_read }"
         @click="onSelectNotification(n)"
       >
-        <strong class="notif-list__title">{{ localizedTitle(n) }}</strong>
-        <span class="notif-list__body">{{ n.body }}</span>
+        <strong class="notif-list__title">{{
+          localizeNotificationTitle(n.event_type, n.title)
+        }}</strong>
+        <span class="notif-list__body">{{ localizeNotificationBody(n.body) }}</span>
         <span class="notif-list__time">{{ formatAshgabatDateTime(n.created_at) }}</span>
       </button>
     </div>

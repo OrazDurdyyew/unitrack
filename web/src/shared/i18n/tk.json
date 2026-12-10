@@ -442,7 +442,13 @@
         "report_returned": "Hasabat düzetmäge gaýtaryldy",
         "change_request_created": "Üýtgetmek üçin täze haýyş",
         "change_request_resolved": "Üýtgetme haýyşy boýunça karar",
+        "change_request_approved": "Üýtgetme haýyşy tassyklandy",
+        "change_request_rejected": "Üýtgetme haýyşy ret edildi",
         "change_request_reminder": "Üýtgetme haýyşy barada ýatlatma"
+      },
+      "bodies": {
+        "changesApplied": "Üýtgeşmeler hasabata girizildi",
+        "reminderDays": "Haýyş {days} günden gowrak wagt bäri seredilmegine garaşýar"
       }
     },
     "settings": {
@@ -780,6 +786,68 @@
       "roomResidentsBadge": "Talyp: {count}",
       "changeRoomButton": "Otagy üýtget",
       "moveDialogTitle": "Başga otaga / ýatakhana geçirmek"
+    }
+  },
+  "errors": {
+    "importFields": {
+      "full_name": "F.A.A.",
+      "student_card_number": "Şahadatnama belgisi",
+      "group_name": "Topar",
+      "dormitory_name": "Ýatakhana",
+      "dormitory_room": "Otag",
+      "phone": "Telefon",
+      "faculty_code": "Fakultetiň kody",
+      "name": "Ady",
+      "admission_year": "Kabul edilen ýyly",
+      "shift": "Çalşyk",
+      "curator_username": "Kuratoryň logini",
+      "username": "Login",
+      "role": "Rol",
+      "password": "Parol",
+      "file": "Faýl"
+    },
+    "importMessages": {
+      "missingColumn": "hökmany sütün ýok",
+      "fullNameRequired": "F.A.A. hökmanydyr",
+      "groupOrColumnRequired": "import wagty topar görkeziň ýa-da faýly ýüklemezden öň topary saýlaň",
+      "studentCardRequired": "talyp şahadatnama belgisi hökmanydyr",
+      "groupNameRequired": "toparyň ady hökmanydyr",
+      "facultyCodeRequired": "fakultetiň kody hökmanydyr",
+      "invalidAdmissionYear": "kabul edilen ýyl nädogry",
+      "usernameTooShort": "login azyndan 3 nyşan bolmaly",
+      "unknownRole": "näbelli rol: {value}",
+      "passwordTooShort": "parol azyndan 10 nyşan bolmaly",
+      "dormitoryNotFound": "ýatakhana tapylmady: {value}",
+      "multipleStudentsFound": "bu F.A.A. bilen birnäçe talyp tapyldy — topary ýa-da şahadatnama belgisini görkeziň",
+      "studentNotFoundNeedGroup": "talyp bazada tapylmady; täzesini döretmek üçin topary görkeziň",
+      "groupNotFound": "topar tapylmady: {value}",
+      "facultyNotFoundOrForbidden": "fakultet tapylmady ýa-da elýeterli däl: {value}",
+      "facultyNotFound": "fakultet tapylmady: {value}",
+      "curatorNoPermission": "kurator bellemek üçin hukuk ýeterlik däl",
+      "curatorNotFound": "işjeň işgärleriň arasynda kurator tapylmady: {value}",
+      "curatorMustBeTeacher": "diňe mugallymy kurator edip belläp bolýar: {value}",
+      "curatorOtherFaculty": "kurator başga fakultete degişli: {value}",
+      "roleNoPermission": "bu rol üçin hukuk ýeterlik däl: {value}",
+      "roleRequiresFaculty": "bu rol üçin fakultetiň kody talap edilýär",
+      "roleForbidsFaculty": "ýolbaşçy we admin rollary üçin fakultetiň kody boş bolmaly",
+      "invalidDocx": "Word (.docx) faýly nädogry ýa-da zaýalanan",
+      "emptyDocx": "Word faýlynda resminamanyň mazmuny tapylmady",
+      "invalidXlsx": "Excel (.xlsx) faýly nädogry ýa-da zaýalanan",
+      "emptyXlsx": "Excel faýlynda maglumat sahypasy tapylmady",
+      "invalidCsv": "CSV faýlyny okap bolmady"
+    },
+    "server": {
+      "adhocDisabled": "Uniwersitetiň sazlamalarynda meýilnamadan daşary barlaglar öçürilen.",
+      "wrongWeekday": "Saýlanan barlag görnüşi hepdäniň bu gününde geçirilmeýär.",
+      "titleRequired": "Bu hasabat görnüşi üçin ady hökmanydyr.",
+      "reportTypeWrongFaculty": "Saýlanan barlag görnüşi toparyň fakultetine degişli däl.",
+      "invalidDate": "Hasabatyň senesi nädogry (rugsat berlen möhletiň daşynda).",
+      "reasonRequired": "Gelmän talyp üçin sebäp görkezmek hökmanydyr.",
+      "reasonNotFound": "Gelmänlik sebäbi tapylmady ýa-da öçürilen.",
+      "commentRequired": "Saýlanan sebäp üçin teswir ýazmak hökmanydyr.",
+      "emptyItems": "Hasabat setirleriniň sanawy boş.",
+      "invalidItemState": "Talybyň belliginiň ýagdaýy nädogry.",
+      "validationError": "Maglumatlary barlamakda ýalňyşlyk."
     }
   },
   "entities": {
