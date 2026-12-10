@@ -57,6 +57,7 @@ func (s *Server) UpdateInstitutionSettings(w http.ResponseWriter, r *http.Reques
 		RiskAbsencesThreshold: body.RiskAbsencesThreshold,
 		AllowAdhocReports:     body.AllowAdhocReports,
 		DormitoryCheckMode:    dormMode,
+		DefaultDurationYears:  body.DefaultDurationYears,
 	})
 	if errors.Is(err, settings.ErrValidation) {
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Ошибка валидации настроек", err.Error())
@@ -500,6 +501,7 @@ func mapInstitutionSettings(inst settings.Institution) gen.InstitutionSettings {
 		RiskAbsencesThreshold: inst.RiskAbsencesThreshold,
 		AllowAdhocReports:     inst.AllowAdhocReports,
 		DormitoryCheckMode:    gen.DormitoryCheckMode(inst.DormitoryCheckMode),
+		DefaultDurationYears:  inst.DefaultDurationYears,
 	}
 	if inst.LogoUpdatedAt != nil {
 		u := fmt.Sprintf("/api/v1/settings/institution/logo?v=%d", inst.LogoUpdatedAt.UnixMilli())

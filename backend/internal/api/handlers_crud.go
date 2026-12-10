@@ -75,7 +75,19 @@ func (s *Server) CreateStudyGroup(w http.ResponseWriter, r *http.Request, _ gen.
 			return
 		}
 	}
-	g, err := s.structure.CreateStudyGroupWithCustomFields(r.Context(), body.FacultyId, body.Name, body.AdmissionYear, string(body.Shift), body.CuratorId, customFields)
+	g, err := s.structure.CreateStudyGroupWithOptions(r.Context(), structure.CreateStudyGroupOptions{
+		FacultyID:     body.FacultyId,
+		Name:          body.Name,
+		AdmissionYear: body.AdmissionYear,
+		DurationYears: body.DurationYears,
+		Shift:         string(body.Shift),
+		CuratorID:     body.CuratorId,
+		CustomFields:  customFields,
+	})
+	if errors.Is(err, structure.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Некорректный год поступления или срок обучения", "")
+		return
+	}
 	if errors.Is(err, structure.ErrConflict) {
 		httpserver.WriteProblem(w, r, http.StatusConflict, "conflict", "Группа с таким названием уже существует", "")
 		return
@@ -160,7 +172,24 @@ func (s *Server) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, id ope
 			return
 		}
 	}
-	g, err := s.structure.UpdateStudyGroupWithCustomFields(r.Context(), id, body.Name, shiftStr, statusStr, body.CuratorId, clearCurator, customFields, hasCustomFields)
+	_, hasDurKey := rawKeys["duration_years"]
+	clearDur := hasDurKey && body.DurationYears == nil
+	g, err := s.structure.UpdateStudyGroupWithOptions(r.Context(), id, structure.UpdateStudyGroupOptions{
+		Name:               body.Name,
+		AdmissionYear:      body.AdmissionYear,
+		DurationYears:      body.DurationYears,
+		ClearDurationYears: clearDur,
+		Shift:              shiftStr,
+		Status:             statusStr,
+		CuratorID:          body.CuratorId,
+		ClearCurator:       clearCurator,
+		CustomFields:       customFields,
+		HasCustomFields:    hasCustomFields,
+	})
+	if errors.Is(err, structure.ErrValidation) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Некорректный год поступления или срок обучения", "")
+		return
+	}
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Группа не найдена", "")
 		return
@@ -501,15 +530,17 @@ func mapStudyGroup(g structure.StudyGroup) gen.StudyGroup {
 		customFields = &cf
 	}
 	return gen.StudyGroup{
-		Id:            g.ID,
-		FacultyId:     g.FacultyID,
-		Name:          g.Name,
-		AdmissionYear: g.AdmissionYear,
-		Course:        g.Course,
-		Shift:         gen.StudyShift(g.Shift),
-		CuratorId:     g.CuratorID,
-		Status:        gen.StudyGroupStatus(g.Status),
-		CustomFields:  customFields,
+		Id:                     g.ID,
+		FacultyId:              g.FacultyID,
+		Name:                   g.Name,
+		AdmissionYear:          g.AdmissionYear,
+		Course:                 g.Course,
+		DurationYears:          g.DurationYears,
+		EffectiveDurationYears: g.EffectiveDurationYears,
+		Shift:                  gen.StudyShift(g.Shift),
+		CuratorId:              g.CuratorID,
+		Status:                 gen.StudyGroupStatus(g.Status),
+		CustomFields:           customFields,
 	}
 }
 
@@ -533,10 +564,12 @@ func (s *Server) UpdateFaculty(w http.ResponseWriter, r *http.Request, id openap
 	_ = json.Unmarshal(rawBody, &rawKeys)
 	_, hasModeKey := rawKeys["dormitory_check_mode"]
 	clearMode := hasModeKey && body.DormitoryCheckMode == nil
+	_, hasDurKey := rawKeys["default_duration_years"]
+	clearDur := hasDurKey && body.DefaultDurationYears == nil
 
-	f, err := s.structure.UpdateFacultyWithMode(r.Context(), id, body.Code, body.Name, body.IsActive, body.DormitoryCheckMode, clearMode)
+	f, err := s.structure.UpdateFacultyWithOptions(r.Context(), id, body.Code, body.Name, body.IsActive, body.DormitoryCheckMode, clearMode, body.DefaultDurationYears, clearDur)
 	if errors.Is(err, structure.ErrValidation) {
-		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный режим проверки общежития", "")
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректные параметры факультета", "")
 		return
 	}
 	if errors.Is(err, structure.ErrNotFound) {
@@ -803,7 +836,7 @@ func (s *Server) PreviewRolloverAcademicYear(w http.ResponseWriter, r *http.Requ
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Укажите academic_year_id", "")
 		return
 	}
-	maxCourse := 5
+	maxCourse := 0
 	if body.MaxCourse != nil {
 		maxCourse = *body.MaxCourse
 	}
@@ -825,6 +858,7 @@ func (s *Server) PreviewRolloverAcademicYear(w http.ResponseWriter, r *http.Requ
 			ProposedName:  it.ProposedName,
 			CurrentCourse: it.CurrentCourse,
 			NextCourse:    it.NextCourse,
+			DurationYears: it.DurationYears,
 			Action:        gen.RolloverAction(it.Action),
 			StudentsCount: it.StudentsCount,
 			HasConflict:   it.HasConflict,
@@ -849,7 +883,7 @@ func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ 
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Укажите academic_year_id", "")
 		return
 	}
-	maxCourse := 5
+	maxCourse := 0
 	if body.MaxCourse != nil {
 		maxCourse = *body.MaxCourse
 	}
@@ -860,16 +894,24 @@ func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ 
 			overrides[ov.GroupId] = ov.NewName
 		}
 	}
+	var actionOverrides map[uuid.UUID]string
+	if body.ActionOverrides != nil && len(*body.ActionOverrides) > 0 {
+		actionOverrides = make(map[uuid.UUID]string, len(*body.ActionOverrides))
+		for _, aov := range *body.ActionOverrides {
+			actionOverrides[aov.GroupId] = string(aov.Action)
+		}
+	}
 	var groupIDs []uuid.UUID
 	hasGroupFilter := body.GroupIds != nil
 	if hasGroupFilter {
 		groupIDs = append([]uuid.UUID(nil), (*body.GroupIds)...)
 	}
 	res, err := s.structure.RolloverAcademicYearWithOptions(r.Context(), body.AcademicYearId, structure.RolloverOptions{
-		MaxCourse:      maxCourse,
-		Overrides:      overrides,
-		GroupIDs:       groupIDs,
-		HasGroupFilter: hasGroupFilter,
+		MaxCourse:       maxCourse,
+		Overrides:       overrides,
+		ActionOverrides: actionOverrides,
+		GroupIDs:        groupIDs,
+		HasGroupFilter:  hasGroupFilter,
 	})
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")

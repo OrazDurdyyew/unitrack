@@ -27,11 +27,12 @@ var (
 )
 
 type Faculty struct {
-	ID                 uuid.UUID
-	Code               string
-	Name               string
-	IsActive           bool
-	DormitoryCheckMode *string
+	ID                   uuid.UUID
+	Code                 string
+	Name                 string
+	IsActive             bool
+	DormitoryCheckMode   *string
+	DefaultDurationYears *int
 }
 
 type Dormitory struct {
@@ -50,15 +51,17 @@ type AcademicYear struct {
 }
 
 type StudyGroup struct {
-	ID            uuid.UUID
-	FacultyID     uuid.UUID
-	Name          string
-	AdmissionYear int
-	Course        int
-	Shift         string
-	CuratorID     *uuid.UUID
-	Status        string
-	CustomFields  map[string]any
+	ID                     uuid.UUID
+	FacultyID              uuid.UUID
+	Name                   string
+	AdmissionYear          int
+	Course                 int
+	DurationYears          *int
+	EffectiveDurationYears int
+	Shift                  string
+	CuratorID              *uuid.UUID
+	Status                 string
+	CustomFields           map[string]any
 }
 
 type Service struct {
@@ -76,8 +79,15 @@ func isValidDormMode(mode *string) bool {
 	return *mode == "by_group" || *mode == "by_room"
 }
 
+func isValidDurationYears(years *int) bool {
+	if years == nil {
+		return true
+	}
+	return *years >= 1 && *years <= 8
+}
+
 func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, code, name, is_active, dormitory_check_mode FROM faculties ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `SELECT id, code, name, is_active, dormitory_check_mode, default_duration_years FROM faculties ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("список факультетов: %w", err)
 	}
@@ -86,7 +96,7 @@ func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
 	var items []Faculty
 	for rows.Next() {
 		var f Faculty
-		if err := rows.Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode); err != nil {
+		if err := rows.Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode, &f.DefaultDurationYears); err != nil {
 			return nil, fmt.Errorf("чтение факультета: %w", err)
 		}
 		items = append(items, f)
@@ -95,18 +105,23 @@ func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
 }
 
 func (s *Service) CreateFaculty(ctx context.Context, code, name string) (Faculty, error) {
-	return s.CreateFacultyWithMode(ctx, code, name, nil)
+	return s.CreateFacultyWithOptions(ctx, code, name, nil, nil)
 }
 
 func (s *Service) CreateFacultyWithMode(ctx context.Context, code, name string, dormCheckMode *string) (Faculty, error) {
-	if !isValidDormMode(dormCheckMode) {
+	return s.CreateFacultyWithOptions(ctx, code, name, dormCheckMode, nil)
+}
+
+// CreateFacultyWithOptions создаёт факультет с необязательными режимом общежития и сроком обучения.
+func (s *Service) CreateFacultyWithOptions(ctx context.Context, code, name string, dormCheckMode *string, defaultDurationYears *int) (Faculty, error) {
+	if !isValidDormMode(dormCheckMode) || !isValidDurationYears(defaultDurationYears) {
 		return Faculty{}, ErrValidation
 	}
 	var f Faculty
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO faculties (code, name, dormitory_check_mode) VALUES ($1, $2, $3) RETURNING id, code, name, is_active, dormitory_check_mode`,
-		code, name, dormCheckMode,
-	).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode)
+		`INSERT INTO faculties (code, name, dormitory_check_mode, default_duration_years) VALUES ($1, $2, $3, $4) RETURNING id, code, name, is_active, dormitory_check_mode, default_duration_years`,
+		code, name, dormCheckMode, defaultDurationYears,
+	).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode, &f.DefaultDurationYears)
 	if err != nil {
 		return Faculty{}, mapPGError("создание факультета", err)
 	}
@@ -114,11 +129,16 @@ func (s *Service) CreateFacultyWithMode(ctx context.Context, code, name string, 
 }
 
 func (s *Service) UpdateFaculty(ctx context.Context, id uuid.UUID, code, name *string, isActive *bool) (Faculty, error) {
-	return s.UpdateFacultyWithMode(ctx, id, code, name, isActive, nil, false)
+	return s.UpdateFacultyWithOptions(ctx, id, code, name, isActive, nil, false, nil, false)
 }
 
 func (s *Service) UpdateFacultyWithMode(ctx context.Context, id uuid.UUID, code, name *string, isActive *bool, dormCheckMode *string, clearDormCheckMode bool) (Faculty, error) {
-	if !clearDormCheckMode && !isValidDormMode(dormCheckMode) {
+	return s.UpdateFacultyWithOptions(ctx, id, code, name, isActive, dormCheckMode, clearDormCheckMode, nil, false)
+}
+
+// UpdateFacultyWithOptions обновляет параметры факультета, включая режим общежития и срок обучения по умолчанию.
+func (s *Service) UpdateFacultyWithOptions(ctx context.Context, id uuid.UUID, code, name *string, isActive *bool, dormCheckMode *string, clearDormCheckMode bool, defaultDurationYears *int, clearDefaultDuration bool) (Faculty, error) {
+	if (!clearDormCheckMode && !isValidDormMode(dormCheckMode)) || (!clearDefaultDuration && !isValidDurationYears(defaultDurationYears)) {
 		return Faculty{}, ErrValidation
 	}
 	var f Faculty
@@ -128,10 +148,11 @@ func (s *Service) UpdateFacultyWithMode(ctx context.Context, id uuid.UUID, code,
 		    name = COALESCE($3, name),
 		    is_active = COALESCE($4, is_active),
 		    dormitory_check_mode = CASE WHEN $6 THEN NULL ELSE COALESCE($5, dormitory_check_mode) END,
+		    default_duration_years = CASE WHEN $8 THEN NULL ELSE COALESCE($7, default_duration_years) END,
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING id, code, name, is_active, dormitory_check_mode
-	`, id, code, name, isActive, dormCheckMode, clearDormCheckMode).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode)
+		RETURNING id, code, name, is_active, dormitory_check_mode, default_duration_years
+	`, id, code, name, isActive, dormCheckMode, clearDormCheckMode, defaultDurationYears, clearDefaultDuration).Scan(&f.ID, &f.Code, &f.Name, &f.IsActive, &f.DormitoryCheckMode, &f.DefaultDurationYears)
 	if err != nil {
 		return Faculty{}, mapPGError("обновление факультета", err)
 	}
@@ -389,9 +410,13 @@ func (s *Service) GetStudyGroup(ctx context.Context, id uuid.UUID) (StudyGroup, 
 	var g StudyGroup
 	var cfRaw []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
-		FROM study_groups WHERE id = $1
-	`, id).Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw)
+		SELECT sg.id, sg.faculty_id, sg.name, sg.admission_year, sg.duration_years,
+		       COALESCE(sg.duration_years, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int AS effective_duration_years,
+		       sg.shift, sg.curator_id, sg.status, sg.custom_fields
+		FROM study_groups sg
+		JOIN faculties f ON f.id = sg.faculty_id
+		WHERE sg.id = $1
+	`, id).Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.DurationYears, &g.EffectiveDurationYears, &g.Shift, &g.CuratorID, &g.Status, &cfRaw)
 	if err != nil {
 		return StudyGroup{}, mapPGError("чтение группы", err)
 	}
@@ -463,11 +488,14 @@ func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curat
 	startYear := s.currentStartYear(ctx)
 
 	const q = `
-		SELECT id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
-		FROM study_groups
-		WHERE ($1::uuid IS NULL OR faculty_id = $1)
-		  AND ($2::uuid IS NULL OR curator_id = $2)
-		ORDER BY name ASC, id ASC
+		SELECT sg.id, sg.faculty_id, sg.name, sg.admission_year, sg.duration_years,
+		       COALESCE(sg.duration_years, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int AS effective_duration_years,
+		       sg.shift, sg.curator_id, sg.status, sg.custom_fields
+		FROM study_groups sg
+		JOIN faculties f ON f.id = sg.faculty_id
+		WHERE ($1::uuid IS NULL OR sg.faculty_id = $1)
+		  AND ($2::uuid IS NULL OR sg.curator_id = $2)
+		ORDER BY sg.name ASC, sg.id ASC
 		LIMIT $3 OFFSET $4
 	`
 	rows, err := s.pool.Query(ctx, q, facultyID, curatorID, limit+1, offset)
@@ -480,7 +508,7 @@ func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curat
 	for rows.Next() {
 		var g StudyGroup
 		var cfRaw []byte
-		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw); err != nil {
+		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.DurationYears, &g.EffectiveDurationYears, &g.Shift, &g.CuratorID, &g.Status, &cfRaw); err != nil {
 			return nil, false, fmt.Errorf("чтение группы: %w", err)
 		}
 		g.Course = computeCourse(startYear, g.AdmissionYear)
@@ -497,31 +525,70 @@ func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curat
 	return items, hasMore, nil
 }
 
+// CreateStudyGroupOptions — параметры создания учебной группы.
+type CreateStudyGroupOptions struct {
+	FacultyID     uuid.UUID
+	Name          string
+	AdmissionYear int
+	DurationYears *int
+	Shift         string
+	CuratorID     *uuid.UUID
+	CustomFields  map[string]any
+}
+
 func (s *Service) CreateStudyGroup(ctx context.Context, facultyID uuid.UUID, name string, admissionYear int, shift string, curatorID *uuid.UUID) (StudyGroup, error) {
-	return s.CreateStudyGroupWithCustomFields(ctx, facultyID, name, admissionYear, shift, curatorID, nil)
+	return s.CreateStudyGroupWithOptions(ctx, CreateStudyGroupOptions{
+		FacultyID:     facultyID,
+		Name:          name,
+		AdmissionYear: admissionYear,
+		Shift:         shift,
+		CuratorID:     curatorID,
+	})
 }
 
 func (s *Service) CreateStudyGroupWithCustomFields(ctx context.Context, facultyID uuid.UUID, name string, admissionYear int, shift string, curatorID *uuid.UUID, customFields map[string]any) (StudyGroup, error) {
+	return s.CreateStudyGroupWithOptions(ctx, CreateStudyGroupOptions{
+		FacultyID:     facultyID,
+		Name:          name,
+		AdmissionYear: admissionYear,
+		Shift:         shift,
+		CuratorID:     curatorID,
+		CustomFields:  customFields,
+	})
+}
+
+// CreateStudyGroupWithOptions создаёт учебную группу с необязательным сроком обучения и дополнительными полями.
+func (s *Service) CreateStudyGroupWithOptions(ctx context.Context, opts CreateStudyGroupOptions) (StudyGroup, error) {
+	if opts.AdmissionYear < 2000 || opts.AdmissionYear > 2100 || !isValidDurationYears(opts.DurationYears) {
+		return StudyGroup{}, ErrValidation
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StudyGroup{}, fmt.Errorf("начало транзакции создания группы: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	cfBytes := encodeCustomFields(customFields)
+	cfBytes := encodeCustomFields(opts.CustomFields)
 	var g StudyGroup
 	var cfRaw []byte
 	err = tx.QueryRow(ctx, `
-		INSERT INTO study_groups (faculty_id, name, admission_year, shift, curator_id, custom_fields)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
-	`, facultyID, name, admissionYear, shift, curatorID, cfBytes).Scan(
-		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw,
+		INSERT INTO study_groups (faculty_id, name, admission_year, duration_years, shift, curator_id, custom_fields)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, faculty_id, name, admission_year, duration_years, shift, curator_id, status, custom_fields
+	`, opts.FacultyID, opts.Name, opts.AdmissionYear, opts.DurationYears, opts.Shift, opts.CuratorID, cfBytes).Scan(
+		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.DurationYears, &g.Shift, &g.CuratorID, &g.Status, &cfRaw,
 	)
 	if err != nil {
 		return StudyGroup{}, mapPGError("создание группы", err)
 	}
 	g.CustomFields = decodeCustomFields(cfRaw)
+
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE($2::int, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int
+		FROM faculties f WHERE f.id = $1
+	`, g.FacultyID, g.DurationYears).Scan(&g.EffectiveDurationYears); err != nil {
+		return StudyGroup{}, fmt.Errorf("вычисление срока обучения группы: %w", err)
+	}
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO group_name_history (group_id, name, from_date)
@@ -538,11 +605,51 @@ func (s *Service) CreateStudyGroupWithCustomFields(ctx context.Context, facultyI
 	return g, nil
 }
 
+// UpdateStudyGroupOptions — параметры частичного обновления учебной группы.
+type UpdateStudyGroupOptions struct {
+	Name               *string
+	AdmissionYear      *int
+	DurationYears      *int
+	ClearDurationYears bool
+	Shift              *string
+	Status             *string
+	CuratorID          *uuid.UUID
+	ClearCurator       bool
+	CustomFields       map[string]any
+	HasCustomFields    bool
+}
+
 func (s *Service) UpdateStudyGroup(ctx context.Context, id uuid.UUID, name, shift, status *string, curatorID *uuid.UUID, clearCurator bool) (StudyGroup, error) {
-	return s.UpdateStudyGroupWithCustomFields(ctx, id, name, shift, status, curatorID, clearCurator, nil, false)
+	return s.UpdateStudyGroupWithOptions(ctx, id, UpdateStudyGroupOptions{
+		Name:         name,
+		Shift:        shift,
+		Status:       status,
+		CuratorID:    curatorID,
+		ClearCurator: clearCurator,
+	})
 }
 
 func (s *Service) UpdateStudyGroupWithCustomFields(ctx context.Context, id uuid.UUID, name, shift, status *string, curatorID *uuid.UUID, clearCurator bool, customFields map[string]any, hasCustomFields bool) (StudyGroup, error) {
+	return s.UpdateStudyGroupWithOptions(ctx, id, UpdateStudyGroupOptions{
+		Name:            name,
+		Shift:           shift,
+		Status:          status,
+		CuratorID:       curatorID,
+		ClearCurator:    clearCurator,
+		CustomFields:    customFields,
+		HasCustomFields: hasCustomFields,
+	})
+}
+
+// UpdateStudyGroupWithOptions обновляет группу, включая год поступления (курс), срок обучения и историю переименований.
+func (s *Service) UpdateStudyGroupWithOptions(ctx context.Context, id uuid.UUID, opts UpdateStudyGroupOptions) (StudyGroup, error) {
+	if opts.AdmissionYear != nil && (*opts.AdmissionYear < 2000 || *opts.AdmissionYear > 2100) {
+		return StudyGroup{}, ErrValidation
+	}
+	if !opts.ClearDurationYears && !isValidDurationYears(opts.DurationYears) {
+		return StudyGroup{}, ErrValidation
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StudyGroup{}, fmt.Errorf("начало транзакции обновления группы: %w", err)
@@ -555,8 +662,8 @@ func (s *Service) UpdateStudyGroupWithCustomFields(ctx context.Context, id uuid.
 	}
 
 	var cfBytes []byte
-	if hasCustomFields {
-		cfBytes = encodeCustomFields(customFields)
+	if opts.HasCustomFields {
+		cfBytes = encodeCustomFields(opts.CustomFields)
 	}
 
 	var g StudyGroup
@@ -568,18 +675,27 @@ func (s *Service) UpdateStudyGroupWithCustomFields(ctx context.Context, id uuid.
 		    status = COALESCE($4, status),
 		    curator_id = CASE WHEN $6 THEN NULL ELSE COALESCE($5, curator_id) END,
 		    custom_fields = CASE WHEN $7 THEN $8 ELSE custom_fields END,
+		    admission_year = COALESCE($9, admission_year),
+		    duration_years = CASE WHEN $11 THEN NULL ELSE COALESCE($10, duration_years) END,
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING id, faculty_id, name, admission_year, shift, curator_id, status, custom_fields
-	`, id, name, shift, status, curatorID, clearCurator, hasCustomFields, cfBytes).Scan(
-		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.Shift, &g.CuratorID, &g.Status, &cfRaw,
+		RETURNING id, faculty_id, name, admission_year, duration_years, shift, curator_id, status, custom_fields
+	`, id, opts.Name, opts.Shift, opts.Status, opts.CuratorID, opts.ClearCurator, opts.HasCustomFields, cfBytes, opts.AdmissionYear, opts.DurationYears, opts.ClearDurationYears).Scan(
+		&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.DurationYears, &g.Shift, &g.CuratorID, &g.Status, &cfRaw,
 	)
 	if err != nil {
 		return StudyGroup{}, mapPGError("обновление группы", err)
 	}
 	g.CustomFields = decodeCustomFields(cfRaw)
 
-	if name != nil && *name != prevName {
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE($2::int, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int
+		FROM faculties f WHERE f.id = $1
+	`, g.FacultyID, g.DurationYears).Scan(&g.EffectiveDurationYears); err != nil {
+		return StudyGroup{}, fmt.Errorf("вычисление срока обучения группы: %w", err)
+	}
+
+	if opts.Name != nil && *opts.Name != prevName {
 		if _, err := tx.Exec(ctx, `UPDATE group_name_history SET to_date = CURRENT_DATE WHERE group_id = $1 AND to_date IS NULL`, id); err != nil {
 			return StudyGroup{}, fmt.Errorf("закрытие истории названия группы: %w", err)
 		}
@@ -654,6 +770,7 @@ type RolloverPreviewItem struct {
 	ProposedName  string
 	CurrentCourse int
 	NextCourse    int
+	DurationYears int
 	Action        string
 	StudentsCount int
 	HasConflict   bool
@@ -711,7 +828,7 @@ func (s *Service) ListStudyGroupNameHistory(ctx context.Context, groupID uuid.UU
 // PreviewRolloverAcademicYear моделирует переход групп на целевой учебный год без изменения базы данных.
 func (s *Service) PreviewRolloverAcademicYear(ctx context.Context, targetYearID uuid.UUID, maxCourse int) (RolloverPreviewResult, error) {
 	if maxCourse < 1 || maxCourse > 8 {
-		maxCourse = 5
+		maxCourse = 0
 	}
 	var year AcademicYear
 	err := s.pool.QueryRow(ctx, `
@@ -748,6 +865,7 @@ func (s *Service) PreviewRolloverAcademicYear(ctx context.Context, targetYearID 
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT sg.id, sg.faculty_id, f.name, sg.name, sg.admission_year,
+		       COALESCE(sg.duration_years, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int AS duration_years,
 		       (SELECT COUNT(*)::int FROM students st WHERE st.group_id = sg.id AND st.status = 'studying' AND st.is_active = true) AS students_count
 		FROM study_groups sg
 		JOIN faculties f ON f.id = sg.faculty_id
@@ -769,27 +887,32 @@ func (s *Service) PreviewRolloverAcademicYear(ctx context.Context, targetYearID 
 	for rows.Next() {
 		var gid, fid uuid.UUID
 		var facName, curName string
-		var admYear, stCount int
-		if err := rows.Scan(&gid, &fid, &facName, &curName, &admYear, &stCount); err != nil {
+		var admYear, durYears, stCount int
+		if err := rows.Scan(&gid, &fid, &facName, &curName, &admYear, &durYears, &stCount); err != nil {
 			return RolloverPreviewResult{}, fmt.Errorf("чтение строки предпросмотра перевода: %w", err)
 		}
 		curCourse := computeCourse(currentStartYear, admYear)
 		nextCourse := computeCourse(year.StartYear, admYear)
+		limitCourse := durYears
+		if maxCourse >= 1 && maxCourse <= 8 {
+			limitCourse = maxCourse
+		}
+		proposed := bumpGroupNameCourse(curName, nextCourse)
 		item := RolloverPreviewItem{
 			GroupID:       gid,
 			FacultyName:   facName,
 			CurrentName:   curName,
-			ProposedName:  curName,
+			ProposedName:  proposed,
 			CurrentCourse: curCourse,
 			NextCourse:    nextCourse,
+			DurationYears: durYears,
 			StudentsCount: stCount,
 		}
-		if nextCourse > maxCourse {
+		if nextCourse > limitCourse {
 			item.Action = "graduate"
+			item.ProposedName = curName
 		} else {
 			item.Action = "promote"
-			proposed := bumpGroupNameCourse(curName, nextCourse)
-			item.ProposedName = proposed
 			if proposed != curName {
 				if facMap := occupied[fid]; facMap != nil {
 					if holder, taken := facMap[proposed]; taken && holder != gid {
@@ -808,10 +931,11 @@ func (s *Service) PreviewRolloverAcademicYear(ctx context.Context, targetYearID 
 
 // RolloverOptions — параметры выборочного перевода групп на новый учебный год.
 type RolloverOptions struct {
-	MaxCourse      int
-	Overrides      map[uuid.UUID]string
-	GroupIDs       []uuid.UUID
-	HasGroupFilter bool
+	MaxCourse       int
+	Overrides       map[uuid.UUID]string
+	ActionOverrides map[uuid.UUID]string
+	GroupIDs        []uuid.UUID
+	HasGroupFilter  bool
 }
 
 // RolloverAcademicYear переключает текущий учебный год, повышает курсы активных групп
@@ -841,9 +965,10 @@ func (s *Service) RolloverAcademicYearWithOptions(
 ) (RolloverResult, error) {
 	maxCourse := opts.MaxCourse
 	if maxCourse < 1 || maxCourse > 8 {
-		maxCourse = 5
+		maxCourse = 0
 	}
 	overrides := opts.Overrides
+	actionOverrides := opts.ActionOverrides
 	var allowedGroups map[uuid.UUID]struct{}
 	if opts.HasGroupFilter {
 		allowedGroups = make(map[uuid.UUID]struct{}, len(opts.GroupIDs))
@@ -874,10 +999,12 @@ func (s *Service) RolloverAcademicYearWithOptions(
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT id, faculty_id, name, admission_year
-		FROM study_groups
-		WHERE status = 'active'
-		ORDER BY admission_year ASC, name ASC
+		SELECT sg.id, sg.faculty_id, sg.name, sg.admission_year,
+		       COALESCE(sg.duration_years, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int AS duration_years
+		FROM study_groups sg
+		JOIN faculties f ON f.id = sg.faculty_id
+		WHERE sg.status = 'active'
+		ORDER BY sg.admission_year ASC, sg.name ASC
 	`)
 	if err != nil {
 		return RolloverResult{}, fmt.Errorf("чтение активных групп для перевода: %w", err)
@@ -889,11 +1016,12 @@ func (s *Service) RolloverAcademicYearWithOptions(
 		FacultyID     uuid.UUID
 		Name          string
 		AdmissionYear int
+		DurationYears int
 	}
 	var groups []grpRow
 	for rows.Next() {
 		var g grpRow
-		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear); err != nil {
+		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.DurationYears); err != nil {
 			return RolloverResult{}, fmt.Errorf("чтение группы для перевода: %w", err)
 		}
 		groups = append(groups, g)
@@ -915,7 +1043,20 @@ func (s *Service) RolloverAcademicYearWithOptions(
 			}
 		}
 		nextCourse := computeCourse(year.StartYear, g.AdmissionYear)
-		if nextCourse > maxCourse {
+		limitCourse := g.DurationYears
+		if maxCourse >= 1 && maxCourse <= 8 {
+			limitCourse = maxCourse
+		}
+		action := "promote"
+		if nextCourse > limitCourse {
+			action = "graduate"
+		}
+		if actionOverrides != nil {
+			if ov := actionOverrides[g.ID]; ov == "promote" || ov == "graduate" {
+				action = ov
+			}
+		}
+		if action == "graduate" {
 			if _, err := tx.Exec(ctx, `UPDATE study_groups SET status = 'graduated', updated_at = now() WHERE id = $1`, g.ID); err != nil {
 				return RolloverResult{}, fmt.Errorf("выпуск группы: %w", err)
 			}

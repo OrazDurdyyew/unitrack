@@ -236,4 +236,93 @@ func TestStructure_RolloverAcademicYear(t *testing.T) {
 	if !foundUnchanged {
 		t.Fatalf("expected unselected group YK-301 to keep its name, got %+v", allGroups)
 	}
+
+	// 3-уровневый срок обучения (вуз -> факультет -> группа) и гибкий rollover по сроку каждой группы + ActionOverrides.
+	durFac4 := 4
+	durGrp6 := 6
+	facDur, err := svc.CreateFacultyWithOptions(ctx, "DUR4", "4-year Fac", nil, &durFac4)
+	if err != nil {
+		t.Fatalf("CreateFacultyWithOptions: %v", err)
+	}
+	if facDur.DefaultDurationYears == nil || *facDur.DefaultDurationYears != 4 {
+		t.Fatalf("expected faculty default duration 4, got %+v", facDur.DefaultDurationYears)
+	}
+	gInherited, err := svc.CreateStudyGroupWithOptions(ctx, structure.CreateStudyGroupOptions{
+		FacultyID:     facDur.ID,
+		Name:          "D-401",
+		AdmissionYear: 2026,
+		Shift:         "morning",
+	})
+	if err != nil {
+		t.Fatalf("create inherited duration group: %v", err)
+	}
+	if gInherited.EffectiveDurationYears != 4 || gInherited.DurationYears != nil {
+		t.Fatalf("expected inherited duration 4 (nil override), got eff=%d own=%v", gInherited.EffectiveDurationYears, gInherited.DurationYears)
+	}
+
+	gExtended, err := svc.CreateStudyGroupWithOptions(ctx, structure.CreateStudyGroupOptions{
+		FacultyID:     facDur.ID,
+		Name:          "D-402",
+		AdmissionYear: 2026,
+		DurationYears: &durGrp6,
+		Shift:         "morning",
+	})
+	if err != nil {
+		t.Fatalf("create extended duration group: %v", err)
+	}
+	if gExtended.EffectiveDurationYears != 6 || gExtended.DurationYears == nil || *gExtended.DurationYears != 6 {
+		t.Fatalf("expected extended duration 6, got eff=%d own=%v", gExtended.EffectiveDurationYears, gExtended.DurationYears)
+	}
+
+	// Меняем год поступления (курс) через UpdateStudyGroupWithOptions.
+	updAdmYear := 2025
+	updatedExtended, err := svc.UpdateStudyGroupWithOptions(ctx, gExtended.ID, structure.UpdateStudyGroupOptions{
+		AdmissionYear: &updAdmYear,
+	})
+	if err != nil {
+		t.Fatalf("UpdateStudyGroupWithOptions admission year: %v", err)
+	}
+	if updatedExtended.AdmissionYear != 2025 || updatedExtended.EffectiveDurationYears != 6 {
+		t.Fatalf("unexpected updatedExtended: %+v", updatedExtended)
+	}
+
+	// В 2030/2031: gInherited (2026 -> 5 курс > 4) выпускается, gExtended (2025 -> 6 курс <= 6) переводится.
+	y5, err := svc.CreateAcademicYear(ctx, "2030/2031", 2030, time.Date(2030, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2031, 6, 30, 0, 0, 0, 0, time.UTC), false)
+	if err != nil {
+		t.Fatalf("create y5: %v", err)
+	}
+	flexPrev, err := svc.PreviewRolloverAcademicYear(ctx, y5.ID, 0)
+	if err != nil {
+		t.Fatalf("PreviewRolloverAcademicYear flex: %v", err)
+	}
+	var prevInh, prevExt *structure.RolloverPreviewItem
+	for i := range flexPrev.Items {
+		if flexPrev.Items[i].GroupID == gInherited.ID {
+			prevInh = &flexPrev.Items[i]
+		}
+		if flexPrev.Items[i].GroupID == gExtended.ID {
+			prevExt = &flexPrev.Items[i]
+		}
+	}
+	if prevInh == nil || prevInh.Action != "graduate" || prevInh.DurationYears != 4 {
+		t.Fatalf("expected gInherited preview action=graduate duration=4, got %+v", prevInh)
+	}
+	if prevExt == nil || prevExt.Action != "promote" || prevExt.DurationYears != 6 {
+		t.Fatalf("expected gExtended preview action=promote duration=6, got %+v", prevExt)
+	}
+
+	flexRes, err := svc.RolloverAcademicYearWithOptions(ctx, y5.ID, structure.RolloverOptions{
+		MaxCourse:      0,
+		GroupIDs:       []uuid.UUID{gInherited.ID, gExtended.ID},
+		HasGroupFilter: true,
+		ActionOverrides: map[uuid.UUID]string{
+			gExtended.ID: "graduate",
+		},
+	})
+	if err != nil {
+		t.Fatalf("RolloverAcademicYearWithOptions flex: %v", err)
+	}
+	if flexRes.GroupsGraduated != 2 || flexRes.GroupsPromoted != 0 {
+		t.Fatalf("expected flex graduated=2 promoted=0, got %+v", flexRes)
+	}
 }

@@ -42,6 +42,7 @@ type Institution struct {
 	RiskAbsencesThreshold int        `json:"risk_absences_threshold"`
 	AllowAdhocReports     bool       `json:"allow_adhoc_reports"`
 	DormitoryCheckMode    string     `json:"dormitory_check_mode"`
+	DefaultDurationYears  int        `json:"default_duration_years"`
 	LogoUpdatedAt         *time.Time `json:"logo_updated_at,omitempty"`
 	UpdatedAt             time.Time  `json:"updated_at"`
 }
@@ -63,6 +64,7 @@ type UpdateInstitutionInput struct {
 	RiskAbsencesThreshold *int    `json:"risk_absences_threshold"`
 	AllowAdhocReports     *bool   `json:"allow_adhoc_reports"`
 	DormitoryCheckMode    *string `json:"dormitory_check_mode"`
+	DefaultDurationYears  *int    `json:"default_duration_years"`
 }
 
 // CustomField — определение пользовательского поля карточки студента или группы.
@@ -120,14 +122,14 @@ func NewService(pool *pgxpool.Pool) *Service {
 func (s *Service) GetInstitution(ctx context.Context) (Institution, error) {
 	const q = `
 		SELECT institution_name, institution_short_name, default_locale, timezone,
-		       max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, logo_updated_at, updated_at
+		       max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, default_duration_years, logo_updated_at, updated_at
 		FROM institution_settings
 		WHERE id = 1
 	`
 	var out Institution
 	err := s.pool.QueryRow(ctx, q).Scan(
 		&out.InstitutionName, &out.InstitutionShortName, &out.DefaultLocale, &out.Timezone,
-		&out.MaxBackdateDays, &out.RiskAbsencesThreshold, &out.AllowAdhocReports, &out.DormitoryCheckMode, &out.LogoUpdatedAt, &out.UpdatedAt,
+		&out.MaxBackdateDays, &out.RiskAbsencesThreshold, &out.AllowAdhocReports, &out.DormitoryCheckMode, &out.DefaultDurationYears, &out.LogoUpdatedAt, &out.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Institution{
@@ -139,10 +141,14 @@ func (s *Service) GetInstitution(ctx context.Context) (Institution, error) {
 			RiskAbsencesThreshold: 5,
 			AllowAdhocReports:     true,
 			DormitoryCheckMode:    "by_group",
+			DefaultDurationYears:  5,
 		}, nil
 	}
 	if err != nil {
 		return Institution{}, fmt.Errorf("чтение настроек университета: %w", err)
+	}
+	if out.DefaultDurationYears <= 0 {
+		out.DefaultDurationYears = 5
 	}
 	return out, nil
 }
@@ -206,12 +212,21 @@ func (s *Service) UpdateInstitution(ctx context.Context, in UpdateInstitutionInp
 	if cur.DormitoryCheckMode == "" {
 		cur.DormitoryCheckMode = "by_group"
 	}
+	if in.DefaultDurationYears != nil {
+		if *in.DefaultDurationYears < 1 || *in.DefaultDurationYears > 8 {
+			return Institution{}, fmt.Errorf("%w: срок обучения по умолчанию от 1 до 8 лет", ErrValidation)
+		}
+		cur.DefaultDurationYears = *in.DefaultDurationYears
+	}
+	if cur.DefaultDurationYears <= 0 {
+		cur.DefaultDurationYears = 5
+	}
 
 	const q = `
 		INSERT INTO institution_settings (
 			id, institution_name, institution_short_name, default_locale, timezone,
-			max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, updated_at
-		) VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, now())
+			max_backdate_days, risk_absences_threshold, allow_adhoc_reports, dormitory_check_mode, default_duration_years, updated_at
+		) VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, now())
 		ON CONFLICT (id) DO UPDATE SET
 			institution_name        = EXCLUDED.institution_name,
 			institution_short_name  = EXCLUDED.institution_short_name,
@@ -221,12 +236,13 @@ func (s *Service) UpdateInstitution(ctx context.Context, in UpdateInstitutionInp
 			risk_absences_threshold = EXCLUDED.risk_absences_threshold,
 			allow_adhoc_reports     = EXCLUDED.allow_adhoc_reports,
 			dormitory_check_mode    = EXCLUDED.dormitory_check_mode,
+			default_duration_years  = EXCLUDED.default_duration_years,
 			updated_at              = now()
 		RETURNING updated_at
 	`
 	if err := s.pool.QueryRow(ctx, q,
 		cur.InstitutionName, cur.InstitutionShortName, cur.DefaultLocale, cur.Timezone,
-		cur.MaxBackdateDays, cur.RiskAbsencesThreshold, cur.AllowAdhocReports, cur.DormitoryCheckMode,
+		cur.MaxBackdateDays, cur.RiskAbsencesThreshold, cur.AllowAdhocReports, cur.DormitoryCheckMode, cur.DefaultDurationYears,
 	).Scan(&cur.UpdatedAt); err != nil {
 		return Institution{}, fmt.Errorf("обновление настроек университета: %w", err)
 	}

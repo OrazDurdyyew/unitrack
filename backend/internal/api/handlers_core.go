@@ -235,11 +235,12 @@ func mapUser(u users.User) gen.User {
 
 func mapFaculty(f structure.Faculty) gen.Faculty {
 	return gen.Faculty{
-		Id:                 f.ID,
-		Code:               f.Code,
-		Name:               f.Name,
-		IsActive:           f.IsActive,
-		DormitoryCheckMode: f.DormitoryCheckMode,
+		Id:                   f.ID,
+		Code:                 f.Code,
+		Name:                 f.Name,
+		IsActive:             f.IsActive,
+		DormitoryCheckMode:   f.DormitoryCheckMode,
+		DefaultDurationYears: f.DefaultDurationYears,
 	}
 }
 
@@ -268,9 +269,9 @@ func (s *Server) CreateFaculty(w http.ResponseWriter, r *http.Request, _ gen.Cre
 		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный JSON", "")
 		return
 	}
-	f, err := s.structure.CreateFacultyWithMode(r.Context(), body.Code, body.Name, body.DormitoryCheckMode)
+	f, err := s.structure.CreateFacultyWithOptions(r.Context(), body.Code, body.Name, body.DormitoryCheckMode, body.DefaultDurationYears)
 	if errors.Is(err, structure.ErrValidation) {
-		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректный режим проверки общежития", "")
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Некорректные параметры факультета", "")
 		return
 	}
 	if errors.Is(err, structure.ErrConflict) {

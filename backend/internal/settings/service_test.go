@@ -32,11 +32,12 @@ func TestSettings_InstitutionCustomFieldsAndRolePermissions(t *testing.T) {
 		RiskAbsencesThreshold: new(4),
 		AllowAdhocReports:     new(false),
 		DormitoryCheckMode:    new("by_room"),
+		DefaultDurationYears:  new(4),
 	})
 	if err != nil {
 		t.Fatalf("UpdateInstitution valid: %v", err)
 	}
-	if updated.InstitutionShortName != "ТГИЭУ" || updated.DormitoryCheckMode != "by_room" || updated.AllowAdhocReports {
+	if updated.InstitutionShortName != "ТГИЭУ" || updated.DormitoryCheckMode != "by_room" || updated.AllowAdhocReports || updated.DefaultDurationYears != 4 {
 		t.Fatalf("unexpected updated institution: %+v", updated)
 	}
 
@@ -46,6 +47,8 @@ func TestSettings_InstitutionCustomFieldsAndRolePermissions(t *testing.T) {
 		{MaxBackdateDays: new(400)},
 		{RiskAbsencesThreshold: new(0)},
 		{DormitoryCheckMode: new("invalid_mode")},
+		{DefaultDurationYears: new(0)},
+		{DefaultDurationYears: new(9)},
 	} {
 		if _, err := svc.UpdateInstitution(ctx, bad); !errors.Is(err, settings.ErrValidation) {
 			t.Fatalf("expected ErrValidation for %+v, got %v", bad, err)
