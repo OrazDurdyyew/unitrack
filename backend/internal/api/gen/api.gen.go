@@ -1320,9 +1320,12 @@ type RolePermissionsResponse struct {
 
 // RolloverAcademicYearRequest defines model for RolloverAcademicYearRequest.
 type RolloverAcademicYearRequest struct {
-	AcademicYearId openapi_types.UUID      `json:"academic_year_id"`
-	MaxCourse      *int                    `json:"max_course,omitempty"`
-	Overrides      *[]RolloverNameOverride `json:"overrides,omitempty"`
+	AcademicYearId openapi_types.UUID `json:"academic_year_id"`
+
+	// GroupIds Необязательный список ID групп для перевода/выпуска. Если не передан — обрабатываются все активные группы.
+	GroupIds  *[]openapi_types.UUID   `json:"group_ids,omitempty"`
+	MaxCourse *int                    `json:"max_course,omitempty"`
+	Overrides *[]RolloverNameOverride `json:"overrides,omitempty"`
 }
 
 // RolloverAcademicYearResponse defines model for RolloverAcademicYearResponse.

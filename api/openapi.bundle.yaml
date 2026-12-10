@@ -4579,6 +4579,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RolloverNameOverride'
+        group_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Необязательный список ID групп для перевода/выпуска. Если не передан — обрабатываются все активные группы.
     RolloverAcademicYearResponse:
       type: object
       required:

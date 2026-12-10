@@ -1879,6 +1879,8 @@ export interface components {
             /** @default 5 */
             max_course: number;
             overrides?: components["schemas"]["RolloverNameOverride"][];
+            /** @description Необязательный список ID групп для перевода/выпуска. Если не передан — обрабатываются все активные группы. */
+            group_ids?: string[];
         };
         RolloverAcademicYearResponse: {
             /** Format: uuid */

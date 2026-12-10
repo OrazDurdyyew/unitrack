@@ -1182,6 +1182,12 @@ RolloverAcademicYearRequest:
       type: array
       items:
         $ref: "#/RolloverNameOverride"
+    group_ids:
+      type: array
+      items:
+        type: string
+        format: uuid
+      description: Необязательный список ID групп для перевода/выпуска. Если не передан — обрабатываются все активные группы.
 
 RolloverAcademicYearResponse:
   type: object
