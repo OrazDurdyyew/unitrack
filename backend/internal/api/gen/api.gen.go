@@ -2510,6 +2510,9 @@ type ServerInterface interface {
 	// BatchApproveReports Пакетное утверждение отчётов
 	// (POST /reports/batch-approve)
 	BatchApproveReports(w http.ResponseWriter, r *http.Request, params BatchApproveReportsParams)
+	// DeleteReport Удалить черновик отчёта
+	// (DELETE /reports/{id})
+	DeleteReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetReport Карточка отчёта
 	// (GET /reports/{id})
 	GetReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2951,6 +2954,12 @@ func (_ Unimplemented) CreateReport(w http.ResponseWriter, r *http.Request, para
 // BatchApproveReports Пакетное утверждение отчётов
 // (POST /reports/batch-approve)
 func (_ Unimplemented) BatchApproveReports(w http.ResponseWriter, r *http.Request, params BatchApproveReportsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteReport Удалить черновик отчёта
+// (DELETE /reports/{id})
+func (_ Unimplemented) DeleteReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5468,6 +5477,32 @@ func (siw *ServerInterfaceWrapper) BatchApproveReports(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteReport operation middleware
+func (siw *ServerInterfaceWrapper) DeleteReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteReport(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetReport operation middleware
 func (siw *ServerInterfaceWrapper) GetReport(w http.ResponseWriter, r *http.Request) {
 
@@ -7340,6 +7375,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/reports/batch-approve", wrapper.BatchApproveReports)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/reports/{id}", wrapper.DeleteReport)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/reports/{id}", wrapper.GetReport)

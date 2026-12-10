@@ -2245,6 +2245,39 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+    delete:
+      operationId: deleteReport
+      tags:
+        - reports
+      summary: Удалить черновик отчёта
+      description: Безвозвратно удаляет черновик или возвращённый отчёт (доступно автору или администратору).
+      responses:
+        '204':
+          description: Черновик удалён.
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав для удаления отчёта.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Отчёт не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Нельзя удалить уже отправленный или утверждённый отчёт.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /reports/{id}/items:
     parameters:
       - name: id
