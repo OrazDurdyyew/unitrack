@@ -22,6 +22,7 @@ import (
 
 	"github.com/OrazDurdyyew/unitrack/backend/internal/analytics"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/api"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/apk"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/audit"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/calendar"
@@ -39,6 +40,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
+	syncpkg "github.com/OrazDurdyyew/unitrack/backend/internal/sync"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
 )
 
@@ -103,6 +105,8 @@ func run(ctx context.Context, getenv func(string) string) int {
 	}
 
 	notifSvc := notifications.NewService(pool)
+	syncSvc := syncpkg.NewService(pool)
+	apkSvc := apk.NewService(pool)
 	tokenManager := platformauth.NewTokenManager(cfg.JWTSecret)
 	apiServer := api.NewServer(api.Dependencies{
 		CookieSecure:   cfg.CookieSecure,
@@ -119,6 +123,8 @@ func run(ctx context.Context, getenv func(string) string) int {
 		Analytics:      analytics.NewService(pool),
 		Audit:          audit.NewService(pool),
 		Settings:       settingsSvc,
+		Sync:           syncSvc,
+		APK:            apkSvc,
 	})
 
 	go func() {
@@ -141,6 +147,7 @@ func run(ctx context.Context, getenv func(string) string) int {
 	handler := httpserver.NewRouter(
 		log,
 		apiServer,
+		apk.EnforceMinVersion(apkSvc.MinVersionCode),
 		platformauth.OptionalAuth(tokenManager),
 		platformauth.EnforcePasswordChange(func(c context.Context, userID string) (bool, error) {
 			var required bool

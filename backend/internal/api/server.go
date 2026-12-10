@@ -4,6 +4,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/OrazDurdyyew/unitrack/backend/internal/analytics"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/api/gen"
+	"github.com/OrazDurdyyew/unitrack/backend/internal/apk"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/audit"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/auth"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/calendar"
@@ -28,6 +30,7 @@ import (
 	"github.com/OrazDurdyyew/unitrack/backend/internal/settings"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/structure"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/students"
+	syncpkg "github.com/OrazDurdyyew/unitrack/backend/internal/sync"
 	"github.com/OrazDurdyyew/unitrack/backend/internal/users"
 )
 
@@ -51,6 +54,8 @@ type Server struct {
 	analytics      *analytics.Service
 	audit          *audit.Service
 	settings       *settings.Service
+	syncSvc        *syncpkg.Service
+	apkSvc         *apk.Service
 }
 
 var _ gen.ServerInterface = (*Server)(nil)
@@ -71,6 +76,8 @@ type Dependencies struct {
 	Analytics      *analytics.Service
 	Audit          *audit.Service
 	Settings       *settings.Service
+	Sync           *syncpkg.Service
+	APK            *apk.Service
 }
 
 // NewServer создаёт композитный HTTP-обработчик.
@@ -91,6 +98,8 @@ func NewServer(d Dependencies) *Server {
 		analytics:      d.Analytics,
 		audit:          d.Audit,
 		settings:       d.Settings,
+		syncSvc:        d.Sync,
+		apkSvc:         d.APK,
 	}
 }
 
@@ -136,20 +145,41 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setRefreshCookie(w, pair.RefreshToken)
-	httpserver.WriteJSON(w, http.StatusOK, gen.LoginResponse{
+	resp := gen.LoginResponse{
 		AccessToken: pair.AccessToken,
 		TokenType:   gen.Bearer,
 		ExpiresIn:   pair.ExpiresIn,
-	})
+	}
+	if body.IncludeRefreshToken != nil && *body.IncludeRefreshToken {
+		rt := pair.RefreshToken
+		resp.RefreshToken = &rt
+	}
+	httpserver.WriteJSON(w, http.StatusOK, resp)
+}
+
+func extractRefreshToken(r *http.Request) (token string, fromBody bool) {
+	if c, err := r.Cookie(refreshCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value), false
+	}
+	if r.Body == nil {
+		return "", false
+	}
+	var body gen.RefreshTokenRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err == nil && body.RefreshToken != nil {
+		if t := strings.TrimSpace(*body.RefreshToken); t != "" {
+			return t, true
+		}
+	}
+	return "", false
 }
 
 func (s *Server) RefreshToken(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie(refreshCookieName)
-	if err != nil || c.Value == "" {
+	rawToken, fromBody := extractRefreshToken(r)
+	if rawToken == "" {
 		httpserver.WriteProblem(w, r, http.StatusUnauthorized, "unauthorized", "Отсутствует refresh-токен", "")
 		return
 	}
-	pair, err := s.auth.Refresh(r.Context(), c.Value)
+	pair, err := s.auth.Refresh(r.Context(), rawToken)
 	if errors.Is(err, auth.ErrInvalidRefresh) {
 		s.clearRefreshCookie(w)
 		httpserver.WriteProblem(w, r, http.StatusUnauthorized, "invalid_refresh", "Refresh-токен недействителен", "")
@@ -160,19 +190,24 @@ func (s *Server) RefreshToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setRefreshCookie(w, pair.RefreshToken)
-	httpserver.WriteJSON(w, http.StatusOK, gen.LoginResponse{
+	resp := gen.LoginResponse{
 		AccessToken: pair.AccessToken,
 		TokenType:   gen.Bearer,
 		ExpiresIn:   pair.ExpiresIn,
-	})
+	}
+	if fromBody {
+		rt := pair.RefreshToken
+		resp.RefreshToken = &rt
+	}
+	httpserver.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) Logout(w http.ResponseWriter, r *http.Request) {
 	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
 		return
 	}
-	if c, err := r.Cookie(refreshCookieName); err == nil && c.Value != "" {
-		_ = s.auth.Logout(r.Context(), c.Value) // ошибка отзыва не мешает очистке cookie
+	if rawToken, _ := extractRefreshToken(r); rawToken != "" {
+		_ = s.auth.Logout(r.Context(), rawToken) // ошибка отзыва не мешает очистке cookie
 	}
 	s.clearRefreshCookie(w)
 	w.WriteHeader(http.StatusNoContent)
