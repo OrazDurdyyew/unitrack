@@ -22,13 +22,17 @@ const props = defineProps<{
 const model = defineModel<T>({ required: true });
 const id = useId();
 
-// Reka UI работает со строковыми значениями; храним соответствие строка → исходное значение.
-const asString = (v: T): string => String(v);
-const byString = computed(() => new Map(props.options.map((o) => [asString(o.value), o.value])));
+// Reka UI считает пустую строку "" отсутствием выбора; используем маркер для пустого значения ("Все").
+const EMPTY_SENTINEL = '__UI_SELECT_EMPTY__';
+const toReka = (v: T): string => {
+  const s = String(v);
+  return s === '' ? EMPTY_SENTINEL : s;
+};
+const byReka = computed(() => new Map(props.options.map((o) => [toReka(o.value), o.value])));
 const stringModel = computed({
-  get: () => asString(model.value),
+  get: () => toReka(model.value),
   set: (s: string) => {
-    const v = byString.value.get(s);
+    const v = byReka.value.get(s);
     if (v !== undefined) model.value = v;
   },
 });
@@ -49,8 +53,8 @@ const stringModel = computed({
           <SelectViewport class="ui-select__viewport">
             <SelectItem
               v-for="o in options"
-              :key="asString(o.value)"
-              :value="asString(o.value)"
+              :key="toReka(o.value)"
+              :value="toReka(o.value)"
               class="ui-select__item"
             >
               <SelectItemText>{{ o.label }}</SelectItemText>

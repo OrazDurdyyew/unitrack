@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { RouterLink, useRoute } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { useChangeRequestsQuery } from '@/entities/change-request';
 import {
   useApproveReportMutation,
+  useDeleteReportMutation,
   useReportDetailQuery,
   useReturnReportMutation,
   useSubmitReportMutation,
@@ -20,10 +21,11 @@ import { MarkAbsenceDialog } from '@/features/mark-absence';
 import { useAccess } from '@/shared/lib/access';
 import { formatAshgabatDateTime } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
-import { UiButton, UiPageHeader, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
+import { UiButton, UiDialog, UiPageHeader, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const session = useSessionStore();
 const { can } = useAccess();
 const { localizeReason, localizeReportType, localizeUserName, localizeAction } = useLocalizer();
@@ -35,14 +37,30 @@ const updateItems = useUpdateReportItemsMutation(reportId);
 const submitMut = useSubmitReportMutation();
 const approveMut = useApproveReportMutation();
 const returnMut = useReturnReportMutation();
+const deleteMut = useDeleteReportMutation();
 
 const returnComment = ref('');
 const showReturnForm = ref(false);
 const absenceOpen = ref(false);
 const activeItem = ref<ReportItem | null>(null);
 const changeRequestOpen = ref(false);
+const deleteDialogOpen = ref(false);
+const actionError = ref('');
+const pendingAbsentIds = ref<Set<string>>(new Set());
+
+watch(reportId, () => {
+  pendingAbsentIds.value = new Set();
+  actionError.value = '';
+  showReturnForm.value = false;
+  deleteDialogOpen.value = false;
+});
 
 const isAuthor = computed(() => detail.data.value?.report.author_id === session.user?.id);
+const canManageDraft = computed(() => isAuthor.value || can('structure:write'));
+const isDraftOrReturned = computed(() => {
+  const st = detail.data.value?.report.status;
+  return st === 'draft' || st === 'returned';
+});
 const hasUnmarked = computed(() => (detail.data.value?.report.unmarked_count ?? 0) > 0);
 const sortedItems = computed(() => {
   const items = detail.data.value?.items ?? [];
@@ -56,7 +74,9 @@ const sortedItems = computed(() => {
 const canEditDirectly = computed(() => {
   const st = detail.data.value?.report.status;
   if (!st) return false;
-  if (st === 'draft' || st === 'returned') return can('reports:create') && isAuthor.value;
+  if (st === 'draft' || st === 'returned') {
+    return (can('reports:create') && canManageDraft.value) || can('structure:write');
+  }
   if (st === 'at_dean') return can('reports:approve_dean');
   if (st === 'at_rectorate') return can('reports:approve_rectorate');
   return false;
@@ -67,21 +87,93 @@ const canRequestChange = computed(() => {
   return Boolean(st) && st !== 'draft' && st !== 'returned' && can('change_requests:create');
 });
 
+function isStudentChecked(item: ReportItem): boolean {
+  return item.state === 'present' && !pendingAbsentIds.value.has(item.student_id);
+}
+
+const totalStudents = computed(() => sortedItems.value.length);
+const checkedCount = computed(
+  () => sortedItems.value.filter((item) => isStudentChecked(item)).length,
+);
+const allChecked = computed(
+  () => totalStudents.value > 0 && checkedCount.value === totalStudents.value,
+);
+const someChecked = computed(
+  () => checkedCount.value > 0 && checkedCount.value < totalStudents.value,
+);
+const pendingAbsentCount = computed(
+  () => sortedItems.value.filter((item) => pendingAbsentIds.value.has(item.student_id)).length,
+);
+
+function onToggleAll(): void {
+  if (!canEditDirectly.value || updateItems.isPending.value) return;
+  actionError.value = '';
+  if (!allChecked.value) {
+    pendingAbsentIds.value = new Set();
+    const patches: UpdateReportItemPatch[] = sortedItems.value
+      .filter((item) => item.state !== 'present')
+      .map((item) => ({
+        student_id: item.student_id,
+        state: 'present',
+        reason_id: null,
+        comment: null,
+        document_provided: false,
+      }));
+    if (patches.length > 0) {
+      updateItems.mutate(patches, {
+        onError: () => {
+          actionError.value = t('common.loadError');
+        },
+      });
+    }
+    return;
+  }
+  pendingAbsentIds.value = new Set(sortedItems.value.map((item) => item.student_id));
+}
+
+function onToggleStudent(item: ReportItem): void {
+  if (!canEditDirectly.value || updateItems.isPending.value) return;
+  actionError.value = '';
+  const next = new Set(pendingAbsentIds.value);
+  if (isStudentChecked(item)) {
+    next.add(item.student_id);
+    pendingAbsentIds.value = next;
+    return;
+  }
+  next.delete(item.student_id);
+  pendingAbsentIds.value = next;
+  if (item.state !== 'present') {
+    markPresent(item.student_id);
+  }
+}
+
 function markPresent(studentId: string): void {
   if (!canEditDirectly.value) return;
-  updateItems.mutate([
+  actionError.value = '';
+  const next = new Set(pendingAbsentIds.value);
+  next.delete(studentId);
+  pendingAbsentIds.value = next;
+  updateItems.mutate(
+    [
+      {
+        student_id: studentId,
+        state: 'present',
+        reason_id: null,
+        comment: null,
+        document_provided: false,
+      },
+    ],
     {
-      student_id: studentId,
-      state: 'present',
-      reason_id: null,
-      comment: null,
-      document_provided: false,
+      onError: () => {
+        actionError.value = t('common.loadError');
+      },
     },
-  ]);
+  );
 }
 
 function openAbsenceDialog(item: ReportItem): void {
   if (!canEditDirectly.value) return;
+  actionError.value = '';
   activeItem.value = item;
   absenceOpen.value = true;
 }
@@ -89,20 +181,62 @@ function openAbsenceDialog(item: ReportItem): void {
 function onSaveAbsence(patch: UpdateReportItemPatch): void {
   updateItems.mutate([patch], {
     onSuccess: () => {
+      const next = new Set(pendingAbsentIds.value);
+      next.delete(patch.student_id);
+      pendingAbsentIds.value = next;
       absenceOpen.value = false;
       activeItem.value = null;
+    },
+    onError: () => {
+      actionError.value = t('common.loadError');
+    },
+  });
+}
+
+function onSubmitDraft(): void {
+  actionError.value = '';
+  submitMut.mutate(reportId.value, {
+    onError: () => {
+      actionError.value = t('common.loadError');
+    },
+  });
+}
+
+function onApproveReport(): void {
+  actionError.value = '';
+  approveMut.mutate(reportId.value, {
+    onError: () => {
+      actionError.value = t('common.loadError');
+    },
+  });
+}
+
+function onConfirmDeleteDraft(): void {
+  actionError.value = '';
+  deleteMut.mutate(reportId.value, {
+    onSuccess: () => {
+      deleteDialogOpen.value = false;
+      void router.replace('/reports');
+    },
+    onError: () => {
+      deleteDialogOpen.value = false;
+      actionError.value = t('common.loadError');
     },
   });
 }
 
 function onReturnSubmit(): void {
   if (returnComment.value.trim().length < 3) return;
+  actionError.value = '';
   returnMut.mutate(
     { id: reportId.value, comment: returnComment.value.trim() },
     {
       onSuccess: () => {
         returnComment.value = '';
         showReturnForm.value = false;
+      },
+      onError: () => {
+        actionError.value = t('common.loadError');
       },
     },
   );
@@ -161,16 +295,27 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
         <template #actions>
           <UiButton
             v-if="
-              (detail.data.value.report.status === 'draft' ||
-                detail.data.value.report.status === 'returned') &&
-              can('reports:submit') &&
-              isAuthor
+              isDraftOrReturned &&
+              (can('reports:submit') || can('structure:write')) &&
+              canManageDraft
             "
             :loading="submitMut.isPending.value"
-            :disabled="hasUnmarked"
-            @click="submitMut.mutate(reportId)"
+            :disabled="hasUnmarked || pendingAbsentCount > 0"
+            @click="onSubmitDraft"
           >
-            {{ t('pages.reportDetail.submit') }}
+            {{
+              can('reports:approve_rectorate')
+                ? t('pages.reportDetail.approve')
+                : t('pages.reportDetail.submit')
+            }}
+          </UiButton>
+          <UiButton
+            v-if="isDraftOrReturned && canManageDraft"
+            variant="danger"
+            :loading="deleteMut.isPending.value"
+            @click="deleteDialogOpen = true"
+          >
+            {{ t('pages.reportDetail.deleteDraftButton') }}
           </UiButton>
           <UiButton
             v-if="
@@ -179,8 +324,8 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
                 can('reports:approve_rectorate'))
             "
             :loading="approveMut.isPending.value"
-            :disabled="hasUnmarked"
-            @click="approveMut.mutate(reportId)"
+            :disabled="hasUnmarked || pendingAbsentCount > 0"
+            @click="onApproveReport"
           >
             {{ t('pages.reportDetail.approve') }}
           </UiButton>
@@ -212,6 +357,27 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
         :report-id="reportId"
         :items="detail.data.value.items"
       />
+      <UiDialog v-model:open="deleteDialogOpen" :title="t('pages.reports.deleteDraftTitle')">
+        <p class="report-detail__confirm">
+          {{
+            t('pages.reports.deleteDraftConfirm', {
+              group: detail.data.value.report.group_name,
+            })
+          }}
+        </p>
+        <template #footer>
+          <UiButton variant="ghost" @click="deleteDialogOpen = false">
+            {{ t('common.cancel') }}
+          </UiButton>
+          <UiButton
+            variant="danger"
+            :loading="deleteMut.isPending.value"
+            @click="onConfirmDeleteDraft"
+          >
+            {{ t('common.delete') }}
+          </UiButton>
+        </template>
+      </UiDialog>
 
       <section v-if="showReturnForm" class="report-detail__return">
         <UiTextField
@@ -222,6 +388,28 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
         <UiButton variant="danger" :loading="returnMut.isPending.value" @click="onReturnSubmit">
           {{ t('pages.reportDetail.return') }}
         </UiButton>
+      </section>
+
+      <section v-if="actionError" class="report-detail__unmarked-banner">
+        <UiStatus tone="danger" :label="actionError" />
+      </section>
+
+      <section v-if="isDraftOrReturned && !canManageDraft" class="report-detail__unmarked-banner">
+        <UiStatus
+          tone="neutral"
+          :label="
+            t('pages.reportDetail.draftOwnerNotice', {
+              author: localizeUserName(detail.data.value.report.author_name),
+            })
+          "
+        />
+      </section>
+
+      <section v-if="pendingAbsentCount > 0" class="report-detail__unmarked-banner">
+        <UiStatus
+          tone="wait"
+          :label="t('pages.reportDetail.pendingReasonWarning', { count: pendingAbsentCount })"
+        />
       </section>
 
       <section v-if="hasUnmarked" class="report-detail__unmarked-banner">
@@ -236,47 +424,93 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
       </section>
 
       <section class="report-detail__list">
+        <div v-if="sortedItems.length > 0" class="report-detail__toolbar">
+          <label class="report-detail__select-all">
+            <input
+              type="checkbox"
+              class="report-detail__checkbox"
+              :checked="allChecked"
+              :indeterminate="someChecked"
+              :disabled="!canEditDirectly || updateItems.isPending.value"
+              @change="onToggleAll"
+            />
+            <span class="report-detail__select-all-label">
+              {{ t('pages.reportDetail.selectAllPresent') }}
+            </span>
+          </label>
+          <span class="report-detail__counter">
+            {{
+              t('pages.reportDetail.checkedCounter', {
+                checked: checkedCount,
+                total: totalStudents,
+              })
+            }}
+          </span>
+        </div>
+
         <div
           v-for="item in sortedItems"
           :key="item.id"
           class="report-detail__item"
-          :class="{ 'report-detail__item--unmarked': item.state === 'unmarked' }"
+          :class="{
+            'report-detail__item--unmarked': item.state === 'unmarked',
+            'report-detail__item--pending': pendingAbsentIds.has(item.student_id),
+          }"
         >
-          <div class="report-detail__student">
-            <div class="report-detail__name-row">
-              <strong class="report-detail__name">{{ item.student_name }}</strong>
-              <UiStatus
-                v-if="item.state === 'unmarked'"
-                tone="wait"
-                :label="t('pages.reportDetail.unmarked')"
-              />
-              <span v-if="item.is_group_leader" class="report-detail__badge">
-                {{ t('pages.students.leaderBadge') }}
-              </span>
-              <span v-if="item.document_provided" class="report-detail__badge">
-                {{ t('pages.reportDetail.documentBadge') }}
-              </span>
-            </div>
-            <div v-if="item.reason_name || item.comment" class="report-detail__meta">
-              <span v-if="item.reason_name" class="report-detail__reason">
-                {{ localizeReason(item.reason_name) }}
-              </span>
-              <span v-if="item.comment" class="report-detail__comment">— {{ item.comment }}</span>
-              <button
-                v-if="item.state === 'absent' && canEditDirectly"
-                type="button"
-                class="report-detail__edit-reason"
-                @click="openAbsenceDialog(item)"
-              >
-                {{ t('pages.reportDetail.editReason') }}
-              </button>
+          <div class="report-detail__student-wrap">
+            <input
+              type="checkbox"
+              class="report-detail__checkbox"
+              :checked="isStudentChecked(item)"
+              :disabled="!canEditDirectly || updateItems.isPending.value"
+              @click.stop
+              @change="onToggleStudent(item)"
+            />
+            <div
+              class="report-detail__student"
+              :class="{ 'report-detail__student--clickable': canEditDirectly }"
+              @click="onToggleStudent(item)"
+            >
+              <div class="report-detail__name-row">
+                <strong class="report-detail__name">{{ item.student_name }}</strong>
+                <UiStatus
+                  v-if="pendingAbsentIds.has(item.student_id)"
+                  tone="wait"
+                  :label="t('pages.reportDetail.pickReasonBadge')"
+                />
+                <UiStatus
+                  v-else-if="item.state === 'unmarked'"
+                  tone="wait"
+                  :label="t('pages.reportDetail.unmarked')"
+                />
+                <span v-if="item.is_group_leader" class="report-detail__badge">
+                  {{ t('pages.students.leaderBadge') }}
+                </span>
+                <span v-if="item.document_provided" class="report-detail__badge">
+                  {{ t('pages.reportDetail.documentBadge') }}
+                </span>
+              </div>
+              <div v-if="item.reason_name || item.comment" class="report-detail__meta">
+                <span v-if="item.reason_name" class="report-detail__reason">
+                  {{ localizeReason(item.reason_name) }}
+                </span>
+                <span v-if="item.comment" class="report-detail__comment">— {{ item.comment }}</span>
+                <button
+                  v-if="item.state === 'absent' && canEditDirectly"
+                  type="button"
+                  class="report-detail__edit-reason"
+                  @click.stop="openAbsenceDialog(item)"
+                >
+                  {{ t('pages.reportDetail.editReason') }}
+                </button>
+              </div>
             </div>
           </div>
           <div class="report-detail__toggle">
             <button
               type="button"
               class="report-detail__seg"
-              :class="{ 'report-detail__seg--present': item.state === 'present' }"
+              :class="{ 'report-detail__seg--present': isStudentChecked(item) }"
               :disabled="!canEditDirectly"
               @click="markPresent(item.student_id)"
             >
@@ -285,7 +519,10 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
             <button
               type="button"
               class="report-detail__seg"
-              :class="{ 'report-detail__seg--absent': item.state === 'absent' }"
+              :class="{
+                'report-detail__seg--absent': item.state === 'absent',
+                'report-detail__seg--pending': pendingAbsentIds.has(item.student_id),
+              }"
               :disabled="!canEditDirectly"
               @click="openAbsenceDialog(item)"
             >
@@ -565,6 +802,75 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
 
 .report-detail__item--unmarked {
   background: var(--color-bg-default);
+}
+
+.report-detail__item--pending {
+  background: var(--color-amber-50);
+}
+
+.report-detail__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-default);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+}
+
+.report-detail__select-all {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
+}
+
+.report-detail__select-all-label {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-ink-900);
+}
+
+.report-detail__checkbox {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-green-600);
+  cursor: pointer;
+}
+
+.report-detail__counter {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.report-detail__student-wrap {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+}
+
+.report-detail__student--clickable {
+  flex: 1;
+  cursor: pointer;
+}
+
+.report-detail__seg--pending {
+  color: var(--color-amber-700);
+  background: var(--color-amber-50);
+}
+
+.report-detail__confirm {
+  margin: 0;
+  font-size: var(--font-size-md);
+  color: var(--color-ink-700);
 }
 
 .report-detail__history-time {

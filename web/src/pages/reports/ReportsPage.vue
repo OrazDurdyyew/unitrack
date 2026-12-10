@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 
 import {
   useBatchApproveReportsMutation,
+  useDeleteReportMutation,
   useReportsPageQuery,
   useReportTypesQuery,
   type ListReportsParams,
@@ -19,6 +20,7 @@ import { formatAshgabatDate } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
 import {
   UiButton,
+  UiDialog,
   UiEmptyState,
   UiPageHeader,
   UiSelect,
@@ -28,6 +30,7 @@ import {
 } from '@/shared/ui';
 
 const { t } = useI18n();
+const router = useRouter();
 const { can } = useAccess();
 const session = useSessionStore();
 const { localizeFaculty, localizeReportType, localizeUserName } = useLocalizer();
@@ -45,6 +48,9 @@ const pageNumber = computed(() => cursorStack.value.length);
 const createOpen = ref(false);
 const selectedIds = ref<string[]>([]);
 const batchResult = ref<{ approved: number; skipped: number } | null>(null);
+const deleteDialogOpen = ref(false);
+const deletingReport = ref<ReportSummary | null>(null);
+const deleteError = ref('');
 
 const canPickFaculty = computed(() => !session.user?.faculty_id);
 const effectiveFacultyId = computed<string | undefined>(() => {
@@ -89,6 +95,38 @@ const hasMore = computed(() => Boolean(reportsPage.data.value?.page.has_more));
 const nextCursor = computed(() => reportsPage.data.value?.page.next_cursor ?? undefined);
 
 const batchApproveMut = useBatchApproveReportsMutation();
+const deleteMut = useDeleteReportMutation();
+
+function openReport(id: string): void {
+  void router.push(`/reports/${id}`);
+}
+
+function canDeleteDraft(r: ReportSummary): boolean {
+  return (
+    (r.status === 'draft' || r.status === 'returned') &&
+    (r.author_id === session.user?.id || can('structure:write'))
+  );
+}
+
+function openDeleteDraft(r: ReportSummary): void {
+  deleteError.value = '';
+  deletingReport.value = r;
+  deleteDialogOpen.value = true;
+}
+
+function onConfirmDeleteDraft(): void {
+  if (!deletingReport.value) return;
+  deleteMut.mutate(deletingReport.value.id, {
+    onSuccess: () => {
+      deletingReport.value = null;
+      deleteDialogOpen.value = false;
+    },
+    onError: () => {
+      deleteDialogOpen.value = false;
+      deleteError.value = t('common.loadError');
+    },
+  });
+}
 
 const facultyOptions = computed(() => [
   { value: '', label: t('common.all') },
@@ -250,6 +288,10 @@ function attendancePercent(present: number, total: number): string {
         />
       </div>
 
+      <div v-if="deleteError" class="reports-page__notice">
+        <UiStatus tone="danger" :label="deleteError" />
+      </div>
+
       <div v-if="reportsPage.isPending.value" class="reports-page__state">
         <UiSpinner />
       </div>
@@ -267,11 +309,17 @@ function attendancePercent(present: number, total: number): string {
             <th class="reports-page__th">{{ t('pages.reports.colAttendance') }}</th>
             <th class="reports-page__th">{{ t('pages.reports.colAuthor') }}</th>
             <th class="reports-page__th">{{ t('pages.reports.colStatus') }}</th>
+            <th class="reports-page__th">{{ t('pages.reports.colActions') }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in reportItems" :key="r.id" class="reports-page__row">
-            <td v-if="canBatchApprove" class="reports-page__td">
+          <tr
+            v-for="r in reportItems"
+            :key="r.id"
+            class="reports-page__row"
+            @click="openReport(r.id)"
+          >
+            <td v-if="canBatchApprove" class="reports-page__td" @click.stop>
               <input
                 v-if="canApproveRow(r)"
                 type="checkbox"
@@ -280,7 +328,7 @@ function attendancePercent(present: number, total: number): string {
               />
             </td>
             <td class="reports-page__td">
-              <RouterLink class="reports-page__link" :to="`/reports/${r.id}`">
+              <RouterLink class="reports-page__link" :to="`/reports/${r.id}`" @click.stop>
                 {{ r.group_name }}
               </RouterLink>
             </td>
@@ -299,6 +347,21 @@ function attendancePercent(present: number, total: number): string {
                 :label="t(`common.reportStatuses.${r.status}`)"
               />
             </td>
+            <td class="reports-page__td" @click.stop>
+              <div class="reports-page__actions">
+                <UiButton size="sm" variant="ghost" @click="openReport(r.id)">
+                  {{ t('pages.reports.openButton') }}
+                </UiButton>
+                <UiButton
+                  v-if="canDeleteDraft(r)"
+                  size="sm"
+                  variant="danger"
+                  @click="openDeleteDraft(r)"
+                >
+                  {{ t('common.delete') }}
+                </UiButton>
+              </div>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -315,6 +378,24 @@ function attendancePercent(present: number, total: number): string {
         </UiButton>
       </footer>
     </section>
+
+    <UiDialog v-model:open="deleteDialogOpen" :title="t('pages.reports.deleteDraftTitle')">
+      <p v-if="deletingReport" class="reports-page__confirm">
+        {{ t('pages.reports.deleteDraftConfirm', { group: deletingReport.group_name }) }}
+      </p>
+      <template #footer>
+        <UiButton variant="ghost" @click="deleteDialogOpen = false">
+          {{ t('common.cancel') }}
+        </UiButton>
+        <UiButton
+          variant="danger"
+          :loading="deleteMut.isPending.value"
+          @click="onConfirmDeleteDraft"
+        >
+          {{ t('common.delete') }}
+        </UiButton>
+      </template>
+    </UiDialog>
   </main>
 </template>
 
@@ -404,6 +485,14 @@ function attendancePercent(present: number, total: number): string {
   border-bottom: 1px solid var(--color-line-default);
 }
 
+.reports-page__row {
+  cursor: pointer;
+}
+
+.reports-page__row:hover {
+  background: var(--color-bg-default);
+}
+
 .reports-page__row:last-child .reports-page__td {
   border-bottom: 0;
 }
@@ -414,12 +503,25 @@ function attendancePercent(present: number, total: number): string {
 
 .reports-page__link {
   font-weight: 600;
-  color: var(--color-ink-900);
+  color: var(--color-green-700);
   text-decoration: none;
 }
 
 .reports-page__link:hover {
-  color: var(--color-green-700);
+  text-decoration: underline;
+}
+
+.reports-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.reports-page__confirm {
+  margin: 0;
+  font-size: var(--font-size-md);
+  color: var(--color-ink-700);
 }
 
 .reports-page__pagination {

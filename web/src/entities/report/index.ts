@@ -21,6 +21,7 @@ export {
   useApproveReportMutation,
   useBatchApproveReportsMutation,
   useCreateReportMutation,
+  useDeleteReportMutation,
   useReportDetailQuery,
   useReportsPageQuery,
   useReportsQuery,

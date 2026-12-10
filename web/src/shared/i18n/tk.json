@@ -280,7 +280,11 @@
       "groupFilter": "Topar",
       "typeFilter": "Hasabat görnüşi",
       "dateFromFilter": "Başlangyç sene",
-      "dateToFilter": "Ahyrky sene"
+      "dateToFilter": "Ahyrky sene",
+      "colActions": "Dolandyryş",
+      "openButton": "Açmak",
+      "deleteDraftTitle": "Hasabat garalamasyny aýyrmak",
+      "deleteDraftConfirm": "«{group}» toparynyň hasabat garalamasyny hemişelik aýyrmalymy? Bu hereketi yzyna gaýtaryp bolmaz."
     },
     "reportDetail": {
       "title": "Hasabat kartasy",
@@ -288,6 +292,12 @@
       "absent": "Ýok",
       "unmarked": "Bellenmedik",
       "unmarkedWarning": "Hasabatda bellenmedik talyplar bar ({count}). Ibermezden we tassyklamazdan öň hemmesini belläň.",
+      "selectAllPresent": "Hemmesini saýla (hemmesi bar)",
+      "checkedCounter": "Saýlanan: {checked}/{total}",
+      "pickReasonBadge": "Sebäbini saýlaň («Ýok»)",
+      "pendingReasonWarning": "Tiki aýrylan talyplaryň ({count}) sebäbi görkezilmedik. Her biriniň garşysynda «Ýok» düwmesine basyp sebäbini saýlaň ýa-da tiki gaýtaryň.",
+      "draftOwnerNotice": "Bu garalamanyň awtory: {author}. Ony diňe awtor ýa-da administrator üýtgedip we tassyklap biler.",
+      "deleteDraftButton": "Garalamany aýyr",
       "submit": "Tassyklamaga ibermek",
       "approve": "Tassyklamak",
       "return": "Awtora gaýtarmak",

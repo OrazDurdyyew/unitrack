@@ -115,3 +115,10 @@ export async function batchApproveReports(reportIds: string[]): Promise<BatchApp
   if (data === undefined) throw new Error(`batch_approve_failed:${String(response.status)}`);
   return data;
 }
+
+export async function deleteReport(id: string): Promise<void> {
+  const { response } = await api.DELETE('/reports/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) throw new Error(`report_delete_failed:${String(response.status)}`);
+}

@@ -5,6 +5,7 @@ import {
   approveReport,
   batchApproveReports,
   createReport,
+  deleteReport,
   getReport,
   listAllReports,
   listReports,
@@ -119,6 +120,16 @@ export function useBatchApproveReportsMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (reportIds: string[]) => batchApproveReports(reportIds),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+    },
+  });
+}
+
+export function useDeleteReportMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteReport(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['reports'] });
     },
