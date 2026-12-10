@@ -468,3 +468,67 @@ func TestReports_EnforcesInstitutionAndReportTypeRules(t *testing.T) {
 		t.Fatalf("expected teacher with approve_dean to submit to at_rectorate, got %q err=%v", st, err)
 	}
 }
+
+func TestReports_DeleteDraftAndAdminOverride(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := reports.NewService(pool)
+
+	var facID, grpID, authorID, otherViceID, adminID, stuID, rtID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('IT', 'IT') RETURNING id`).Scan(&facID); err != nil {
+		t.Fatalf("insert faculty: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'IT-1', 2026, 'morning') RETURNING id`, facID).Scan(&grpID); err != nil {
+		t.Fatalf("insert group: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('vd_del_1', 'VD1', 'h', 'vice_dean', $1) RETURNING id`, facID).Scan(&authorID); err != nil {
+		t.Fatalf("insert author: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('vd_del_2', 'VD2', 'h', 'vice_dean', $1) RETURNING id`, facID).Scan(&otherViceID); err != nil {
+		t.Fatalf("insert other vice_dean: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role) VALUES ('adm_del', 'Admin', 'h', 'admin') RETURNING id`).Scan(&adminID); err != nil {
+		t.Fatalf("insert admin: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ('Aman Amanow', 'ST-DEL-1', $1) RETURNING id`, grpID).Scan(&stuID); err != nil {
+		t.Fatalf("insert student: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'morning_lineup'`).Scan(&rtID); err != nil {
+		t.Fatalf("select report_type: %v", err)
+	}
+
+	day := recentWorkday()
+	r1, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtID, GroupID: grpID, ReportDate: day, AuthorID: authorID})
+	if err != nil {
+		t.Fatalf("create draft r1: %v", err)
+	}
+
+	// Чужой замдекана не может удалить чужой черновик.
+	if err := svc.Delete(ctx, r1, otherViceID, platformauth.RoleViceDean); !errors.Is(err, reports.ErrForbidden) {
+		t.Fatalf("other vice_dean delete err = %v, want ErrForbidden", err)
+	}
+
+	// Администратор может править и отправить (утвердить) чужой черновик.
+	if _, err := svc.UpdateItems(ctx, r1, adminID, platformauth.RoleAdmin, []reports.ItemPatch{{StudentID: stuID, State: reports.StatePresent}}); err != nil {
+		t.Fatalf("admin update foreign draft: %v", err)
+	}
+	if st, err := svc.Submit(ctx, r1, adminID, platformauth.RoleAdmin); err != nil || st != reports.StatusApproved {
+		t.Fatalf("admin submit foreign draft = %q err=%v, want approved", st, err)
+	}
+	// Утверждённый отчёт удалить нельзя.
+	if err := svc.Delete(ctx, r1, adminID, platformauth.RoleAdmin); !errors.Is(err, reports.ErrInvalidTransition) {
+		t.Fatalf("delete approved report err = %v, want ErrInvalidTransition", err)
+	}
+
+	// Черновик другого автора администратор может удалить.
+	r2, err := svc.Create(ctx, reports.CreateInput{ReportTypeID: rtID, GroupID: grpID, ReportDate: day.AddDate(0, 0, -1), AuthorID: authorID})
+	if err != nil {
+		t.Fatalf("create draft r2: %v", err)
+	}
+	if err := svc.Delete(ctx, r2, adminID, platformauth.RoleAdmin); err != nil {
+		t.Fatalf("admin delete draft r2: %v", err)
+	}
+	if _, err := svc.GetDetail(ctx, r2); !errors.Is(err, reports.ErrNotFound) {
+		t.Fatalf("GetDetail after delete err = %v, want ErrNotFound", err)
+	}
+}

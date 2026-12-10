@@ -493,7 +493,7 @@ func (s *Service) Submit(ctx context.Context, reportID, actorID uuid.UUID, actor
 		return "", fmt.Errorf("блокировка отчёта для отправки: %w", err)
 	}
 
-	if (status != StatusDraft && status != StatusReturned) || authorID != actorID {
+	if (status != StatusDraft && status != StatusReturned) || (authorID != actorID && actorRole != platformauth.RoleAdmin) {
 		return "", ErrInvalidTransition
 	}
 
@@ -644,6 +644,44 @@ func (s *Service) SyncUnmarked(ctx context.Context, reportID uuid.UUID) error {
 	return syncUnmarkedWith(ctx, s.pool, reportID)
 }
 
+// Delete безвозвратно удаляет черновик или возвращённый отчёт (доступно автору или администратору).
+func (s *Service) Delete(ctx context.Context, reportID, actorID uuid.UUID, actorRole platformauth.Role) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("начало транзакции удаления отчёта: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var status string
+	var authorID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT status, author_id FROM reports WHERE id = $1 FOR UPDATE`, reportID).Scan(&status, &authorID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("блокировка отчёта для удаления: %w", err)
+	}
+
+	if status != StatusDraft && status != StatusReturned {
+		return ErrInvalidTransition
+	}
+	if authorID != actorID && actorRole != platformauth.RoleAdmin {
+		return ErrForbidden
+	}
+
+	for _, q := range []string{
+		`DELETE FROM change_requests WHERE report_id = $1`,
+		`DELETE FROM report_history WHERE report_id = $1`,
+		`DELETE FROM report_items WHERE report_id = $1`,
+		`DELETE FROM reports WHERE id = $1`,
+	} {
+		if _, err := tx.Exec(ctx, q, reportID); err != nil {
+			return fmt.Errorf("удаление данных отчёта: %w", err)
+		}
+	}
+
+	return tx.Commit(ctx)
+}
+
 type execQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -686,7 +724,7 @@ func ensureNoUnmarked(ctx context.Context, tx pgx.Tx, reportID uuid.UUID) error 
 func canEditReport(status string, authorID, actorID uuid.UUID, role platformauth.Role) bool {
 	switch status {
 	case StatusDraft, StatusReturned:
-		return authorID == actorID
+		return authorID == actorID || role == platformauth.RoleAdmin
 	case StatusAtDean:
 		return platformauth.HasPermission(role, platformauth.PermReportsApproveDean)
 	case StatusAtRectorate:

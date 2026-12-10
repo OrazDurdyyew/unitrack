@@ -228,6 +228,36 @@ func (s *Server) GetReport(w http.ResponseWriter, r *http.Request, id openapi_ty
 	httpserver.WriteJSON(w, http.StatusOK, mapReportDetail(detail))
 }
 
+func (s *Server) DeleteReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead)
+	if !ok {
+		return
+	}
+	if !s.checkReportAccess(w, r, claims, id) {
+		return
+	}
+	actorID, _ := uuid.Parse(claims.Subject)
+	err := s.reports.Delete(r.Context(), id, actorID, claims.Role)
+	if errors.Is(err, reports.ErrNotFound) {
+		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Отчёт не найден", "")
+		return
+	}
+	if errors.Is(err, reports.ErrForbidden) {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Удаление запрещено", "")
+		return
+	}
+	if errors.Is(err, reports.ErrInvalidTransition) {
+		httpserver.WriteProblem(w, r, http.StatusConflict, "cannot_delete", "Можно удалять только черновики и возвращённые отчёты", "")
+		return
+	}
+	if err != nil {
+		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка удаления отчёта", "")
+		return
+	}
+	s.recordAudit(r, actorID, "deleted", "report", &id, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) UpdateReportItems(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, _ gen.UpdateReportItemsParams) {
 	claims, ok := platformauth.RequirePermission(w, r, platformauth.PermReportsRead)
 	if !ok {
