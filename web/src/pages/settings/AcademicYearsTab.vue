@@ -1,21 +1,26 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 
 import {
   useAcademicYearsQuery,
   useCreateAcademicYearMutation,
   useDeleteAcademicYearMutation,
+  useFacultiesQuery,
+  useStudyGroupsQuery,
   useUpdateAcademicYearMutation,
   type AcademicYear,
   type RolloverAcademicYearResponse,
 } from '@/entities/structure';
 import { useAccess } from '@/shared/lib/access';
+import { useLocalizer } from '@/shared/lib/localizer';
 import {
   UiButton,
   UiCheckbox,
   UiDialog,
   UiEmptyState,
+  UiSelect,
   UiSpinner,
   UiStatus,
   UiTextField,
@@ -25,8 +30,11 @@ import RolloverDialog from './RolloverDialog.vue';
 
 const { t } = useI18n();
 const { can } = useAccess();
+const { localizeFaculty } = useLocalizer();
 
 const years = useAcademicYearsQuery();
+const facultiesQuery = useFacultiesQuery();
+const groupsQuery = useStudyGroupsQuery();
 const createMut = useCreateAcademicYearMutation();
 const updateMut = useUpdateAcademicYearMutation();
 const deleteMut = useDeleteAcademicYearMutation();
@@ -45,7 +53,126 @@ const deletingYear = ref<AcademicYear | null>(null);
 const actionError = ref('');
 
 const rolloverDialogOpen = ref(false);
+const rolloverPresetYearId = ref('');
 const rolloverResult = ref<RolloverAcademicYearResponse | null>(null);
+
+const selectedYearId = ref('');
+const filterFacultyId = ref('');
+const filterCourse = ref<'all' | 'graduated' | number>('all');
+
+const sortedYears = computed(() =>
+  [...(years.data.value ?? [])].sort((a, b) => b.start_year - a.start_year),
+);
+
+const currentYear = computed(() => sortedYears.value.find((y) => y.is_current) ?? null);
+
+watch(
+  sortedYears,
+  (list) => {
+    if (list.length === 0) {
+      selectedYearId.value = '';
+      return;
+    }
+    if (!selectedYearId.value || !list.some((y) => y.id === selectedYearId.value)) {
+      const def = list.find((y) => y.is_current) ?? list[0];
+      selectedYearId.value = def ? def.id : '';
+    }
+  },
+  { immediate: true },
+);
+
+watch(selectedYearId, () => {
+  filterFacultyId.value = '';
+  filterCourse.value = 'all';
+});
+
+const selectedYear = computed(
+  () => sortedYears.value.find((y) => y.id === selectedYearId.value) ?? null,
+);
+
+const facultyNameById = computed(() => {
+  const m = new Map<string, string>();
+  for (const f of facultiesQuery.data.value ?? []) {
+    m.set(f.id, f.name);
+  }
+  return m;
+});
+
+function yearStatusTone(y: AcademicYear): 'ok' | 'wait' | 'neutral' {
+  if (y.is_current) return 'ok';
+  if (currentYear.value && y.start_year > currentYear.value.start_year) return 'wait';
+  return 'neutral';
+}
+
+function yearStatusLabel(y: AcademicYear): string {
+  if (y.is_current) return t('pages.settings.currentBadge');
+  if (currentYear.value && y.start_year > currentYear.value.start_year) {
+    return t('pages.settings.futureBadge');
+  }
+  return t('pages.settings.archiveBadge');
+}
+
+function groupCourseInSelectedYear(admissionYear: number): number {
+  const sy = selectedYear.value?.start_year;
+  if (!sy) return 1;
+  return Math.max(1, sy - admissionYear + 1);
+}
+
+const yearGroups = computed(() => {
+  const yr = selectedYear.value;
+  if (!yr) return [];
+  return (groupsQuery.data.value ?? []).filter((g) => g.admission_year <= yr.start_year);
+});
+
+const yearFacultyOptions = computed(() => [
+  { value: '', label: t('common.all') },
+  ...(facultiesQuery.data.value ?? []).map((f) => ({
+    value: f.id,
+    label: localizeFaculty(f.code || f.name),
+  })),
+]);
+
+const availableCoursesInYear = computed(() => {
+  const set = new Set<number>();
+  for (const g of yearGroups.value) {
+    if (g.status === 'active') {
+      set.add(groupCourseInSelectedYear(g.admission_year));
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+});
+
+const yearStats = computed(() => {
+  const facultySet = new Set<string>();
+  let activeCount = 0;
+  let graduatedCount = 0;
+  for (const g of yearGroups.value) {
+    facultySet.add(g.faculty_id);
+    if (g.status === 'graduated') graduatedCount++;
+    else activeCount++;
+  }
+  return {
+    faculties: facultySet.size,
+    active: activeCount,
+    graduated: graduatedCount,
+  };
+});
+
+const filteredYearGroups = computed(() =>
+  yearGroups.value
+    .filter((g) => {
+      if (filterFacultyId.value && g.faculty_id !== filterFacultyId.value) return false;
+      if (filterCourse.value === 'graduated') return g.status === 'graduated';
+      if (typeof filterCourse.value === 'number') {
+        return (
+          g.status === 'active' &&
+          groupCourseInSelectedYear(g.admission_year) === filterCourse.value
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+);
 
 watch(startsOn, (val) => {
   if (!editingId.value && /^\d{4}/.test(val)) {
@@ -54,13 +181,15 @@ watch(startsOn, (val) => {
 });
 
 function openCreate(): void {
-  const curYear = new Date().getFullYear();
+  const list = sortedYears.value;
+  const nextYear =
+    list.length > 0 ? Math.max(...list.map((y) => y.start_year)) + 1 : new Date().getFullYear();
   editingId.value = null;
-  yearName.value = `${String(curYear)}/${String(curYear + 1)}`;
-  startsOn.value = `${String(curYear)}-09-01`;
-  endsOn.value = `${String(curYear + 1)}-06-30`;
-  startYearInput.value = String(curYear);
-  isCurrent.value = (years.data.value ?? []).length === 0;
+  yearName.value = `${String(nextYear)}/${String(nextYear + 1)}`;
+  startsOn.value = `${String(nextYear)}-09-01`;
+  endsOn.value = `${String(nextYear + 1)}-06-30`;
+  startYearInput.value = String(nextYear);
+  isCurrent.value = list.length === 0;
   formError.value = '';
   dialogOpen.value = true;
 }
@@ -123,7 +252,8 @@ function onSave(): void {
       is_current: isCurrent.value,
     },
     {
-      onSuccess: () => {
+      onSuccess: (created) => {
+        selectedYearId.value = created.id;
         dialogOpen.value = false;
       },
       onError: () => {
@@ -138,6 +268,9 @@ function setCurrent(y: AcademicYear): void {
   updateMut.mutate(
     { id: y.id, body: { is_current: true } },
     {
+      onSuccess: () => {
+        selectedYearId.value = y.id;
+      },
       onError: () => {
         actionError.value = t('common.loadError');
       },
@@ -168,107 +301,254 @@ function onConfirmDelete(): void {
   });
 }
 
-function openRolloverDialog(): void {
+function openRolloverDialog(presetId = ''): void {
+  rolloverPresetYearId.value = presetId;
   rolloverDialogOpen.value = true;
 }
 
 function onRolloverDone(res: RolloverAcademicYearResponse): void {
   rolloverResult.value = res;
+  selectedYearId.value = res.academic_year_id;
 }
 </script>
 
 <template>
-  <section class="years-tab">
-    <div class="years-tab__header">
-      <p class="years-tab__desc">{{ t('pages.settings.yearsDesc') }}</p>
-      <div v-if="can('calendar:write')" class="years-tab__header-actions">
-        <UiButton variant="ghost" @click="openRolloverDialog">
-          {{ t('pages.settings.rolloverButton') }}
-        </UiButton>
-        <UiButton @click="openCreate">
-          {{ t('pages.settings.addYear') }}
-        </UiButton>
+  <div class="years-tab-wrap">
+    <section class="years-tab">
+      <div class="years-tab__header">
+        <p class="years-tab__desc">{{ t('pages.settings.yearsDesc') }}</p>
+        <div v-if="can('calendar:write')" class="years-tab__header-actions">
+          <UiButton variant="ghost" @click="openRolloverDialog('')">
+            {{ t('pages.settings.rolloverButton') }}
+          </UiButton>
+          <UiButton @click="openCreate">
+            {{ t('pages.settings.addYear') }}
+          </UiButton>
+        </div>
       </div>
-    </div>
 
-    <div v-if="rolloverResult" class="years-tab__notice">
-      <UiStatus
-        tone="ok"
-        :label="
-          t('pages.settings.rolloverDone', {
-            year: rolloverResult.academic_year_name,
-            promoted: rolloverResult.groups_promoted,
-            graduated: rolloverResult.groups_graduated,
-            students: rolloverResult.students_graduated,
-          })
-        "
+      <div v-if="rolloverResult" class="years-tab__notice">
+        <UiStatus
+          tone="ok"
+          :label="
+            t('pages.settings.rolloverDone', {
+              year: rolloverResult.academic_year_name,
+              promoted: rolloverResult.groups_promoted,
+              graduated: rolloverResult.groups_graduated,
+              students: rolloverResult.students_graduated,
+            })
+          "
+        />
+      </div>
+
+      <div v-if="actionError" class="years-tab__notice">
+        <UiStatus tone="danger" :label="actionError" />
+      </div>
+
+      <div v-if="years.isPending.value" class="years-tab__center">
+        <UiSpinner />
+      </div>
+      <UiEmptyState v-else-if="sortedYears.length === 0" :title="t('common.empty')" />
+      <table v-else class="years-tab__table">
+        <thead>
+          <tr>
+            <th class="years-tab__th">{{ t('pages.settings.colName') }}</th>
+            <th class="years-tab__th">{{ t('pages.settings.colStartYear') }}</th>
+            <th class="years-tab__th">{{ t('pages.settings.colPeriod') }}</th>
+            <th class="years-tab__th">{{ t('pages.settings.colStatus') }}</th>
+            <th class="years-tab__th">{{ t('pages.users.colActions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="y in sortedYears"
+            :key="y.id"
+            class="years-tab__row"
+            :class="{ 'years-tab__row--selected': selectedYearId === y.id }"
+            @click="selectedYearId = y.id"
+          >
+            <td class="years-tab__td years-tab__td--strong">{{ y.name }}</td>
+            <td class="years-tab__td years-tab__td--num">{{ y.start_year }}</td>
+            <td class="years-tab__td years-tab__td--num">{{ y.starts_at }} — {{ y.ends_at }}</td>
+            <td class="years-tab__td">
+              <UiStatus :tone="yearStatusTone(y)" :label="yearStatusLabel(y)" />
+            </td>
+            <td class="years-tab__td" @click.stop>
+              <div class="years-tab__actions">
+                <UiButton
+                  size="sm"
+                  :variant="selectedYearId === y.id ? 'primary' : 'ghost'"
+                  @click="selectedYearId = y.id"
+                >
+                  {{ t('pages.settings.openYearButton') }}
+                </UiButton>
+                <UiButton
+                  v-if="can('calendar:write') && !y.is_current"
+                  size="sm"
+                  variant="ghost"
+                  :disabled="updateMut.isPending.value"
+                  @click="setCurrent(y)"
+                >
+                  {{ t('pages.settings.setCurrentButton') }}
+                </UiButton>
+                <UiButton
+                  v-if="can('calendar:write')"
+                  size="sm"
+                  variant="ghost"
+                  @click="openEdit(y)"
+                >
+                  {{ t('pages.groups.editButton') }}
+                </UiButton>
+                <UiButton
+                  v-if="can('calendar:write') && !y.is_current"
+                  size="sm"
+                  variant="danger"
+                  :disabled="deleteMut.isPending.value"
+                  @click="openDelete(y)"
+                >
+                  {{ t('pages.settings.deleteYearButton') }}
+                </UiButton>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section v-if="selectedYear" class="years-tab__workspace">
+      <div class="years-tab__ws-head">
+        <div>
+          <div class="years-tab__ws-title-row">
+            <h3 class="years-tab__ws-title">
+              {{ t('pages.settings.selectedYearTitle', { name: selectedYear.name }) }}
+            </h3>
+            <UiStatus :tone="yearStatusTone(selectedYear)" :label="yearStatusLabel(selectedYear)" />
+          </div>
+          <p class="years-tab__desc">{{ selectedYear.starts_at }} — {{ selectedYear.ends_at }}</p>
+        </div>
+
+        <div class="years-tab__ws-actions">
+          <RouterLink
+            class="years-tab__report-link"
+            :to="{
+              path: '/reports',
+              query: { date_from: selectedYear.starts_at, date_to: selectedYear.ends_at },
+            }"
+          >
+            {{ t('pages.settings.yearReportsLink') }}
+          </RouterLink>
+          <UiButton
+            v-if="can('calendar:write') && !selectedYear.is_current"
+            size="sm"
+            @click="openRolloverDialog(selectedYear.id)"
+          >
+            {{ t('pages.settings.rolloverToThisYear') }}
+          </UiButton>
+        </div>
+      </div>
+
+      <div class="years-tab__stats">
+        <UiStatus
+          tone="neutral"
+          :label="t('pages.settings.yearFacultiesCount', { count: yearStats.faculties })"
+        />
+        <UiStatus
+          tone="ok"
+          :label="t('pages.settings.yearActiveGroupsCount', { count: yearStats.active })"
+        />
+        <UiStatus
+          v-if="yearStats.graduated > 0"
+          tone="wait"
+          :label="t('pages.settings.yearGraduatedGroupsCount', { count: yearStats.graduated })"
+        />
+      </div>
+
+      <div class="years-tab__ws-filters">
+        <UiSelect
+          v-model="filterFacultyId"
+          :label="t('pages.groups.facultyFilterLabel')"
+          :options="yearFacultyOptions"
+        />
+        <div class="years-tab__course-chips">
+          <button
+            type="button"
+            class="years-tab__chip"
+            :class="{ 'years-tab__chip--active': filterCourse === 'all' }"
+            @click="filterCourse = 'all'"
+          >
+            {{ t('pages.settings.yearCourseFilterAll') }}
+          </button>
+          <button
+            v-for="course in availableCoursesInYear"
+            :key="course"
+            type="button"
+            class="years-tab__chip"
+            :class="{ 'years-tab__chip--active': filterCourse === course }"
+            @click="filterCourse = course"
+          >
+            {{ t('pages.settings.yearCourseChip', { course }) }}
+          </button>
+          <button
+            v-if="yearStats.graduated > 0"
+            type="button"
+            class="years-tab__chip"
+            :class="{ 'years-tab__chip--active': filterCourse === 'graduated' }"
+            @click="filterCourse = 'graduated'"
+          >
+            {{ t('pages.settings.yearGraduatedChip') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="groupsQuery.isPending.value" class="years-tab__center">
+        <UiSpinner />
+      </div>
+      <UiEmptyState
+        v-else-if="filteredYearGroups.length === 0"
+        :title="t('pages.settings.yearNoGroupsInFilter')"
       />
-    </div>
-
-    <div v-if="actionError" class="years-tab__notice">
-      <UiStatus tone="danger" :label="actionError" />
-    </div>
-
-    <div v-if="years.isPending.value" class="years-tab__center">
-      <UiSpinner />
-    </div>
-    <UiEmptyState
-      v-else-if="!years.data.value || years.data.value.length === 0"
-      :title="t('common.empty')"
-    />
-    <table v-else class="years-tab__table">
-      <thead>
-        <tr>
-          <th class="years-tab__th">{{ t('pages.settings.colName') }}</th>
-          <th class="years-tab__th">{{ t('pages.settings.colStartYear') }}</th>
-          <th class="years-tab__th">{{ t('pages.settings.colPeriod') }}</th>
-          <th class="years-tab__th">{{ t('pages.settings.colStatus') }}</th>
-          <th v-if="can('calendar:write')" class="years-tab__th">
-            {{ t('pages.users.colActions') }}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="y in years.data.value" :key="y.id" class="years-tab__row">
-          <td class="years-tab__td years-tab__td--strong">{{ y.name }}</td>
-          <td class="years-tab__td years-tab__td--num">{{ y.start_year }}</td>
-          <td class="years-tab__td years-tab__td--num">{{ y.starts_at }} — {{ y.ends_at }}</td>
-          <td class="years-tab__td">
-            <UiStatus
-              :tone="y.is_current ? 'ok' : 'neutral'"
-              :label="
-                y.is_current ? t('pages.settings.currentBadge') : t('pages.settings.archiveBadge')
-              "
-            />
-          </td>
-          <td v-if="can('calendar:write')" class="years-tab__td">
-            <div class="years-tab__actions">
-              <UiButton
-                v-if="!y.is_current"
-                size="sm"
-                variant="ghost"
-                :disabled="updateMut.isPending.value"
-                @click="setCurrent(y)"
-              >
-                {{ t('pages.settings.setCurrentButton') }}
-              </UiButton>
-              <UiButton size="sm" variant="ghost" @click="openEdit(y)">
-                {{ t('pages.groups.editButton') }}
-              </UiButton>
-              <UiButton
-                v-if="!y.is_current"
-                size="sm"
-                variant="ghost"
-                :disabled="deleteMut.isPending.value"
-                @click="openDelete(y)"
-              >
-                {{ t('pages.settings.deleteYearButton') }}
-              </UiButton>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+      <table v-else class="years-tab__table">
+        <thead>
+          <tr>
+            <th class="years-tab__th">{{ t('pages.groups.colName') }}</th>
+            <th class="years-tab__th">{{ t('pages.groups.facultyLabel') }}</th>
+            <th class="years-tab__th">{{ t('pages.groups.colCourse') }}</th>
+            <th class="years-tab__th">{{ t('pages.groups.admissionYearLabel') }}</th>
+            <th class="years-tab__th">{{ t('pages.groups.colShift') }}</th>
+            <th class="years-tab__th">{{ t('pages.groups.colStatus') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="g in filteredYearGroups" :key="g.id" class="years-tab__row">
+            <td class="years-tab__td years-tab__td--strong">
+              <RouterLink class="years-tab__group-link" :to="`/groups/${g.id}`">
+                {{ g.name }}
+              </RouterLink>
+            </td>
+            <td class="years-tab__td">
+              {{ localizeFaculty(facultyNameById.get(g.faculty_id) ?? '—') }}
+            </td>
+            <td class="years-tab__td">
+              {{
+                g.status === 'graduated'
+                  ? t('pages.settings.rolloverActionGraduate')
+                  : t('pages.settings.yearCourseChip', {
+                      course: groupCourseInSelectedYear(g.admission_year),
+                    })
+              }}
+            </td>
+            <td class="years-tab__td years-tab__td--num">{{ g.admission_year }}</td>
+            <td class="years-tab__td">{{ t(`common.shifts.${g.shift}`) }}</td>
+            <td class="years-tab__td">
+              <UiStatus
+                :tone="g.status === 'active' ? 'ok' : 'wait'"
+                :label="t(`common.groupStatuses.${g.status}`)"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
     <UiDialog
       v-model:open="dialogOpen"
@@ -310,14 +590,22 @@ function onRolloverDone(res: RolloverAcademicYearResponse): void {
 
     <RolloverDialog
       v-model:open="rolloverDialogOpen"
-      :years="years.data.value ?? []"
+      :years="sortedYears"
+      :initial-target-year-id="rolloverPresetYearId"
       @done="onRolloverDone"
     />
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.years-tab {
+.years-tab-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.years-tab,
+.years-tab__workspace {
   overflow-x: auto;
   background: var(--color-surface-default);
   border-width: 1px;
@@ -334,7 +622,9 @@ function onRolloverDone(res: RolloverAcademicYearResponse): void {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-4);
-  border-bottom: 1px solid var(--color-line-default);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
 }
 
 .years-tab__desc {
@@ -351,7 +641,9 @@ function onRolloverDone(res: RolloverAcademicYearResponse): void {
 
 .years-tab__notice {
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-line-default);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
 }
 
 .years-tab__center {
@@ -375,13 +667,29 @@ function onRolloverDone(res: RolloverAcademicYearResponse): void {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   background: var(--color-bg-default);
-  border-bottom: 1px solid var(--color-line-default);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
 }
 
 .years-tab__td {
   padding: var(--space-3) var(--space-4);
   color: var(--color-ink-700);
-  border-bottom: 1px solid var(--color-line-default);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+}
+
+.years-tab__row {
+  cursor: pointer;
+}
+
+.years-tab__row:hover {
+  background: var(--color-bg-default);
+}
+
+.years-tab__row--selected {
+  background: var(--color-green-50);
 }
 
 .years-tab__row:last-child .years-tab__td {
@@ -402,6 +710,115 @@ function onRolloverDone(res: RolloverAcademicYearResponse): void {
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+}
+
+.years-tab__ws-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+}
+
+.years-tab__ws-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-1);
+}
+
+.years-tab__ws-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  color: var(--color-ink-900);
+}
+
+.years-tab__ws-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.years-tab__report-link {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-green-700);
+  text-decoration: none;
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.years-tab__report-link:hover {
+  background: var(--color-green-50);
+}
+
+.years-tab__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+}
+
+.years-tab__ws-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  padding: var(--space-3) var(--space-4);
+  border-width: 0 0 1px;
+  border-style: solid;
+  border-color: var(--color-line-default);
+}
+
+.years-tab__course-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.years-tab__chip {
+  height: 34px;
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-700);
+  cursor: pointer;
+  background: var(--color-surface-default);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.years-tab__chip--active {
+  font-weight: 600;
+  color: var(--color-green-700);
+  background: var(--color-green-50);
+  border-color: var(--color-green-600);
+}
+
+.years-tab__group-link {
+  color: var(--color-green-700);
+  text-decoration: none;
+}
+
+.years-tab__group-link:hover {
+  text-decoration: underline;
 }
 
 .years-tab__form {

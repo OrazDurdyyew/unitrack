@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { RouterLink, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import {
   useBatchApproveReportsMutation,
@@ -30,17 +30,22 @@ import {
 } from '@/shared/ui';
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const { can } = useAccess();
 const session = useSessionStore();
 const { localizeFaculty, localizeReportType, localizeUserName } = useLocalizer();
 
+function queryDate(raw: unknown): string {
+  return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : '';
+}
+
 const selectedStatus = ref<ReportStatus | undefined>(undefined);
 const selectedFacultyId = ref('');
 const selectedGroupId = ref('');
 const selectedReportTypeId = ref('');
-const dateFrom = ref('');
-const dateTo = ref('');
+const dateFrom = ref(queryDate(route.query.date_from));
+const dateTo = ref(queryDate(route.query.date_to));
 const cursorStack = ref<(string | undefined)[]>([undefined]);
 const currentCursor = computed(() => cursorStack.value[cursorStack.value.length - 1]);
 const pageNumber = computed(() => cursorStack.value.length);
