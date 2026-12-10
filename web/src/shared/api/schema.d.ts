@@ -76,7 +76,7 @@ export interface paths {
         put?: never;
         /**
          * Обновление токена
-         * @description Принимает refresh-токен из httpOnly cookie, возвращает новый access-токен и ротирует refresh-токен.
+         * @description Принимает refresh-токен из httpOnly cookie (веб) или JSON-тела (мобильные клиенты), возвращает новый access-токен и ротирует refresh-токен.
          */
         post: operations["refreshToken"];
         delete?: never;
@@ -96,7 +96,7 @@ export interface paths {
         put?: never;
         /**
          * Выход из системы
-         * @description Отзывает текущий refresh-токен. Access-токен истекает самостоятельно через 15 минут.
+         * @description Отзывает текущий refresh-токен (из cookie или JSON-тела). Access-токен истекает самостоятельно через 15 минут.
          */
         post: operations["logout"];
         delete?: never;
@@ -1522,6 +1522,86 @@ export interface paths {
         patch: operations["updateStudentRemovalReason"];
         trace?: never;
     };
+    "/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Дельта-синхронизация структуры и справочников
+         * @description Возвращает факультеты, общежития, учебные годы, группы, студентов (без персональных телефонов), типы отчётов и причины отсутствия, изменённые после `updated_since` (или полный снимок, если `updated_since` не передан).
+         */
+        get: operations["getSyncChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apk/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Информация о последней версии приложения
+         * @description Возвращает метаданные актуального релиза, минимально поддерживаемую версию и ссылку на скачивание. Публичный эндпоинт.
+         */
+        get: operations["getLatestApk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apk/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Опубликовать новый релиз мобильного приложения
+         * @description Загружает APK-файл и/или ссылку на релиз с указанием версии и минимально поддерживаемой версии. Доступно при наличии права `structure:write`.
+         */
+        post: operations["publishApkRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apk/releases/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Скачать APK-файл релиза
+         * @description Отдаёт бинарный файл APK опубликованного релиза с собственного сервера. Публичный эндпоинт.
+         */
+        get: operations["downloadApkRelease"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1601,6 +1681,11 @@ export interface components {
             username: string;
             /** @description Пароль. */
             password: string;
+            /**
+             * @description Вернуть refresh_token в теле ответа (для мобильных клиентов).
+             * @default false
+             */
+            include_refresh_token: boolean;
         };
         LoginResponse: {
             /** @description JWT access-токен (15 минут). */
@@ -1612,6 +1697,8 @@ export interface components {
              * @example 900
              */
             expires_in: number;
+            /** @description Выдаётся мобильным клиентам при `include_refresh_token=true` или обновлении через тело запроса. */
+            refresh_token?: string;
         };
         MeResponse: {
             /** Format: uuid */
@@ -2586,6 +2673,10 @@ export interface components {
             requires_comment?: boolean;
             sort_order?: number;
         };
+        RefreshTokenRequest: {
+            /** @description Refresh-токен мобильного клиента (если не используется httpOnly cookie). */
+            refresh_token?: string;
+        };
         TransferDormitoryStudentsRequest: {
             /**
              * Format: uuid
@@ -2624,6 +2715,133 @@ export interface components {
             reason_name?: string | null;
             comment?: string | null;
             document_provided: boolean;
+        };
+        SyncFaculty: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            is_active: boolean;
+            dormitory_check_mode?: string | null;
+            default_duration_years?: number | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncDormitory: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            is_active: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncAcademicYear: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            start_year: number;
+            /** Format: date */
+            starts_at: string;
+            /** Format: date */
+            ends_at: string;
+            is_current: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncStudyGroup: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            faculty_id: string;
+            name: string;
+            admission_year: number;
+            course: number;
+            duration_years?: number | null;
+            effective_duration_years: number;
+            shift: string;
+            /** Format: uuid */
+            curator_id?: string | null;
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Облегчённая запись студента для офлайн-кеша мобильного клиента (без телефона согласно §5). */
+        SyncStudent: {
+            /** Format: uuid */
+            id: string;
+            full_name: string;
+            student_card_number: string;
+            /** Format: uuid */
+            group_id: string;
+            is_group_leader: boolean;
+            /** Format: uuid */
+            dormitory_id?: string | null;
+            dormitory_room?: string | null;
+            status: string;
+            is_active: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncReportType: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            /** Format: uuid */
+            faculty_id?: string | null;
+            requires_title: boolean;
+            dormitory_only: boolean;
+            expected_daily: boolean;
+            due_time?: string | null;
+            weekdays: number[];
+            allow_multiple_per_day: boolean;
+            is_active: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncAbsenceReason: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            requires_document: boolean;
+            requires_comment: boolean;
+            counts_as_absence: boolean;
+            sort_order: number;
+            is_active: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncChangesResponse: {
+            /**
+             * Format: date-time
+             * @description Текущее серверное время (UTC) для сохранения в качестве следующего `updated_since`.
+             */
+            server_time: string;
+            full_sync: boolean;
+            faculties: components["schemas"]["SyncFaculty"][];
+            dormitories: components["schemas"]["SyncDormitory"][];
+            academic_years: components["schemas"]["SyncAcademicYear"][];
+            study_groups: components["schemas"]["SyncStudyGroup"][];
+            students: components["schemas"]["SyncStudent"][];
+            report_types: components["schemas"]["SyncReportType"][];
+            absence_reasons: components["schemas"]["SyncAbsenceReason"][];
+        };
+        /** @enum {string} */
+        AppPlatform: "android" | "ios";
+        AppRelease: {
+            /** Format: uuid */
+            id: string;
+            platform: components["schemas"]["AppPlatform"];
+            version_code: number;
+            version_name: string;
+            min_version_code: number;
+            download_url: string;
+            sha256: string;
+            release_notes: string;
+            file_size_bytes: number;
+            /** Format: date-time */
+            published_at: string;
         };
     };
     responses: never;
@@ -2742,7 +2960,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshTokenRequest"];
+            };
+        };
         responses: {
             /** @description Токен обновлён. */
             200: {
@@ -2771,7 +2993,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshTokenRequest"];
+            };
+        };
         responses: {
             /** @description Выход выполнен. */
             204: {
@@ -7323,6 +7549,196 @@ export interface operations {
                 };
             };
             /** @description Причина удаления не найдена. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSyncChanges: {
+        parameters: {
+            query?: {
+                /** @description Метка времени предыдущей синхронизации (RFC 3339). */
+                updated_since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Снимок или дельта изменений с серверной меткой времени `server_time`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChangesResponse"];
+                };
+            };
+            /** @description Некорректный формат `updated_since`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getLatestApk: {
+        parameters: {
+            query?: {
+                platform?: components["schemas"]["AppPlatform"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Актуальный релиз приложения. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppRelease"];
+                };
+            };
+            /** @description Некорректная платформа. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Опубликованные релизы отсутствуют. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    publishApkRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    platform?: components["schemas"]["AppPlatform"];
+                    version_code: number;
+                    version_name: string;
+                    min_version_code?: number;
+                    download_url?: string;
+                    release_notes?: string;
+                    /** Format: binary */
+                    file?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Релиз опубликован. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppRelease"];
+                };
+            };
+            /** @description Ошибка валидации параметров релиза. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Не авторизован. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Недостаточно прав. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Версия с таким `version_code` для выбранной платформы уже существует. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Размер файла превышает допустимый лимит (100 МБ). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadApkRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл APK для установки. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.android.package-archive": string;
+                };
+            };
+            /** @description Файл релиза не найден. */
             404: {
                 headers: {
                     [name: string]: unknown;

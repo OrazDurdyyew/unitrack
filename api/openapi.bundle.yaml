@@ -42,6 +42,10 @@ tags:
     description: Шаблоны и двухэтапный импорт студентов, учебных групп и пользователей (.xlsx / CSV).
   - name: settings
     description: Настройки университета, дополнительные поля карточек и матрица прав ролей.
+  - name: sync
+    description: Дельта-синхронизация справочников и структуры для офлайн-клиентов.
+  - name: apk
+    description: Раздача релизов мобильного приложения и контроль минимальной версии.
 paths:
   /health:
     get:
@@ -121,7 +125,13 @@ paths:
       tags:
         - auth
       summary: Обновление токена
-      description: Принимает refresh-токен из httpOnly cookie, возвращает новый access-токен и ротирует refresh-токен.
+      description: Принимает refresh-токен из httpOnly cookie (веб) или JSON-тела (мобильные клиенты), возвращает новый access-токен и ротирует refresh-токен.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
       responses:
         '200':
           description: Токен обновлён.
@@ -141,7 +151,13 @@ paths:
       tags:
         - auth
       summary: Выход из системы
-      description: Отзывает текущий refresh-токен. Access-токен истекает самостоятельно через 15 минут.
+      description: Отзывает текущий refresh-токен (из cookie или JSON-тела). Access-токен истекает самостоятельно через 15 минут.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
       responses:
         '204':
           description: Выход выполнен.
@@ -3826,6 +3842,173 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /sync/changes:
+    get:
+      operationId: getSyncChanges
+      tags:
+        - sync
+      summary: Дельта-синхронизация структуры и справочников
+      description: Возвращает факультеты, общежития, учебные годы, группы, студентов (без персональных телефонов), типы отчётов и причины отсутствия, изменённые после `updated_since` (или полный снимок, если `updated_since` не передан).
+      parameters:
+        - name: updated_since
+          in: query
+          required: false
+          description: Метка времени предыдущей синхронизации (RFC 3339).
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Снимок или дельта изменений с серверной меткой времени `server_time`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncChangesResponse'
+        '400':
+          description: Некорректный формат `updated_since`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /apk/latest:
+    get:
+      operationId: getLatestApk
+      tags:
+        - apk
+      security: []
+      summary: Информация о последней версии приложения
+      description: Возвращает метаданные актуального релиза, минимально поддерживаемую версию и ссылку на скачивание. Публичный эндпоинт.
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AppPlatform'
+      responses:
+        '200':
+          description: Актуальный релиз приложения.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppRelease'
+        '400':
+          description: Некорректная платформа.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Опубликованные релизы отсутствуют.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /apk/releases:
+    post:
+      operationId: publishApkRelease
+      tags:
+        - apk
+      summary: Опубликовать новый релиз мобильного приложения
+      description: Загружает APK-файл и/или ссылку на релиз с указанием версии и минимально поддерживаемой версии. Доступно при наличии права `structure:write`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - version_code
+                - version_name
+              properties:
+                platform:
+                  $ref: '#/components/schemas/AppPlatform'
+                version_code:
+                  type: integer
+                  minimum: 1
+                version_name:
+                  type: string
+                min_version_code:
+                  type: integer
+                  minimum: 1
+                download_url:
+                  type: string
+                release_notes:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Релиз опубликован.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppRelease'
+        '400':
+          description: Ошибка валидации параметров релиза.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Не авторизован.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Недостаточно прав.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Версия с таким `version_code` для выбранной платформы уже существует.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Размер файла превышает допустимый лимит (100 МБ).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /apk/releases/{id}/download:
+    get:
+      operationId: downloadApkRelease
+      tags:
+        - apk
+      security: []
+      summary: Скачать APK-файл релиза
+      description: Отдаёт бинарный файл APK опубликованного релиза с собственного сервера. Публичный эндпоинт.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Файл APK для установки.
+          content:
+            application/vnd.android.package-archive:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Файл релиза не найден.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   securitySchemes:
     bearerAuth:
@@ -3967,6 +4150,10 @@ components:
           type: string
           description: Пароль.
           minLength: 1
+        include_refresh_token:
+          type: boolean
+          default: false
+          description: Вернуть refresh_token в теле ответа (для мобильных клиентов).
     LoginResponse:
       type: object
       required:
@@ -3986,6 +4173,9 @@ components:
           description: Время жизни access-токена в секундах.
           examples:
             - 900
+        refresh_token:
+          type: string
+          description: Выдаётся мобильным клиентам при `include_refresh_token=true` или обновлении через тело запроса.
     MeResponse:
       type: object
       required:
@@ -6414,6 +6604,12 @@ components:
           type: boolean
         sort_order:
           type: integer
+    RefreshTokenRequest:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          description: Refresh-токен мобильного клиента (если не используется httpOnly cookie).
     TransferDormitoryStudentsRequest:
       type: object
       properties:
@@ -6497,3 +6693,331 @@ components:
             - 'null'
         document_provided:
           type: boolean
+    SyncFaculty:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - is_active
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        is_active:
+          type: boolean
+        dormitory_check_mode:
+          type:
+            - string
+            - 'null'
+        default_duration_years:
+          type:
+            - integer
+            - 'null'
+        updated_at:
+          type: string
+          format: date-time
+    SyncDormitory:
+      type: object
+      required:
+        - id
+        - name
+        - is_active
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        is_active:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    SyncAcademicYear:
+      type: object
+      required:
+        - id
+        - name
+        - start_year
+        - starts_at
+        - ends_at
+        - is_current
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        start_year:
+          type: integer
+        starts_at:
+          type: string
+          format: date
+        ends_at:
+          type: string
+          format: date
+        is_current:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    SyncStudyGroup:
+      type: object
+      required:
+        - id
+        - faculty_id
+        - name
+        - admission_year
+        - course
+        - effective_duration_years
+        - shift
+        - status
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        faculty_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        admission_year:
+          type: integer
+        course:
+          type: integer
+        duration_years:
+          type:
+            - integer
+            - 'null'
+        effective_duration_years:
+          type: integer
+        shift:
+          type: string
+        curator_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        status:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    SyncStudent:
+      type: object
+      description: Облегчённая запись студента для офлайн-кеша мобильного клиента (без телефона согласно §5).
+      required:
+        - id
+        - full_name
+        - student_card_number
+        - group_id
+        - is_group_leader
+        - status
+        - is_active
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        student_card_number:
+          type: string
+        group_id:
+          type: string
+          format: uuid
+        is_group_leader:
+          type: boolean
+        dormitory_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        dormitory_room:
+          type:
+            - string
+            - 'null'
+        status:
+          type: string
+        is_active:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    SyncReportType:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - requires_title
+        - dormitory_only
+        - expected_daily
+        - weekdays
+        - allow_multiple_per_day
+        - is_active
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        faculty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        requires_title:
+          type: boolean
+        dormitory_only:
+          type: boolean
+        expected_daily:
+          type: boolean
+        due_time:
+          type:
+            - string
+            - 'null'
+        weekdays:
+          type: array
+          items:
+            type: integer
+        allow_multiple_per_day:
+          type: boolean
+        is_active:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    SyncAbsenceReason:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - requires_document
+        - requires_comment
+        - counts_as_absence
+        - sort_order
+        - is_active
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        requires_document:
+          type: boolean
+        requires_comment:
+          type: boolean
+        counts_as_absence:
+          type: boolean
+        sort_order:
+          type: integer
+        is_active:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    SyncChangesResponse:
+      type: object
+      required:
+        - server_time
+        - full_sync
+        - faculties
+        - dormitories
+        - academic_years
+        - study_groups
+        - students
+        - report_types
+        - absence_reasons
+      properties:
+        server_time:
+          type: string
+          format: date-time
+          description: Текущее серверное время (UTC) для сохранения в качестве следующего `updated_since`.
+        full_sync:
+          type: boolean
+        faculties:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncFaculty'
+        dormitories:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncDormitory'
+        academic_years:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncAcademicYear'
+        study_groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncStudyGroup'
+        students:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncStudent'
+        report_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncReportType'
+        absence_reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncAbsenceReason'
+    AppPlatform:
+      type: string
+      enum:
+        - android
+        - ios
+    AppRelease:
+      type: object
+      required:
+        - id
+        - platform
+        - version_code
+        - version_name
+        - min_version_code
+        - download_url
+        - sha256
+        - release_notes
+        - file_size_bytes
+        - published_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: '#/components/schemas/AppPlatform'
+        version_code:
+          type: integer
+        version_name:
+          type: string
+        min_version_code:
+          type: integer
+        download_url:
+          type: string
+        sha256:
+          type: string
+        release_notes:
+          type: string
+        file_size_bytes:
+          type: integer
+        published_at:
+          type: string
+          format: date-time

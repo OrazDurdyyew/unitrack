@@ -1,0 +1,175 @@
+# Раздача релизов мобильного приложения и контроль минимальной версии.
+
+apkLatest:
+  get:
+    operationId: getLatestApk
+    tags: [apk]
+    security: []
+    summary: Информация о последней версии приложения
+    description: Возвращает метаданные актуального релиза, минимально поддерживаемую версию и ссылку на скачивание. Публичный эндпоинт.
+    parameters:
+      - name: platform
+        in: query
+        required: false
+        schema:
+          $ref: "#/AppPlatform"
+    responses:
+      "200":
+        description: Актуальный релиз приложения.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AppRelease"
+      "400":
+        description: Некорректная платформа.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "404":
+        description: Опубликованные релизы отсутствуют.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+apkReleases:
+  post:
+    operationId: publishApkRelease
+    tags: [apk]
+    summary: Опубликовать новый релиз мобильного приложения
+    description: Загружает APK-файл и/или ссылку на релиз с указанием версии и минимально поддерживаемой версии. Доступно при наличии права `structure:write`.
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [version_code, version_name]
+            properties:
+              platform:
+                $ref: "#/AppPlatform"
+              version_code:
+                type: integer
+                minimum: 1
+              version_name:
+                type: string
+              min_version_code:
+                type: integer
+                minimum: 1
+              download_url:
+                type: string
+              release_notes:
+                type: string
+              file:
+                type: string
+                format: binary
+    responses:
+      "201":
+        description: Релиз опубликован.
+        content:
+          application/json:
+            schema:
+              $ref: "#/AppRelease"
+      "400":
+        description: Ошибка валидации параметров релиза.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "401":
+        description: Не авторизован.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "403":
+        description: Недостаточно прав.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "409":
+        description: Версия с таким `version_code` для выбранной платформы уже существует.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+      "413":
+        description: Размер файла превышает допустимый лимит (100 МБ).
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+apkReleaseDownload:
+  get:
+    operationId: downloadApkRelease
+    tags: [apk]
+    security: []
+    summary: Скачать APK-файл релиза
+    description: Отдаёт бинарный файл APK опубликованного релиза с собственного сервера. Публичный эндпоинт.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Файл APK для установки.
+        content:
+          application/vnd.android.package-archive:
+            schema:
+              type: string
+              format: binary
+      "404":
+        description: Файл релиза не найден.
+        content:
+          application/problem+json:
+            schema:
+              $ref: ../components/problem.yaml#/Problem
+
+AppPlatform:
+  type: string
+  enum: [android, ios]
+
+AppRelease:
+  type: object
+  required:
+    [
+      id,
+      platform,
+      version_code,
+      version_name,
+      min_version_code,
+      download_url,
+      sha256,
+      release_notes,
+      file_size_bytes,
+      published_at,
+    ]
+  properties:
+    id:
+      type: string
+      format: uuid
+    platform:
+      $ref: "#/AppPlatform"
+    version_code:
+      type: integer
+    version_name:
+      type: string
+    min_version_code:
+      type: integer
+    download_url:
+      type: string
+    sha256:
+      type: string
+    release_notes:
+      type: string
+    file_size_bytes:
+      type: integer
+    published_at:
+      type: string
+      format: date-time

@@ -14,6 +14,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AppPlatform.
+const (
+	Android AppPlatform = "android"
+	Ios     AppPlatform = "ios"
+)
+
+// Valid indicates whether the value is a known member of the AppPlatform enum.
+func (e AppPlatform) Valid() bool {
+	switch e {
+	case Android:
+		return true
+	case Ios:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AttendanceState.
 const (
 	AttendanceStateAbsent   AttendanceState = "absent"
@@ -537,6 +555,23 @@ type AcademicYear struct {
 	StartsAt  openapi_types.Date `json:"starts_at"`
 }
 
+// AppPlatform defines model for AppPlatform.
+type AppPlatform string
+
+// AppRelease defines model for AppRelease.
+type AppRelease struct {
+	DownloadUrl    string             `json:"download_url"`
+	FileSizeBytes  int                `json:"file_size_bytes"`
+	Id             openapi_types.UUID `json:"id"`
+	MinVersionCode int                `json:"min_version_code"`
+	Platform       AppPlatform        `json:"platform"`
+	PublishedAt    time.Time          `json:"published_at"`
+	ReleaseNotes   string             `json:"release_notes"`
+	Sha256         string             `json:"sha256"`
+	VersionCode    int                `json:"version_code"`
+	VersionName    string             `json:"version_name"`
+}
+
 // AttendanceState Состояние студента в строке отчёта.
 type AttendanceState string
 
@@ -1022,6 +1057,9 @@ type InstitutionSettings struct {
 
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
+	// IncludeRefreshToken Вернуть refresh_token в теле ответа (для мобильных клиентов).
+	IncludeRefreshToken *bool `json:"include_refresh_token,omitempty"`
+
 	// Password Пароль.
 	Password string `json:"password"`
 
@@ -1039,8 +1077,11 @@ type LoginResponse struct {
 	// ExpiresIn Время жизни access-токена в секундах.
 	//
 	// Examples: 900
-	ExpiresIn int                    `json:"expires_in"`
-	TokenType LoginResponseTokenType `json:"token_type"`
+	ExpiresIn int `json:"expires_in"`
+
+	// RefreshToken Выдаётся мобильным клиентам при `include_refresh_token=true` или обновлении через тело запроса.
+	RefreshToken *string                `json:"refresh_token,omitempty"`
+	TokenType    LoginResponseTokenType `json:"token_type"`
 }
 
 // LoginResponseTokenType defines model for LoginResponse.TokenType.
@@ -1190,6 +1231,12 @@ type ReasonsSummaryResponse struct {
 	Items         []ReasonStatItem   `json:"items"`
 	OtherComments []OtherCommentItem `json:"other_comments"`
 	TotalAbsences int                `json:"total_absences"`
+}
+
+// RefreshTokenRequest defines model for RefreshTokenRequest.
+type RefreshTokenRequest struct {
+	// RefreshToken Refresh-токен мобильного клиента (если не используется httpOnly cookie).
+	RefreshToken *string `json:"refresh_token,omitempty"`
 }
 
 // RejectChangeRequestInput defines model for RejectChangeRequestInput.
@@ -1501,6 +1548,109 @@ type StudyGroupStatus string
 
 // StudyShift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
 type StudyShift string
+
+// SyncAbsenceReason defines model for SyncAbsenceReason.
+type SyncAbsenceReason struct {
+	Code             string             `json:"code"`
+	CountsAsAbsence  bool               `json:"counts_as_absence"`
+	Id               openapi_types.UUID `json:"id"`
+	IsActive         bool               `json:"is_active"`
+	Name             string             `json:"name"`
+	RequiresComment  bool               `json:"requires_comment"`
+	RequiresDocument bool               `json:"requires_document"`
+	SortOrder        int                `json:"sort_order"`
+	UpdatedAt        time.Time          `json:"updated_at"`
+}
+
+// SyncAcademicYear defines model for SyncAcademicYear.
+type SyncAcademicYear struct {
+	EndsAt    openapi_types.Date `json:"ends_at"`
+	Id        openapi_types.UUID `json:"id"`
+	IsCurrent bool               `json:"is_current"`
+	Name      string             `json:"name"`
+	StartYear int                `json:"start_year"`
+	StartsAt  openapi_types.Date `json:"starts_at"`
+	UpdatedAt time.Time          `json:"updated_at"`
+}
+
+// SyncChangesResponse defines model for SyncChangesResponse.
+type SyncChangesResponse struct {
+	AbsenceReasons []SyncAbsenceReason `json:"absence_reasons"`
+	AcademicYears  []SyncAcademicYear  `json:"academic_years"`
+	Dormitories    []SyncDormitory     `json:"dormitories"`
+	Faculties      []SyncFaculty       `json:"faculties"`
+	FullSync       bool                `json:"full_sync"`
+	ReportTypes    []SyncReportType    `json:"report_types"`
+
+	// ServerTime Текущее серверное время (UTC) для сохранения в качестве следующего `updated_since`.
+	ServerTime  time.Time        `json:"server_time"`
+	Students    []SyncStudent    `json:"students"`
+	StudyGroups []SyncStudyGroup `json:"study_groups"`
+}
+
+// SyncDormitory defines model for SyncDormitory.
+type SyncDormitory struct {
+	Id        openapi_types.UUID `json:"id"`
+	IsActive  bool               `json:"is_active"`
+	Name      string             `json:"name"`
+	UpdatedAt time.Time          `json:"updated_at"`
+}
+
+// SyncFaculty defines model for SyncFaculty.
+type SyncFaculty struct {
+	Code                 string             `json:"code"`
+	DefaultDurationYears *int               `json:"default_duration_years,omitempty"`
+	DormitoryCheckMode   *string            `json:"dormitory_check_mode,omitempty"`
+	Id                   openapi_types.UUID `json:"id"`
+	IsActive             bool               `json:"is_active"`
+	Name                 string             `json:"name"`
+	UpdatedAt            time.Time          `json:"updated_at"`
+}
+
+// SyncReportType defines model for SyncReportType.
+type SyncReportType struct {
+	AllowMultiplePerDay bool                `json:"allow_multiple_per_day"`
+	Code                string              `json:"code"`
+	DormitoryOnly       bool                `json:"dormitory_only"`
+	DueTime             *string             `json:"due_time,omitempty"`
+	ExpectedDaily       bool                `json:"expected_daily"`
+	FacultyId           *openapi_types.UUID `json:"faculty_id,omitempty"`
+	Id                  openapi_types.UUID  `json:"id"`
+	IsActive            bool                `json:"is_active"`
+	Name                string              `json:"name"`
+	RequiresTitle       bool                `json:"requires_title"`
+	UpdatedAt           time.Time           `json:"updated_at"`
+	Weekdays            []int               `json:"weekdays"`
+}
+
+// SyncStudent Облегчённая запись студента для офлайн-кеша мобильного клиента (без телефона согласно §5).
+type SyncStudent struct {
+	DormitoryId       *openapi_types.UUID `json:"dormitory_id,omitempty"`
+	DormitoryRoom     *string             `json:"dormitory_room,omitempty"`
+	FullName          string              `json:"full_name"`
+	GroupId           openapi_types.UUID  `json:"group_id"`
+	Id                openapi_types.UUID  `json:"id"`
+	IsActive          bool                `json:"is_active"`
+	IsGroupLeader     bool                `json:"is_group_leader"`
+	Status            string              `json:"status"`
+	StudentCardNumber string              `json:"student_card_number"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+}
+
+// SyncStudyGroup defines model for SyncStudyGroup.
+type SyncStudyGroup struct {
+	AdmissionYear          int                 `json:"admission_year"`
+	Course                 int                 `json:"course"`
+	CuratorId              *openapi_types.UUID `json:"curator_id,omitempty"`
+	DurationYears          *int                `json:"duration_years,omitempty"`
+	EffectiveDurationYears int                 `json:"effective_duration_years"`
+	FacultyId              openapi_types.UUID  `json:"faculty_id"`
+	Id                     openapi_types.UUID  `json:"id"`
+	Name                   string              `json:"name"`
+	Shift                  string              `json:"shift"`
+	Status                 string              `json:"status"`
+	UpdatedAt              time.Time           `json:"updated_at"`
+}
 
 // TodayAnalyticsResponse defines model for TodayAnalyticsResponse.
 type TodayAnalyticsResponse struct {
@@ -1881,6 +2031,22 @@ type GetTodayAnalyticsParams struct {
 	IncludeDrafts *bool               `form:"include_drafts,omitempty" json:"include_drafts,omitempty"`
 }
 
+// GetLatestApkParams defines parameters for GetLatestApk.
+type GetLatestApkParams struct {
+	Platform *AppPlatform `form:"platform,omitempty" json:"platform,omitempty"`
+}
+
+// PublishApkReleaseMultipartBody defines parameters for PublishApkRelease.
+type PublishApkReleaseMultipartBody struct {
+	DownloadUrl    *string             `json:"download_url,omitempty"`
+	File           *openapi_types.File `json:"file,omitempty"`
+	MinVersionCode *int                `json:"min_version_code,omitempty"`
+	Platform       *AppPlatform        `json:"platform,omitempty"`
+	ReleaseNotes   *string             `json:"release_notes,omitempty"`
+	VersionCode    int                 `json:"version_code"`
+	VersionName    string              `json:"version_name"`
+}
+
 // ListAuditLogParams defines parameters for ListAuditLog.
 type ListAuditLogParams struct {
 	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
@@ -2220,6 +2386,12 @@ type UpdateStudyGroupParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// GetSyncChangesParams defines parameters for GetSyncChanges.
+type GetSyncChangesParams struct {
+	// UpdatedSince Метка времени предыдущей синхронизации (RFC 3339).
+	UpdatedSince *time.Time `form:"updated_since,omitempty" json:"updated_since,omitempty"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// Cursor Курсор пагинации, полученный из `next_cursor` предыдущего ответа.
@@ -2290,8 +2462,17 @@ type PreviewRolloverAcademicYearJSONRequestBody = RolloverPreviewRequest
 // UpdateAcademicYearJSONRequestBody defines body for UpdateAcademicYear for application/json ContentType.
 type UpdateAcademicYearJSONRequestBody = UpdateAcademicYearRequest
 
+// PublishApkReleaseMultipartRequestBody defines body for PublishApkRelease for multipart/form-data ContentType.
+type PublishApkReleaseMultipartRequestBody PublishApkReleaseMultipartBody
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
+
+// LogoutJSONRequestBody defines body for Logout for application/json ContentType.
+type LogoutJSONRequestBody = RefreshTokenRequest
+
+// RefreshTokenJSONRequestBody defines body for RefreshToken for application/json ContentType.
+type RefreshTokenJSONRequestBody = RefreshTokenRequest
 
 // CreateChangeRequestJSONRequestBody defines body for CreateChangeRequest for application/json ContentType.
 type CreateChangeRequestJSONRequestBody = CreateChangeRequestInput
@@ -2454,6 +2635,15 @@ type ServerInterface interface {
 	// GetTodayAnalytics Оперативная сводка за день
 	// (GET /analytics/today)
 	GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params GetTodayAnalyticsParams)
+	// GetLatestApk Информация о последней версии приложения
+	// (GET /apk/latest)
+	GetLatestApk(w http.ResponseWriter, r *http.Request, params GetLatestApkParams)
+	// PublishApkRelease Опубликовать новый релиз мобильного приложения
+	// (POST /apk/releases)
+	PublishApkRelease(w http.ResponseWriter, r *http.Request)
+	// DownloadApkRelease Скачать APK-файл релиза
+	// (GET /apk/releases/{id}/download)
+	DownloadApkRelease(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListAuditLog Журнал аудита
 	// (GET /audit)
 	ListAuditLog(w http.ResponseWriter, r *http.Request, params ListAuditLogParams)
@@ -2652,6 +2842,9 @@ type ServerInterface interface {
 	// ListStudyGroupNameHistory История переименований учебной группы
 	// (GET /study-groups/{id}/name-history)
 	ListStudyGroupNameHistory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetSyncChanges Дельта-синхронизация структуры и справочников
+	// (GET /sync/changes)
+	GetSyncChanges(w http.ResponseWriter, r *http.Request, params GetSyncChangesParams)
 	// ListUsers Список пользователей
 	// (GET /users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
@@ -2799,6 +2992,24 @@ func (_ Unimplemented) ListRiskStudents(w http.ResponseWriter, r *http.Request, 
 // GetTodayAnalytics Оперативная сводка за день
 // (GET /analytics/today)
 func (_ Unimplemented) GetTodayAnalytics(w http.ResponseWriter, r *http.Request, params GetTodayAnalyticsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetLatestApk Информация о последней версии приложения
+// (GET /apk/latest)
+func (_ Unimplemented) GetLatestApk(w http.ResponseWriter, r *http.Request, params GetLatestApkParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PublishApkRelease Опубликовать новый релиз мобильного приложения
+// (POST /apk/releases)
+func (_ Unimplemented) PublishApkRelease(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DownloadApkRelease Скачать APK-файл релиза
+// (GET /apk/releases/{id}/download)
+func (_ Unimplemented) DownloadApkRelease(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3195,6 +3406,12 @@ func (_ Unimplemented) UpdateStudyGroup(w http.ResponseWriter, r *http.Request, 
 // ListStudyGroupNameHistory История переименований учебной группы
 // (GET /study-groups/{id}/name-history)
 func (_ Unimplemented) ListStudyGroupNameHistory(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetSyncChanges Дельта-синхронизация структуры и справочников
+// (GET /sync/changes)
+func (_ Unimplemented) GetSyncChanges(w http.ResponseWriter, r *http.Request, params GetSyncChangesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4268,6 +4485,79 @@ func (siw *ServerInterfaceWrapper) GetTodayAnalytics(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTodayAnalytics(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLatestApk operation middleware
+func (siw *ServerInterfaceWrapper) GetLatestApk(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLatestApkParams
+
+	// ------------- Optional query parameter "platform" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLatestApk(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PublishApkRelease operation middleware
+func (siw *ServerInterfaceWrapper) PublishApkRelease(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PublishApkRelease(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadApkRelease operation middleware
+func (siw *ServerInterfaceWrapper) DownloadApkRelease(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadApkRelease(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6832,6 +7122,39 @@ func (siw *ServerInterfaceWrapper) ListStudyGroupNameHistory(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
+// GetSyncChanges operation middleware
+func (siw *ServerInterfaceWrapper) GetSyncChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSyncChangesParams
+
+	// ------------- Optional query parameter "updated_since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "updated_since", r.URL.Query(), &params.UpdatedSince, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "updated_since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "updated_since", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSyncChanges(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -7538,6 +7861,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/settings/student-removal-reasons/{id}", wrapper.UpdateStudentRemovalReason)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/sync/changes", wrapper.GetSyncChanges)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/apk/latest", wrapper.GetLatestApk)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/apk/releases", wrapper.PublishApkRelease)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/apk/releases/{id}/download", wrapper.DownloadApkRelease)
 	})
 
 	return r

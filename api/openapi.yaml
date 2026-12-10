@@ -42,6 +42,10 @@ tags:
     description: Шаблоны и двухэтапный импорт студентов, учебных групп и пользователей (.xlsx / CSV).
   - name: settings
     description: Настройки университета, дополнительные поля карточек и матрица прав ролей.
+  - name: sync
+    description: Дельта-синхронизация справочников и структуры для офлайн-клиентов.
+  - name: apk
+    description: Раздача релизов мобильного приложения и контроль минимальной версии.
 
 paths:
   /health:
@@ -178,6 +182,14 @@ paths:
     $ref: ./paths/settings.yaml#/settingsStudentRemovalReasons
   /settings/student-removal-reasons/{id}:
     $ref: ./paths/settings.yaml#/settingsStudentRemovalReasonById
+  /sync/changes:
+    $ref: ./paths/sync.yaml#/syncChanges
+  /apk/latest:
+    $ref: ./paths/apk.yaml#/apkLatest
+  /apk/releases:
+    $ref: ./paths/apk.yaml#/apkReleases
+  /apk/releases/{id}/download:
+    $ref: ./paths/apk.yaml#/apkReleaseDownload
 
 components:
   securitySchemes:

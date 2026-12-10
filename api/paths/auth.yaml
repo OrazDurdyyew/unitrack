@@ -37,7 +37,13 @@ refresh:
     security: []
     tags: [auth]
     summary: Обновление токена
-    description: Принимает refresh-токен из httpOnly cookie, возвращает новый access-токен и ротирует refresh-токен.
+    description: Принимает refresh-токен из httpOnly cookie (веб) или JSON-тела (мобильные клиенты), возвращает новый access-токен и ротирует refresh-токен.
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "#/RefreshTokenRequest"
     responses:
       "200":
         description: Токен обновлён.
@@ -57,7 +63,13 @@ logout:
     operationId: logout
     tags: [auth]
     summary: Выход из системы
-    description: Отзывает текущий refresh-токен. Access-токен истекает самостоятельно через 15 минут.
+    description: Отзывает текущий refresh-токен (из cookie или JSON-тела). Access-токен истекает самостоятельно через 15 минут.
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "#/RefreshTokenRequest"
     responses:
       "204":
         description: Выход выполнен.
@@ -100,6 +112,17 @@ LoginRequest:
       type: string
       description: Пароль.
       minLength: 1
+    include_refresh_token:
+      type: boolean
+      default: false
+      description: Вернуть refresh_token в теле ответа (для мобильных клиентов).
+
+RefreshTokenRequest:
+  type: object
+  properties:
+    refresh_token:
+      type: string
+      description: Refresh-токен мобильного клиента (если не используется httpOnly cookie).
 
 LoginResponse:
   type: object
@@ -115,6 +138,9 @@ LoginResponse:
       type: integer
       description: Время жизни access-токена в секундах.
       examples: [900]
+    refresh_token:
+      type: string
+      description: Выдаётся мобильным клиентам при `include_refresh_token=true` или обновлении через тело запроса.
 
 MeResponse:
   type: object
