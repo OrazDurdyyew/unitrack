@@ -1681,11 +1681,8 @@ export interface components {
             username: string;
             /** @description Пароль. */
             password: string;
-            /**
-             * @description Вернуть refresh_token в теле ответа (для мобильных клиентов).
-             * @default false
-             */
-            include_refresh_token: boolean;
+            /** @description Вернуть refresh_token в теле ответа (по умолчанию false; для мобильных клиентов). */
+            include_refresh_token?: boolean;
         };
         LoginResponse: {
             /** @description JWT access-токен (15 минут). */

@@ -4152,8 +4152,7 @@ components:
           minLength: 1
         include_refresh_token:
           type: boolean
-          default: false
-          description: Вернуть refresh_token в теле ответа (для мобильных клиентов).
+          description: Вернуть refresh_token в теле ответа (по умолчанию false; для мобильных клиентов).
     LoginResponse:
       type: object
       required:

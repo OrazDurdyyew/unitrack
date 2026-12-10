@@ -19,13 +19,13 @@
   - Коммиты: `140ff8d` (план и статус ревизии), `0c74506` (`FacultiesTab.vue`, `curators:assign`, `EditUserDialog.vue`), `0601e22` (поля общежития студента и `DormitoryCheckPage.vue`), `a5a3a87` (`HomePage.vue`, `HomePage.test.ts`), `f80bde3` + `4fd4ffa` (контракт и транзакционный перевод на новый учебный год `POST /academic-years/rollover`), `910ad74` (ревизия этапа 4).
   - GitHub Actions CI зелёный: `backend #7` (`910ad74`, `golangci-lint`, `go test -race -count=1 ./...` на PostgreSQL 17, `docker build`), `web #6` (`910ad74`, `design`, `lint`, 29/29 `vitest`, `build`), `contract #9` (`910ad74`).
 
-## В работе — Этап 5: учебный календарь, аналитика §4.7, карточка студента и импорт/экспорт `.xlsx` (ожидает CI)
+- **Этап 5: учебный календарь, аналитика §4.7, карточка студента и импорт/экспорт `.xlsx` — проверено (2026-12-04):**
 
-- План `docs/superpowers/plans/2026-12-04-stage-5-analytics-calendar-xlsx.md`, ревизия `docs/reviews/2026-12-04-stage-5-review.md`:
-  - интерфейс учебного календаря (`CalendarTab.vue`) и тесты `calendar` — коммит `0ef375f`;
-  - контракт и реализация расширенной аналитики §4.7 (динамика, причины, дисциплина по `due_time` и календарю, экспорт `.xlsx`, карточка студента `/students/:id`) — коммиты `0f45995`, `8979098`;
-  - контракт и реализация шаблонов и двухэтапного импорта `.xlsx` (студенты, группы, пользователи) — коммиты `75e877a`, `5c98fba`.
-- Статус: написано, локальные проверки (`go vet`, `go test -count=1 ./...` на PostgreSQL 17, `design`, `redocly`, `web:lint`, 29/29 `vitest`, `vite build`) и ревизия зелёные; ожидает подтверждения GitHub Actions CI (`golangci-lint`, `go test -race`) после `git push`.
+  - План `docs/superpowers/plans/2026-12-04-stage-5-analytics-calendar-xlsx.md`, ревизия `docs/reviews/2026-12-04-stage-5-review.md`:
+    - интерфейс учебного календаря (`CalendarTab.vue`) и тесты `calendar` — коммит `0ef375f`;
+    - контракт и реализация расширенной аналитики §4.7 (динамика, причины, дисциплина по `due_time` и календарю, экспорт `.xlsx`, карточка студента `/students/:id`) — коммиты `0f45995`, `8979098`;
+    - контракт и реализация шаблонов и двухэтапного импорта `.xlsx` (студенты, группы, пользователи) — коммиты `75e877a`, `5c98fba`.
+  - Проверено в локальных прогонах (`go test -count=1 ./...` на PostgreSQL 17, `design`, `redocly`, `web:lint`, `vitest`, `vite build`) и последующими прогонами GitHub Actions CI (`backend`, `web`, `contract`).
 
 - **Улучшения UX и структуры (2026-12-05):**
   - Понятная группировка прав ролей (`c9ef05b`);
@@ -83,10 +83,14 @@
   - Исправлен `UiSelect.vue` (`:body-lock="false"`, `side="bottom"`, `collisionPadding="12"`, ограничение высоты и внутренняя прокрутка списка, кнопки `SelectScrollUpButton`/`SelectScrollDownButton`), `reset.css` (`min-height: 100%`), прокручиваемое тело в `UiDialog.vue`, реактивные `dormModeOptions` в `InstitutionTab.vue` и добавлен тест `UiSelect.test.ts` (`38/38 vitest`, 14 файлов, `web` CI `9a81b53` зелёный).
 - **Полная двуязычная локализация ошибок, предупреждений и уведомлений (2026-12-10):**
   - В `ru.json`, `tk.json` и `localizer/index.ts` добавлены переводы всех ошибок импорта (полей и сообщений сервера), ошибок валидации создания отчётов и серверных уведомлений (`change_request_approved`/`rejected`, тела уведомлений), подключённые в `ImportStudentsDialog.vue`, `CreateReportDialog.vue`, `NotificationsButton.vue`, `AbsentTodayPanel.vue`, `StudentDetailPage.vue`, `ReportTypesTab.vue` и `health.ts`. Добавлен тест `localizer.test.ts` (`40/40 vitest`, 15 файлов).
+- **Мобильная готовность сервера (`sync`, `apk`, `refresh_token`), генераторы токенов Kotlin/Swift и нулевой уровень предупреждений ESLint (2026-12-10):**
+  - Миграция `00017_app_releases.sql` и контракты OpenAPI (`08c94f7` + опциональность `include_refresh_token` в `auth.yaml`): добавлены `include_refresh_token` в `/auth/login`, передача `refresh_token` в теле `/auth/refresh` и `/auth/logout`, эндпоинт дельта-синхронизации `GET /api/v1/sync/changes` и эндпоинты релизов `GET /api/v1/apk/latest`, `POST /api/v1/apk/releases`, `GET /api/v1/apk/releases/{id}/download`.
+  - Бэкенд: реализованы модули `internal/sync` (дельта-срез по `updated_at`, изоляция областей `faculty`/`own_groups`, без `students.phone`), `internal/apk` (публикация, SHA-256, выдача бинарного APK и middleware `EnforceMinVersion` с `HTTP 426 Upgrade Required` по заголовку `X-App-Version-Code`), поддержка мобильного `refresh_token` в `auth` и интеграционные тесты (`sync`, `apk`, `api`).
+  - Дизайн-токены и веб-панель: в `design/build-tokens.mjs` добавлены генераторы `tokensToKotlin` (`design/generated/UniTrackTokens.kt`) и `tokensToSwift` (`design/generated/UniTrackTokens.swift`) с юнит-тестами (`7/7 node --test`); устранены предупреждения ESLint в `web/src/shared/lib/access/access.test.ts` (`web:lint` — 0 ошибок и 0 предупреждений, `40/40 vitest`, `vite build` зелёные).
 
 ## Следующее (по отдельным планам этапов)
 
-1. **Блок 4 (Этапы 7–9):** Android offline-first клиент и серверные модули `sync` и `apk`, а также опциональные браузерные Playwright E2E-тесты.
+1. **Мобильные клиенты (Этапы 7–9):** offline-first приложения Android (Kotlin + Jetpack Compose) и iOS поверх готовых контрактов `sync`/`apk`/мобильной авторизации и сгенерированных дизайн-токенов, а также опциональные браузерные Playwright E2E-тесты.
 2. Открытые вопросы к заказчику — проектный документ §14.
 
 ## Особенности локальной среды (не правила проекта)
