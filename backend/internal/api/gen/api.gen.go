@@ -1057,7 +1057,7 @@ type InstitutionSettings struct {
 
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
-	// IncludeRefreshToken Вернуть refresh_token в теле ответа (для мобильных клиентов).
+	// IncludeRefreshToken Вернуть refresh_token в теле ответа (по умолчанию false; для мобильных клиентов).
 	IncludeRefreshToken *bool `json:"include_refresh_token,omitempty"`
 
 	// Password Пароль.
