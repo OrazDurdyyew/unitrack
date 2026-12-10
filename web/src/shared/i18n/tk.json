@@ -24,6 +24,7 @@
     "loadError": "Maglumatlary ýükläp bolmady",
     "all": "Ählisi",
     "back": "Yza",
+    "backTo": "Yza: {target}",
     "yes": "Hawa",
     "no": "Ýok",
     "exportCsv": "CSV ýükle",

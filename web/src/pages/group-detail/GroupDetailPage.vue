@@ -82,11 +82,6 @@ const curatorLabel = computed(() => {
   return cu ? localizeUserName(cu.full_name, cu.username) : '—';
 });
 
-const backTarget = computed(() => {
-  const fid = group.data.value?.faculty_id;
-  return fid ? { name: 'groups', query: { faculty_id: fid } } : { name: 'groups' };
-});
-
 function goNextPage(): void {
   if (hasMore.value && nextCursor.value) {
     cursorStack.value = [...cursorStack.value, nextCursor.value];
@@ -125,12 +120,6 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
 
 <template>
   <main class="group-detail-page">
-    <div class="group-detail-page__back">
-      <RouterLink class="group-detail-page__back-link" :to="backTarget">
-        {{ t('common.back') }}
-      </RouterLink>
-    </div>
-
     <div v-if="group.isPending.value" class="group-detail-page__state">
       <UiSpinner />
     </div>
@@ -318,13 +307,6 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
   flex-direction: column;
   gap: var(--space-4);
   max-width: 1120px;
-}
-
-.group-detail-page__back-link {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-green-700);
-  text-decoration: none;
 }
 
 .group-detail-page__state {

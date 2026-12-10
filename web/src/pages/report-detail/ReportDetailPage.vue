@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import { useChangeRequestsQuery } from '@/entities/change-request';
 import {
@@ -269,12 +269,6 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
 
 <template>
   <main class="report-detail">
-    <div class="report-detail__back">
-      <RouterLink class="report-detail__back-link" to="/reports">
-        {{ t('common.back') }}
-      </RouterLink>
-    </div>
-
     <div v-if="detail.isPending.value" class="report-detail__state">
       <UiSpinner />
     </div>
@@ -589,16 +583,6 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
 <style scoped>
 .report-detail {
   max-width: 960px;
-}
-
-.report-detail__back {
-  margin-bottom: var(--space-3);
-}
-
-.report-detail__back-link {
-  font-size: var(--font-size-sm);
-  color: var(--color-ink-500);
-  text-decoration: none;
 }
 
 .report-detail__state {

@@ -56,12 +56,6 @@ function stateTone(state: string): 'ok' | 'wait' | 'danger' | 'neutral' {
 
 <template>
   <main class="student-detail-page">
-    <div class="student-detail-page__back">
-      <RouterLink class="student-detail-page__back-link" to="/students">
-        {{ t('common.back') }}
-      </RouterLink>
-    </div>
-
     <div v-if="student.isPending.value" class="student-detail-page__state">
       <UiSpinner />
     </div>
@@ -205,13 +199,6 @@ function stateTone(state: string): 'ok' | 'wait' | 'danger' | 'neutral' {
   flex-direction: column;
   gap: var(--space-4);
   max-width: 1120px;
-}
-
-.student-detail-page__back-link {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-green-700);
-  text-decoration: none;
 }
 
 .student-detail-page__state {

@@ -6,13 +6,20 @@ import { RouterLink, useRoute } from 'vue-router';
 import { resolveInstitutionLogoUrl, useInstitutionSettingsQuery } from '@/entities/settings';
 import { useAccess } from '@/shared/lib/access';
 
+import AppShellBackButton from './AppShellBackButton.vue';
 import AppShellFooter from './AppShellFooter.vue';
+import { useBackNavigation } from './back-navigation';
 
 const { t } = useI18n();
 const { can } = useAccess();
 const route = useRoute();
 const institution = useInstitutionSettingsQuery();
 const menuOpen = ref(false);
+const { canGoBack, backTargetLabelKey, goBack } = useBackNavigation();
+
+const backTargetLabel = computed(() =>
+  backTargetLabelKey.value ? t(backTargetLabelKey.value) : '',
+);
 
 const brandName = computed(() => institution.data.value?.institution_short_name ?? t('app.name'));
 const brandInstitute = computed(
@@ -42,7 +49,14 @@ watch(
         </svg>
       </button>
       <img v-if="logoUrl" :src="logoUrl" :alt="brandName" class="app-shell__topbar-logo" />
-      <strong class="app-shell__brand-name">{{ brandName }}</strong>
+      <strong class="app-shell__brand-name app-shell__topbar-brand">{{ brandName }}</strong>
+      <AppShellBackButton
+        v-if="canGoBack"
+        compact
+        :target-label="backTargetLabel"
+        class="app-shell__topbar-back"
+        @click="goBack"
+      />
     </header>
 
     <div v-if="menuOpen" class="app-shell__backdrop" aria-hidden="true" @click="menuOpen = false" />
@@ -159,6 +173,9 @@ watch(
     </aside>
 
     <div class="app-shell__content">
+      <div v-if="canGoBack" class="app-shell__backbar">
+        <AppShellBackButton :target-label="backTargetLabel" @click="goBack" />
+      </div>
       <slot />
     </div>
   </div>
@@ -308,6 +325,24 @@ watch(
   padding: var(--space-6);
 }
 
+.app-shell__backbar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+.app-shell__topbar-brand {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-shell__topbar-back {
+  margin-left: auto;
+}
+
 @media (width <= 860px) {
   .app-shell {
     display: flex;
@@ -352,6 +387,10 @@ watch(
 
   .app-shell__content {
     padding: var(--space-4);
+  }
+
+  .app-shell__backbar {
+    display: none;
   }
 }
 
