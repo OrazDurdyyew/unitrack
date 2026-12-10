@@ -63,7 +63,7 @@ describe('RolloverDialog', () => {
         opts.onSuccess({
           academic_year_id: 'y2',
           academic_year_name: '2027/2028',
-          max_course: 5,
+          max_course: 0,
           items: [
             {
               group_id: 'g1',
@@ -72,6 +72,7 @@ describe('RolloverDialog', () => {
               proposed_name: 'YK-301',
               current_course: 2,
               next_course: 3,
+              duration_years: 4,
               action: 'promote',
               students_count: 25,
               has_conflict: true,
@@ -108,7 +109,7 @@ describe('RolloverDialog', () => {
     await flushPromises();
 
     expect(mockPreviewMutate).toHaveBeenCalledWith(
-      { academic_year_id: 'y2', max_course: 5 },
+      { academic_year_id: 'y2', max_course: null },
       expect.any(Object),
     );
 
@@ -127,7 +128,7 @@ describe('RolloverDialog', () => {
     expect(mockRolloverMutate).toHaveBeenCalledWith(
       {
         academic_year_id: 'y2',
-        max_course: 5,
+        max_course: null,
         overrides: [{ group_id: 'g1', new_name: 'YK-301-SP' }],
       },
       expect.any(Object),
@@ -135,13 +136,13 @@ describe('RolloverDialog', () => {
     expect(wrapper.emitted('done')).toHaveLength(1);
   });
 
-  it('отправляет только выбранные group_ids при снятии галочки с группы', async () => {
+  it('отправляет group_ids и action_overrides при выборочном переводе и смене действия', async () => {
     mockPreviewMutate.mockImplementation(
       (_payload, opts: { onSuccess: (res: unknown) => void }) => {
         opts.onSuccess({
           academic_year_id: 'y2',
           academic_year_name: '2027/2028',
-          max_course: 5,
+          max_course: 0,
           items: [
             {
               group_id: 'g1',
@@ -150,6 +151,7 @@ describe('RolloverDialog', () => {
               proposed_name: 'YK-301',
               current_course: 2,
               next_course: 3,
+              duration_years: 4,
               action: 'promote',
               students_count: 25,
               has_conflict: false,
@@ -161,6 +163,7 @@ describe('RolloverDialog', () => {
               proposed_name: 'IT-201',
               current_course: 1,
               next_course: 2,
+              duration_years: 5,
               action: 'promote',
               students_count: 20,
               has_conflict: false,
@@ -175,9 +178,9 @@ describe('RolloverDialog', () => {
         opts.onSuccess({
           academic_year_id: 'y2',
           academic_year_name: '2027/2028',
-          groups_promoted: 1,
-          groups_graduated: 0,
-          students_graduated: 0,
+          groups_promoted: 0,
+          groups_graduated: 1,
+          students_graduated: 25,
         });
       },
     );
@@ -195,7 +198,9 @@ describe('RolloverDialog', () => {
     await buttonsBefore[buttonsBefore.length - 1]?.trigger('click');
     await flushPromises();
 
-    // Снимаем чекбокс со второй группы (g2); остаётся только g1.
+    // Переключаем действие g1 на «graduate» и снимаем чекбокс со второй группы (g2).
+    const actionSelects = wrapper.findAll('.rollover-dialog__action-select');
+    await actionSelects[0]?.setValue('graduate');
     const rowCheckboxes = wrapper.findAll('tbody input[type="checkbox"]');
     expect(rowCheckboxes).toHaveLength(2);
     await rowCheckboxes[1]?.trigger('change');
@@ -208,7 +213,8 @@ describe('RolloverDialog', () => {
     expect(mockRolloverMutate).toHaveBeenCalledWith(
       {
         academic_year_id: 'y2',
-        max_course: 5,
+        max_course: null,
+        action_overrides: [{ group_id: 'g1', action: 'graduate' }],
         group_ids: ['g1'],
       },
       expect.any(Object),

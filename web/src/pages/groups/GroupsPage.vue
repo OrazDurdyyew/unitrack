@@ -33,6 +33,7 @@ const search = ref('');
 const selectedFacultyId = ref(
   typeof route.query.faculty_id === 'string' ? route.query.faculty_id : '',
 );
+const selectedCourseFilter = ref('');
 const createGroupOpen = ref(false);
 const createFacultyOpen = ref(false);
 const importGroupsOpen = ref(false);
@@ -59,6 +60,41 @@ const facultyOptions = computed(() => [
     label: localizeFaculty(f.name),
   })),
 ]);
+
+const courseFilterOptions = computed(() => {
+  const courses = new Set<number>();
+  let hasGraduated = false;
+  for (const g of groups.data.value ?? []) {
+    if (g.status === 'graduated') {
+      hasGraduated = true;
+    } else if (g.status === 'active') {
+      courses.add(g.course);
+    }
+  }
+  const opts = [
+    { value: '', label: t('pages.settings.yearCourseFilterAll') },
+    ...Array.from(courses)
+      .sort((a, b) => a - b)
+      .map((c) => ({
+        value: String(c),
+        label: t('pages.settings.yearCourseChip', { course: c }),
+      })),
+  ];
+  if (hasGraduated) {
+    opts.push({ value: 'graduated', label: t('pages.settings.yearGraduatedChip') });
+  }
+  return opts;
+});
+
+const filteredGroups = computed(() => {
+  const list = groups.data.value ?? [];
+  if (!selectedCourseFilter.value) return list;
+  if (selectedCourseFilter.value === 'graduated') {
+    return list.filter((g) => g.status === 'graduated');
+  }
+  const c = Number(selectedCourseFilter.value);
+  return list.filter((g) => g.status === 'active' && g.course === c);
+});
 
 watch(
   () => route.query.faculty_id,
@@ -122,6 +158,11 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
           :label="t('pages.groups.facultyFilterLabel')"
           :options="facultyOptions"
         />
+        <UiSelect
+          v-model="selectedCourseFilter"
+          :label="t('pages.groups.courseFilterLabel')"
+          :options="courseFilterOptions"
+        />
         <UiTextField
           v-model="search"
           type="search"
@@ -136,10 +177,7 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
       <div v-else-if="groups.isError.value" class="groups-page__state">
         <UiStatus tone="danger" :label="t('common.loadError')" />
       </div>
-      <UiEmptyState
-        v-else-if="!groups.data.value || groups.data.value.length === 0"
-        :title="t('common.empty')"
-      />
+      <UiEmptyState v-else-if="filteredGroups.length === 0" :title="t('common.empty')" />
       <table v-else class="groups-page__table">
         <thead>
           <tr>
@@ -156,13 +194,22 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="g in groups.data.value" :key="g.id" class="groups-page__row">
+          <tr v-for="g in filteredGroups" :key="g.id" class="groups-page__row">
             <td class="groups-page__td groups-page__td--strong">
               <RouterLink class="groups-page__link" :to="`/groups/${g.id}`">
                 {{ g.name }}
               </RouterLink>
             </td>
-            <td class="groups-page__td groups-page__td--num">{{ g.course }}</td>
+            <td class="groups-page__td groups-page__td--num">
+              <div class="groups-page__course-cell">
+                <span>{{ `${String(g.course)} / ${String(g.effective_duration_years)}` }}</span>
+                <UiStatus
+                  v-if="g.status === 'active' && g.course >= g.effective_duration_years"
+                  tone="wait"
+                  :label="t('pages.groups.finalCourseBadge')"
+                />
+              </div>
+            </td>
             <td class="groups-page__td">{{ t(`common.shifts.${g.shift}`) }}</td>
             <td class="groups-page__td">
               <UiStatus
@@ -274,6 +321,13 @@ function statusTone(status: string): 'ok' | 'neutral' | 'wait' {
 
 .groups-page__td--num {
   font-variant-numeric: tabular-nums;
+}
+
+.groups-page__course-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
 
 .groups-page__actions {

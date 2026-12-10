@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
+import { useInstitutionSettingsQuery } from '@/entities/settings';
 import {
   useCreateFacultyMutation,
   useFacultiesQuery,
@@ -24,15 +25,19 @@ import {
 const { t } = useI18n();
 const { can } = useAccess();
 const { localizeFaculty } = useLocalizer();
+const instQuery = useInstitutionSettingsQuery();
 const facultiesQuery = useFacultiesQuery();
 const createMut = useCreateFacultyMutation();
 const updateMut = useUpdateFacultyMutation();
+
+const instDefaultDuration = computed(() => instQuery.data.value?.default_duration_years ?? 5);
 
 const dialogOpen = ref(false);
 const editingId = ref<string | null>(null);
 const code = ref('');
 const name = ref('');
 const dormMode = ref('');
+const durationYears = ref('');
 const errorMsg = ref('');
 
 const dormModeOptions = computed(() => [
@@ -41,10 +46,28 @@ const dormModeOptions = computed(() => [
   { value: 'by_room', label: t('pages.settings.dormModeByRoom') },
 ]);
 
+const durationOptions = computed(() => [
+  {
+    value: '',
+    label: t('pages.settings.facultyDurationDefault', { years: instDefaultDuration.value }),
+  },
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((years) => ({
+    value: String(years),
+    label: t('pages.settings.durationYearsValue', { years }),
+  })),
+]);
+
 function formatDormMode(mode: string | null | undefined): string {
   if (mode === 'by_group') return t('pages.settings.dormModeByGroup');
   if (mode === 'by_room') return t('pages.settings.dormModeByRoom');
   return t('pages.settings.dormModeDefault');
+}
+
+function formatDuration(years: number | null | undefined): string {
+  if (!years) {
+    return t('pages.settings.facultyDurationDefault', { years: instDefaultDuration.value });
+  }
+  return t('pages.settings.durationYearsValue', { years });
 }
 
 function openCreate(): void {
@@ -52,6 +75,7 @@ function openCreate(): void {
   code.value = '';
   name.value = '';
   dormMode.value = '';
+  durationYears.value = '';
   errorMsg.value = '';
   dialogOpen.value = true;
 }
@@ -61,6 +85,7 @@ function openEdit(f: Faculty): void {
   code.value = f.code;
   name.value = localizeFaculty(f.name);
   dormMode.value = f.dormitory_check_mode ?? '';
+  durationYears.value = f.default_duration_years ? String(f.default_duration_years) : '';
   errorMsg.value = '';
   dialogOpen.value = true;
 }
@@ -78,11 +103,17 @@ function onSave(): void {
   errorMsg.value = '';
   const finalCode = code.value.trim().toUpperCase() || slugCode(name.value.trim());
   const modeVal = dormMode.value || null;
+  const durVal = durationYears.value ? Number(durationYears.value) : null;
   if (editingId.value) {
     updateMut.mutate(
       {
         id: editingId.value,
-        body: { code: finalCode, name: name.value.trim(), dormitory_check_mode: modeVal },
+        body: {
+          code: finalCode,
+          name: name.value.trim(),
+          dormitory_check_mode: modeVal,
+          default_duration_years: durVal,
+        },
       },
       {
         onSuccess: () => {
@@ -96,7 +127,12 @@ function onSave(): void {
     return;
   }
   createMut.mutate(
-    { code: finalCode, name: name.value.trim(), dormitory_check_mode: modeVal },
+    {
+      code: finalCode,
+      name: name.value.trim(),
+      dormitory_check_mode: modeVal,
+      default_duration_years: durVal,
+    },
     {
       onSuccess: () => {
         dialogOpen.value = false;
@@ -137,6 +173,7 @@ function toggleActive(f: Faculty): void {
         <tr>
           <th class="fac-tab__th">{{ t('pages.settings.colName') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colCode') }}</th>
+          <th class="fac-tab__th">{{ t('pages.settings.colStudyDuration') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colDormCheckMode') }}</th>
           <th class="fac-tab__th">{{ t('pages.settings.colStatus') }}</th>
           <th v-if="can('structure:write') || can('groups:read')" class="fac-tab__th">
@@ -157,6 +194,7 @@ function toggleActive(f: Faculty): void {
             <span v-else>{{ localizeFaculty(f.name) }}</span>
           </td>
           <td class="fac-tab__td">{{ f.code }}</td>
+          <td class="fac-tab__td">{{ formatDuration(f.default_duration_years) }}</td>
           <td class="fac-tab__td">{{ formatDormMode(f.dormitory_check_mode) }}</td>
           <td class="fac-tab__td">
             <UiStatus
@@ -205,6 +243,11 @@ function toggleActive(f: Faculty): void {
       <form class="fac-tab__form" @submit.prevent="onSave">
         <UiTextField v-model="name" :label="t('pages.groups.facultyNameLabel')" />
         <UiTextField v-model="code" :label="t('pages.groups.facultyCodeLabel')" />
+        <UiSelect
+          v-model="durationYears"
+          :label="t('pages.settings.facultyDurationLabel')"
+          :options="durationOptions"
+        />
         <UiSelect
           v-model="dormMode"
           :label="t('pages.settings.dormCheckModeLabel')"

@@ -170,7 +170,23 @@ function studentStatusTone(status: string): 'ok' | 'wait' | 'danger' | 'neutral'
         </div>
         <div class="group-detail-page__meta-item">
           <span class="group-detail-page__label">{{ t('pages.groups.colCourse') }}</span>
-          <strong>{{ group.data.value.course }} ({{ group.data.value.admission_year }})</strong>
+          <strong>
+            {{
+              `${String(group.data.value.course)} / ${String(group.data.value.effective_duration_years)} (${String(group.data.value.admission_year)})`
+            }}
+          </strong>
+        </div>
+        <div class="group-detail-page__meta-item">
+          <span class="group-detail-page__label">{{ t('pages.groups.durationLabel') }}</span>
+          <strong>
+            {{
+              group.data.value.duration_years
+                ? t('pages.settings.durationYearsValue', { years: group.data.value.duration_years })
+                : t('pages.groups.durationInherited', {
+                    years: group.data.value.effective_duration_years,
+                  })
+            }}
+          </strong>
         </div>
         <div class="group-detail-page__meta-item">
           <span class="group-detail-page__label">{{ t('pages.groups.colShift') }}</span>

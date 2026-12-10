@@ -34,6 +34,7 @@ const maxBackdateDays = ref('7');
 const riskThreshold = ref('5');
 const allowAdhoc = ref(true);
 const dormCheckMode = ref<DormitoryCheckMode>('by_group');
+const defaultDurationYears = ref('5');
 const saved = ref(false);
 
 watch(
@@ -48,6 +49,7 @@ watch(
     riskThreshold.value = String(val.risk_absences_threshold);
     allowAdhoc.value = val.allow_adhoc_reports;
     dormCheckMode.value = val.dormitory_check_mode;
+    defaultDurationYears.value = String(val.default_duration_years);
   },
   { immediate: true },
 );
@@ -62,6 +64,13 @@ const dormModeOptions = [
   { value: 'by_room', label: t('pages.settings.dormModeByRoom') },
 ];
 
+const durationOptions = computed(() =>
+  [1, 2, 3, 4, 5, 6, 7, 8].map((years) => ({
+    value: String(years),
+    label: t('pages.settings.durationYearsValue', { years }),
+  })),
+);
+
 function onSave(): void {
   saved.value = false;
   updateMut.mutate(
@@ -74,6 +83,7 @@ function onSave(): void {
       risk_absences_threshold: Number(riskThreshold.value) || 5,
       allow_adhoc_reports: allowAdhoc.value,
       dormitory_check_mode: dormCheckMode.value,
+      default_duration_years: Number(defaultDurationYears.value) || 5,
     },
     {
       onSuccess: () => {
@@ -215,6 +225,12 @@ function onRemoveLogo(): void {
       <UiTextField v-model="maxBackdateDays" :label="t('pages.settings.maxBackdateDays')" />
       <UiTextField v-model="riskThreshold" :label="t('pages.settings.riskThreshold')" />
       <UiSelect
+        v-model="defaultDurationYears"
+        :label="t('pages.settings.defaultDurationLabel')"
+        :options="durationOptions"
+      />
+      <p class="inst-tab__hint">{{ t('pages.settings.defaultDurationHint') }}</p>
+      <UiSelect
         v-model="dormCheckMode"
         :label="t('pages.settings.dormCheckModeLabel')"
         :options="dormModeOptions"
@@ -326,6 +342,13 @@ function onRemoveLogo(): void {
 .inst-tab__logo-hint {
   margin: 0;
   font-size: var(--font-size-xs);
+  color: var(--color-ink-500);
+}
+
+.inst-tab__hint {
+  margin: calc(var(--space-2) * -1) 0 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
   color: var(--color-ink-500);
 }
 

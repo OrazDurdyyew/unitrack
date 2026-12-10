@@ -11,6 +11,8 @@ export type {
   GroupNameHistoryEntry,
   RolloverAcademicYearRequest,
   RolloverAcademicYearResponse,
+  RolloverAction,
+  RolloverActionOverride,
   RolloverNameOverride,
   RolloverPreviewItem,
   RolloverPreviewRequest,

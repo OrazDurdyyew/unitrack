@@ -132,10 +132,21 @@ const yearFacultyOptions = computed(() => [
   })),
 ]);
 
+function isGroupGraduatedInSelectedYear(g: {
+  admission_year: number;
+  status: string;
+  effective_duration_years: number;
+}): boolean {
+  return (
+    g.status === 'graduated' ||
+    groupCourseInSelectedYear(g.admission_year) > g.effective_duration_years
+  );
+}
+
 const availableCoursesInYear = computed(() => {
   const set = new Set<number>();
   for (const g of yearGroups.value) {
-    if (g.status === 'active') {
+    if (!isGroupGraduatedInSelectedYear(g)) {
       set.add(groupCourseInSelectedYear(g.admission_year));
     }
   }
@@ -148,7 +159,7 @@ const yearStats = computed(() => {
   let graduatedCount = 0;
   for (const g of yearGroups.value) {
     facultySet.add(g.faculty_id);
-    if (g.status === 'graduated') graduatedCount++;
+    if (isGroupGraduatedInSelectedYear(g)) graduatedCount++;
     else activeCount++;
   }
   return {
@@ -162,10 +173,10 @@ const filteredYearGroups = computed(() =>
   yearGroups.value
     .filter((g) => {
       if (filterFacultyId.value && g.faculty_id !== filterFacultyId.value) return false;
-      if (filterCourse.value === 'graduated') return g.status === 'graduated';
+      if (filterCourse.value === 'graduated') return isGroupGraduatedInSelectedYear(g);
       if (typeof filterCourse.value === 'number') {
         return (
-          g.status === 'active' &&
+          !isGroupGraduatedInSelectedYear(g) &&
           groupCourseInSelectedYear(g.admission_year) === filterCourse.value
         );
       }
@@ -530,11 +541,9 @@ function onRolloverDone(res: RolloverAcademicYearResponse): void {
             </td>
             <td class="years-tab__td">
               {{
-                g.status === 'graduated'
-                  ? t('pages.settings.rolloverActionGraduate')
-                  : t('pages.settings.yearCourseChip', {
-                      course: groupCourseInSelectedYear(g.admission_year),
-                    })
+                isGroupGraduatedInSelectedYear(g)
+                  ? `${t('pages.settings.rolloverActionGraduate')} (${String(g.effective_duration_years)})`
+                  : `${String(groupCourseInSelectedYear(g.admission_year))} / ${String(g.effective_duration_years)}`
               }}
             </td>
             <td class="years-tab__td years-tab__td--num">{{ g.admission_year }}</td>

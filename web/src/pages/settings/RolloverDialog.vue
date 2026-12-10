@@ -9,6 +9,8 @@ import {
   type AcademicYear,
   type RolloverAcademicYearRequest,
   type RolloverAcademicYearResponse,
+  type RolloverAction,
+  type RolloverActionOverride,
   type RolloverNameOverride,
   type RolloverPreviewItem,
   type RolloverPreviewResponse,
@@ -35,9 +37,10 @@ const previewMut = usePreviewRolloverMutation();
 const rolloverMut = useRolloverAcademicYearMutation();
 
 const targetYearId = ref('');
-const maxCourse = ref('5');
+const maxCourse = ref('');
 const previewData = ref<RolloverPreviewResponse | null>(null);
 const editedNames = ref<Record<string, string>>({});
+const actionOverrides = ref<Record<string, RolloverAction>>({});
 const selectedGroupIds = ref<Set<string>>(new Set());
 const filterFaculty = ref('');
 const filterCourse = ref('');
@@ -63,13 +66,18 @@ const isTargetSameAsCurrent = computed(() => currentYear.value?.id === targetYea
 
 const coursePresetChips = ['4', '5', '6'] as const;
 
+const isUniformCourseOverride = computed(() => {
+  const mc = Number(maxCourse.value.trim());
+  return maxCourse.value.trim() !== '' && Number.isInteger(mc) && mc >= 1 && mc <= 8;
+});
+
 const courseHintPrev = computed(() => {
-  const mc = Number(maxCourse.value);
+  const mc = Number(maxCourse.value.trim());
   return Number.isInteger(mc) && mc >= 2 ? mc - 1 : 4;
 });
 
 const courseHintMax = computed(() => {
-  const mc = Number(maxCourse.value);
+  const mc = Number(maxCourse.value.trim());
   return Number.isInteger(mc) && mc >= 1 && mc <= 8 ? mc : 5;
 });
 
@@ -94,9 +102,10 @@ watch(
     const nonCurrent = props.years.find((y) => !y.is_current);
     const chosen = preset ?? future ?? nonCurrent ?? props.years[0];
     targetYearId.value = chosen ? chosen.id : '';
-    maxCourse.value = '5';
+    maxCourse.value = '';
     previewData.value = null;
     editedNames.value = {};
+    actionOverrides.value = {};
     selectedGroupIds.value = new Set();
     filterFaculty.value = '';
     filterCourse.value = '';
@@ -200,6 +209,23 @@ function toggleGroupSelection(groupId: string): void {
   selectedGroupIds.value = next;
 }
 
+function effectiveAction(item: RolloverPreviewItem): RolloverAction {
+  return actionOverrides.value[item.group_id] ?? item.action;
+}
+
+function onActionChange(item: RolloverPreviewItem, nextAction: RolloverAction): void {
+  actionOverrides.value = {
+    ...actionOverrides.value,
+    [item.group_id]: nextAction,
+  };
+  if (nextAction === 'promote' && editedNames.value[item.group_id] === undefined) {
+    editedNames.value = {
+      ...editedNames.value,
+      [item.group_id]: item.proposed_name || item.current_name,
+    };
+  }
+}
+
 const selectionSummary = computed(() => {
   const items = previewData.value?.items ?? [];
   let promote = 0;
@@ -208,7 +234,7 @@ const selectionSummary = computed(() => {
   for (const it of items) {
     if (!selectedGroupIds.value.has(it.group_id)) continue;
     students += it.students_count;
-    if (it.action === 'graduate') graduate++;
+    if (effectiveAction(it) === 'graduate') graduate++;
     else promote++;
   }
   return {
@@ -237,7 +263,9 @@ const conflictError = computed(() => {
 
   const seenByFaculty = new Map<string, Set<string>>();
   for (const item of data.items) {
-    if (!selectedGroupIds.value.has(item.group_id) || item.action !== 'promote') continue;
+    if (!selectedGroupIds.value.has(item.group_id) || effectiveAction(item) !== 'promote') {
+      continue;
+    }
     const candidate = effectiveName(item).trim();
     if (!candidate) return true;
     const unchangedServerConflict = item.has_conflict && candidate === item.proposed_name;
@@ -258,7 +286,9 @@ const conflictError = computed(() => {
 });
 
 function isRowConflict(item: RolloverPreviewItem): boolean {
-  if (!selectedGroupIds.value.has(item.group_id) || item.action !== 'promote') return false;
+  if (!selectedGroupIds.value.has(item.group_id) || effectiveAction(item) !== 'promote') {
+    return false;
+  }
   const data = previewData.value;
   if (!data) return false;
   const candidate = effectiveName(item).trim();
@@ -271,7 +301,9 @@ function isRowConflict(item: RolloverPreviewItem): boolean {
     if (!selectedGroupIds.value.has(other.group_id)) continue;
     if (other.faculty_name === item.faculty_name) {
       const otherName =
-        other.action === 'promote' ? effectiveName(other).trim() : other.current_name.trim();
+        effectiveAction(other) === 'promote'
+          ? effectiveName(other).trim()
+          : other.current_name.trim();
       if (otherName.toLowerCase() === normalized) {
         matches++;
       }
@@ -281,8 +313,10 @@ function isRowConflict(item: RolloverPreviewItem): boolean {
 }
 
 function onPreview(): void {
-  const mc = Number(maxCourse.value);
-  if (!targetYearId.value || !Number.isInteger(mc) || mc < 1 || mc > 8) return;
+  const trimmed = maxCourse.value.trim();
+  const mc = trimmed ? Number(trimmed) : null;
+  if (!targetYearId.value) return;
+  if (mc !== null && (!Number.isInteger(mc) || mc < 1 || mc > 8)) return;
   previewMut.mutate(
     { academic_year_id: targetYearId.value, max_course: mc },
     {
@@ -290,6 +324,7 @@ function onPreview(): void {
         previewData.value = res;
         filterFaculty.value = '';
         filterCourse.value = '';
+        actionOverrides.value = {};
         const map: Record<string, string> = {};
         const selected = new Set<string>();
         for (const it of res.items) {
@@ -308,6 +343,7 @@ function onPreview(): void {
 function onBack(): void {
   previewData.value = null;
   editedNames.value = {};
+  actionOverrides.value = {};
   selectedGroupIds.value = new Set();
   filterFaculty.value = '';
   filterCourse.value = '';
@@ -318,8 +354,14 @@ function onConfirm(): void {
   const data = previewData.value;
   if (!data || conflictError.value || selectedGroupIds.value.size === 0) return;
   const overrides: RolloverNameOverride[] = [];
+  const actOverrides: RolloverActionOverride[] = [];
   for (const it of data.items) {
-    if (!selectedGroupIds.value.has(it.group_id) || it.action !== 'promote') continue;
+    if (!selectedGroupIds.value.has(it.group_id)) continue;
+    const act = effectiveAction(it);
+    if (act !== it.action) {
+      actOverrides.push({ group_id: it.group_id, action: act });
+    }
+    if (act !== 'promote') continue;
     const edited = effectiveName(it).trim();
     if (edited && edited !== it.proposed_name) {
       overrides.push({ group_id: it.group_id, new_name: edited });
@@ -327,10 +369,13 @@ function onConfirm(): void {
   }
   const payload: RolloverAcademicYearRequest = {
     academic_year_id: data.academic_year_id,
-    max_course: data.max_course,
+    max_course: data.max_course >= 1 ? data.max_course : null,
   };
   if (overrides.length > 0) {
     payload.overrides = overrides;
+  }
+  if (actOverrides.length > 0) {
+    payload.action_overrides = actOverrides;
   }
   if (selectedGroupIds.value.size < data.items.length) {
     payload.group_ids = Array.from(selectedGroupIds.value);
@@ -381,6 +426,14 @@ function onConfirm(): void {
       <div class="rollover-dialog__course-block">
         <div class="rollover-dialog__chips">
           <button
+            type="button"
+            class="rollover-dialog__chip"
+            :class="{ 'rollover-dialog__chip--active': !isUniformCourseOverride }"
+            @click="maxCourse = ''"
+          >
+            {{ t('pages.settings.rolloverAutoDurationChip') }}
+          </button>
+          <button
             v-for="preset in coursePresetChips"
             :key="preset"
             type="button"
@@ -394,10 +447,12 @@ function onConfirm(): void {
         <UiTextField v-model="maxCourse" :label="t('pages.settings.rolloverMaxCourse')" />
         <p class="rollover-dialog__hint">
           {{
-            t('pages.settings.rolloverCourseRuleHint', {
-              prev: courseHintPrev,
-              max: courseHintMax,
-            })
+            isUniformCourseOverride
+              ? t('pages.settings.rolloverCourseRuleHint', {
+                  prev: courseHintPrev,
+                  max: courseHintMax,
+                })
+              : t('pages.settings.rolloverAutoRuleHint')
           }}
         </p>
       </div>
@@ -505,7 +560,18 @@ function onConfirm(): void {
                 {{ item.current_name }}
               </td>
               <td class="rollover-dialog__td rollover-dialog__td--num">
-                {{ `${String(item.current_course)} → ${String(item.next_course)}` }}
+                <div class="rollover-dialog__course-cell">
+                  <span>
+                    {{
+                      `${String(item.current_course)} → ${
+                        effectiveAction(item) === 'graduate' ? '—' : String(item.next_course)
+                      }`
+                    }}
+                  </span>
+                  <span class="rollover-dialog__duration-badge">
+                    {{ t('pages.settings.durationYearBadge', { years: item.duration_years }) }}
+                  </span>
+                </div>
               </td>
               <td class="rollover-dialog__td rollover-dialog__td--num">
                 {{ item.students_count }}
@@ -516,18 +582,34 @@ function onConfirm(): void {
                   tone="neutral"
                   :label="t('pages.settings.rolloverActionSkip')"
                 />
-                <UiStatus
+                <select
                   v-else
-                  :tone="item.action === 'graduate' ? 'wait' : 'ok'"
-                  :label="
-                    item.action === 'graduate'
-                      ? t('pages.settings.rolloverActionGraduate')
-                      : t('pages.settings.rolloverActionPromote', { course: item.next_course })
+                  class="rollover-dialog__action-select"
+                  :class="{
+                    'rollover-dialog__action-select--grad': effectiveAction(item) === 'graduate',
+                  }"
+                  :value="effectiveAction(item)"
+                  @change="
+                    onActionChange(
+                      item,
+                      ($event.target as HTMLSelectElement).value as RolloverAction,
+                    )
                   "
-                />
+                >
+                  <option value="promote">
+                    {{
+                      t('pages.settings.rolloverActionPromoteSelect', { course: item.next_course })
+                    }}
+                  </option>
+                  <option value="graduate">
+                    {{ t('pages.settings.rolloverActionGraduateSelect') }}
+                  </option>
+                </select>
               </td>
               <td class="rollover-dialog__td">
-                <template v-if="selectedGroupIds.has(item.group_id) && item.action === 'promote'">
+                <template
+                  v-if="selectedGroupIds.has(item.group_id) && effectiveAction(item) === 'promote'"
+                >
                   <input
                     class="rollover-dialog__name-input"
                     :class="{ 'rollover-dialog__name-input--conflict': isRowConflict(item) }"
@@ -734,6 +816,39 @@ function onConfirm(): void {
 
 .rollover-dialog__td--num {
   font-variant-numeric: tabular-nums;
+}
+
+.rollover-dialog__course-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.rollover-dialog__duration-badge {
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-600);
+  background: var(--color-bg-default);
+  border-radius: var(--radius-full);
+}
+
+.rollover-dialog__action-select {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-green-700);
+  background: var(--color-green-50);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--color-green-600);
+  border-radius: var(--radius-sm);
+}
+
+.rollover-dialog__action-select--grad {
+  color: var(--color-amber-700);
+  background: var(--color-amber-50);
+  border-color: var(--color-amber-600);
 }
 
 .rollover-dialog__name-input {
