@@ -206,4 +206,34 @@ func TestStructure_RolloverAcademicYear(t *testing.T) {
 	if err != nil || afterOverride.Name != "YK-301-SP" {
 		t.Fatalf("expected overridden name YK-301-SP, got %+v err=%v", afterOverride, err)
 	}
+
+	// Выборочный перевод: выбираем только одну группу (gFirst), вторая (blocking YK-301) остаётся с прежним названием.
+	y4, err := svc.CreateAcademicYear(ctx, "2029/2030", 2029, time.Date(2029, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2030, 6, 30, 0, 0, 0, 0, time.UTC), false)
+	if err != nil {
+		t.Fatalf("create y4: %v", err)
+	}
+	selRes, err := svc.RolloverAcademicYearWithOptions(ctx, y4.ID, structure.RolloverOptions{
+		MaxCourse:      5,
+		GroupIDs:       []uuid.UUID{gFirst.ID},
+		HasGroupFilter: true,
+	})
+	if err != nil {
+		t.Fatalf("RolloverAcademicYearWithOptions selective: %v", err)
+	}
+	if selRes.GroupsPromoted != 1 || selRes.GroupsGraduated != 0 {
+		t.Fatalf("expected selective promoted=1 graduated=0, got %+v", selRes)
+	}
+	allGroups, err := svc.ListStudyGroups(ctx, &fac.ID)
+	if err != nil {
+		t.Fatalf("ListStudyGroups: %v", err)
+	}
+	foundUnchanged := false
+	for _, g := range allGroups {
+		if g.Name == "YK-301" {
+			foundUnchanged = true
+		}
+	}
+	if !foundUnchanged {
+		t.Fatalf("expected unselected group YK-301 to keep its name, got %+v", allGroups)
+	}
 }

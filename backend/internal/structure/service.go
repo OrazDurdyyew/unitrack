@@ -806,10 +806,18 @@ func (s *Service) PreviewRolloverAcademicYear(ctx context.Context, targetYearID 
 	return res, rows.Err()
 }
 
+// RolloverOptions — параметры выборочного перевода групп на новый учебный год.
+type RolloverOptions struct {
+	MaxCourse      int
+	Overrides      map[uuid.UUID]string
+	GroupIDs       []uuid.UUID
+	HasGroupFilter bool
+}
+
 // RolloverAcademicYear переключает текущий учебный год, повышает курсы активных групп
 // (с обновлением названия и истории переименований) и выпускает старшие курсы со студентами.
 func (s *Service) RolloverAcademicYear(ctx context.Context, targetYearID uuid.UUID, maxCourse int) (RolloverResult, error) {
-	return s.RolloverAcademicYearWithOverrides(ctx, targetYearID, maxCourse, nil)
+	return s.RolloverAcademicYearWithOptions(ctx, targetYearID, RolloverOptions{MaxCourse: maxCourse})
 }
 
 // RolloverAcademicYearWithOverrides выполняет перевод групп на новый учебный год с учётом ручных переименований.
@@ -819,8 +827,29 @@ func (s *Service) RolloverAcademicYearWithOverrides(
 	maxCourse int,
 	overrides map[uuid.UUID]string,
 ) (RolloverResult, error) {
+	return s.RolloverAcademicYearWithOptions(ctx, targetYearID, RolloverOptions{
+		MaxCourse: maxCourse,
+		Overrides: overrides,
+	})
+}
+
+// RolloverAcademicYearWithOptions выполняет перевод выбранных или всех активных групп на целевой учебный год.
+func (s *Service) RolloverAcademicYearWithOptions(
+	ctx context.Context,
+	targetYearID uuid.UUID,
+	opts RolloverOptions,
+) (RolloverResult, error) {
+	maxCourse := opts.MaxCourse
 	if maxCourse < 1 || maxCourse > 8 {
 		maxCourse = 5
+	}
+	overrides := opts.Overrides
+	var allowedGroups map[uuid.UUID]struct{}
+	if opts.HasGroupFilter {
+		allowedGroups = make(map[uuid.UUID]struct{}, len(opts.GroupIDs))
+		for _, gid := range opts.GroupIDs {
+			allowedGroups[gid] = struct{}{}
+		}
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -880,6 +909,11 @@ func (s *Service) RolloverAcademicYearWithOverrides(
 	}
 
 	for _, g := range groups {
+		if allowedGroups != nil {
+			if _, ok := allowedGroups[g.ID]; !ok {
+				continue
+			}
+		}
 		nextCourse := computeCourse(year.StartYear, g.AdmissionYear)
 		if nextCourse > maxCourse {
 			if _, err := tx.Exec(ctx, `UPDATE study_groups SET status = 'graduated', updated_at = now() WHERE id = $1`, g.ID); err != nil {

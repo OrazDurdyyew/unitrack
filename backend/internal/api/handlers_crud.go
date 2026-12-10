@@ -860,7 +860,20 @@ func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ 
 			overrides[ov.GroupId] = ov.NewName
 		}
 	}
-	res, err := s.structure.RolloverAcademicYearWithOverrides(r.Context(), body.AcademicYearId, maxCourse, overrides)
+	var groupIDs []uuid.UUID
+	hasGroupFilter := body.GroupIds != nil
+	if hasGroupFilter {
+		groupIDs = make([]uuid.UUID, 0, len(*body.GroupIds))
+		for _, gid := range *body.GroupIds {
+			groupIDs = append(groupIDs, gid)
+		}
+	}
+	res, err := s.structure.RolloverAcademicYearWithOptions(r.Context(), body.AcademicYearId, structure.RolloverOptions{
+		MaxCourse:      maxCourse,
+		Overrides:      overrides,
+		GroupIDs:       groupIDs,
+		HasGroupFilter: hasGroupFilter,
+	})
 	if errors.Is(err, structure.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Учебный год не найден", "")
 		return
