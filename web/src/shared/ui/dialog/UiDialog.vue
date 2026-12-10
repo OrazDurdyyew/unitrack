@@ -75,7 +75,7 @@ function onPreventClose(event: Event): void {
   width: min(520px, calc(100vw - var(--space-8)));
   max-height: calc(100vh - var(--space-8));
   padding: var(--space-5) var(--space-6);
-  overflow: auto;
+  overflow: hidden;
   background: var(--color-surface-default);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
@@ -127,6 +127,15 @@ function onPreventClose(event: Event): void {
 .ui-dialog__description {
   font-size: var(--font-size-md);
   color: var(--color-ink-500);
+}
+
+.ui-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ui-dialog__footer {

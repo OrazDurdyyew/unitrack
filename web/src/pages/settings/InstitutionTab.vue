@@ -59,10 +59,10 @@ const localeOptions = [
   { value: 'ru', label: 'Русский' },
 ];
 
-const dormModeOptions = [
+const dormModeOptions = computed(() => [
   { value: 'by_group', label: t('pages.settings.dormModeByGroup') },
   { value: 'by_room', label: t('pages.settings.dormModeByRoom') },
-];
+]);
 
 const durationOptions = computed(() =>
   [1, 2, 3, 4, 5, 6, 7, 8].map((years) => ({

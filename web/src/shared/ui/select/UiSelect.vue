@@ -6,6 +6,8 @@ import {
   SelectItemText,
   SelectPortal,
   SelectRoot,
+  SelectScrollDownButton,
+  SelectScrollUpButton,
   SelectTrigger,
   SelectValue,
   SelectViewport,
@@ -43,13 +45,25 @@ const stringModel = computed({
     <label class="ui-select__label" :for="id">{{ label }}</label>
     <SelectRoot v-model="stringModel" :disabled="disabled">
       <SelectTrigger :id="id" class="ui-select__trigger">
-        <SelectValue :placeholder="placeholder ?? ''" />
+        <SelectValue class="ui-select__value" :placeholder="placeholder ?? ''" />
         <svg viewBox="0 0 16 16" aria-hidden="true" class="ui-select__chevron">
           <path d="M4 6l4 4 4-4" />
         </svg>
       </SelectTrigger>
       <SelectPortal>
-        <SelectContent class="ui-select__content" position="popper" :side-offset="4">
+        <SelectContent
+          class="ui-select__content"
+          position="popper"
+          side="bottom"
+          :side-offset="4"
+          :collision-padding="12"
+          :body-lock="false"
+        >
+          <SelectScrollUpButton class="ui-select__scroll-btn" aria-hidden="true">
+            <svg viewBox="0 0 16 16">
+              <path d="M4 10l4-4 4 4" />
+            </svg>
+          </SelectScrollUpButton>
           <SelectViewport class="ui-select__viewport">
             <SelectItem
               v-for="o in options"
@@ -65,6 +79,11 @@ const stringModel = computed({
               </SelectItemIndicator>
             </SelectItem>
           </SelectViewport>
+          <SelectScrollDownButton class="ui-select__scroll-btn" aria-hidden="true">
+            <svg viewBox="0 0 16 16">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </SelectScrollDownButton>
         </SelectContent>
       </SelectPortal>
     </SelectRoot>
@@ -89,15 +108,26 @@ const stringModel = computed({
   gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
+  width: 100%;
+  min-width: 0;
   height: 36px;
   padding: 0 var(--space-3);
   font-size: var(--font-size-md);
   color: var(--color-ink-900);
+  text-align: left;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
   border-color: var(--color-line-strong);
   border-radius: var(--radius-sm);
+}
+
+.ui-select__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ui-select__trigger[data-placeholder] {
@@ -111,6 +141,7 @@ const stringModel = computed({
 }
 
 .ui-select__chevron {
+  flex: none;
   width: 14px;
   height: 14px;
   fill: none;
@@ -122,7 +153,12 @@ const stringModel = computed({
 <style>
 .ui-select__content {
   z-index: 100;
+  display: flex;
+  flex-direction: column;
   min-width: var(--reka-select-trigger-width);
+  max-width: min(calc(100vw - var(--space-6)), 420px);
+  max-height: min(260px, var(--reka-select-content-available-height, 260px));
+  overflow: hidden;
   background: var(--color-surface-default);
   border-width: 1px;
   border-style: solid;
@@ -131,8 +167,31 @@ const stringModel = computed({
   box-shadow: var(--shadow-md);
 }
 
+.ui-select__scroll-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  color: var(--color-ink-500);
+  cursor: pointer;
+  background: var(--color-surface-default);
+}
+
+.ui-select__scroll-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+}
+
 .ui-select__viewport {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ui-select__item {
@@ -143,6 +202,7 @@ const stringModel = computed({
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-md);
   color: var(--color-ink-900);
+  text-align: left;
   cursor: pointer;
   border-radius: var(--radius-sm);
   outline: none;
@@ -150,6 +210,10 @@ const stringModel = computed({
 
 .ui-select__item[data-highlighted] {
   background: var(--color-green-50);
+}
+
+.ui-select__check {
+  flex: none;
 }
 
 .ui-select__check svg {
