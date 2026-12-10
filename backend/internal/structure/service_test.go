@@ -223,7 +223,7 @@ func TestStructure_RolloverAcademicYear(t *testing.T) {
 	if selRes.GroupsPromoted != 1 || selRes.GroupsGraduated != 0 {
 		t.Fatalf("expected selective promoted=1 graduated=0, got %+v", selRes)
 	}
-	allGroups, err := svc.ListStudyGroups(ctx, &fac.ID)
+	allGroups, err := svc.ListStudyGroups(ctx, &fac.ID, 50)
 	if err != nil {
 		t.Fatalf("ListStudyGroups: %v", err)
 	}

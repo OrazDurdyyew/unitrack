@@ -863,10 +863,7 @@ func (s *Server) RolloverAcademicYear(w http.ResponseWriter, r *http.Request, _ 
 	var groupIDs []uuid.UUID
 	hasGroupFilter := body.GroupIds != nil
 	if hasGroupFilter {
-		groupIDs = make([]uuid.UUID, 0, len(*body.GroupIds))
-		for _, gid := range *body.GroupIds {
-			groupIDs = append(groupIDs, gid)
-		}
+		groupIDs = append([]uuid.UUID(nil), (*body.GroupIds)...)
 	}
 	res, err := s.structure.RolloverAcademicYearWithOptions(r.Context(), body.AcademicYearId, structure.RolloverOptions{
 		MaxCourse:      maxCourse,
