@@ -556,6 +556,7 @@ InstitutionSettings:
     - risk_absences_threshold
     - allow_adhoc_reports
     - dormitory_check_mode
+    - default_duration_years
   properties:
     institution_name:
       type: string
@@ -573,6 +574,11 @@ InstitutionSettings:
       type: boolean
     dormitory_check_mode:
       $ref: "#/DormitoryCheckMode"
+    default_duration_years:
+      type: integer
+      minimum: 1
+      maximum: 8
+      description: Срок обучения по умолчанию в университете (лет / курсов).
     logo_url:
       type:
         - string
@@ -601,6 +607,10 @@ UpdateInstitutionRequest:
       type: boolean
     dormitory_check_mode:
       $ref: "#/DormitoryCheckMode"
+    default_duration_years:
+      type: integer
+      minimum: 1
+      maximum: 8
 
 CustomFieldEntityType:
   type: string

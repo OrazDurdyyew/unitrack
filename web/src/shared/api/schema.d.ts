@@ -1717,12 +1717,16 @@ export interface components {
             is_active: boolean;
             /** @description Режим вечерней проверки для факультета (`by_group`, `by_room` или `null` — по настройке университета). */
             dormitory_check_mode?: string | null;
+            /** @description Срок обучения по умолчанию для факультета (лет) или `null` — по настройке университета. */
+            default_duration_years?: number | null;
         };
         CreateFacultyRequest: {
             code: string;
             name: string;
             /** @description Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`). */
             dormitory_check_mode?: string | null;
+            /** @description Срок обучения по умолчанию для факультета (лет) или `null`. */
+            default_duration_years?: number | null;
         };
         UpdateFacultyRequest: {
             code?: string;
@@ -1730,6 +1734,8 @@ export interface components {
             is_active?: boolean;
             /** @description Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`). */
             dormitory_check_mode?: string | null;
+            /** @description Срок обучения по умолчанию для факультета (лет) или `null`. */
+            default_duration_years?: number | null;
         };
         Dormitory: {
             /** Format: uuid */
@@ -1763,6 +1769,10 @@ export interface components {
             admission_year: number;
             /** @description Вычисляемый курс группы от текущего учебного года. */
             course: number;
+            /** @description Явный срок обучения группы (лет) или `null`, если наследуется от факультета/вуза. */
+            duration_years?: number | null;
+            /** @description Итоговый срок обучения группы (группа → факультет → университет). */
+            effective_duration_years: number;
             shift: components["schemas"]["StudyShift"];
             /** Format: uuid */
             curator_id?: string | null;
@@ -1781,6 +1791,8 @@ export interface components {
             faculty_id: string;
             name: string;
             admission_year: number;
+            /** @description Срок обучения группы (лет) или `null` для наследования. */
+            duration_years?: number | null;
             shift: components["schemas"]["StudyShift"];
             /** Format: uuid */
             curator_id?: string | null;
@@ -1790,6 +1802,9 @@ export interface components {
         };
         UpdateStudyGroupRequest: {
             name?: string;
+            admission_year?: number;
+            /** @description Срок обучения группы (лет) или `null` для сброса на наследование. */
+            duration_years?: number | null;
             shift?: components["schemas"]["StudyShift"];
             /** Format: uuid */
             curator_id?: string | null;
@@ -1849,8 +1864,8 @@ export interface components {
         RolloverPreviewRequest: {
             /** Format: uuid */
             academic_year_id: string;
-            /** @default 5 */
-            max_course: number;
+            /** @description Необязательный единый выпускной курс (1–8). Если `null` или не передан — используется срок обучения каждой группы. */
+            max_course?: number | null;
         };
         /** @enum {string} */
         RolloverAction: "promote" | "graduate";
@@ -1862,6 +1877,7 @@ export interface components {
             proposed_name: string;
             current_course: number;
             next_course: number;
+            duration_years: number;
             action: components["schemas"]["RolloverAction"];
             students_count: number;
             has_conflict: boolean;
@@ -1876,9 +1892,11 @@ export interface components {
         RolloverAcademicYearRequest: {
             /** Format: uuid */
             academic_year_id: string;
-            /** @default 5 */
-            max_course: number;
+            /** @description Необязательный единый выпускной курс (1–8). Если `null` или не передан — используется срок обучения каждой группы. */
+            max_course?: number | null;
             overrides?: components["schemas"]["RolloverNameOverride"][];
+            /** @description Необязательные ручные переопределения действия (`promote` / `graduate`) для отдельных групп. */
+            action_overrides?: components["schemas"]["RolloverActionOverride"][];
             /** @description Необязательный список ID групп для перевода/выпуска. Если не передан — обрабатываются все активные группы. */
             group_ids?: string[];
         };
@@ -2486,6 +2504,8 @@ export interface components {
             risk_absences_threshold: number;
             allow_adhoc_reports: boolean;
             dormitory_check_mode: components["schemas"]["DormitoryCheckMode"];
+            /** @description Срок обучения по умолчанию в университете (лет / курсов). */
+            default_duration_years: number;
             /** @description URL логотипа университета (с параметром версии для сброса кэша) или null, если логотип не задан. */
             logo_url?: string | null;
             /** Format: date-time */
@@ -2500,6 +2520,7 @@ export interface components {
             risk_absences_threshold?: number;
             allow_adhoc_reports?: boolean;
             dormitory_check_mode?: components["schemas"]["DormitoryCheckMode"];
+            default_duration_years?: number;
         };
         /** @enum {string} */
         CustomFieldEntityType: "student" | "study_group";
@@ -2579,6 +2600,11 @@ export interface components {
         };
         TransferDormitoryStudentsResponse: {
             moved_count: number;
+        };
+        RolloverActionOverride: {
+            /** Format: uuid */
+            group_id: string;
+            action: components["schemas"]["RolloverAction"];
         };
         ReportHistoryDiffItem: {
             /** Format: uuid */

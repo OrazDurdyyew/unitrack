@@ -698,6 +698,9 @@ type CreateDormitoryRequest struct {
 type CreateFacultyRequest struct {
 	Code string `json:"code"`
 
+	// DefaultDurationYears Срок обучения по умолчанию для факультета (лет) или `null`.
+	DefaultDurationYears *int `json:"default_duration_years,omitempty"`
+
 	// DormitoryCheckMode Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`).
 	DormitoryCheckMode *string `json:"dormitory_check_mode,omitempty"`
 	Name               string  `json:"name"`
@@ -754,8 +757,11 @@ type CreateStudyGroupRequest struct {
 	AdmissionYear int                     `json:"admission_year"`
 	CuratorId     *openapi_types.UUID     `json:"curator_id,omitempty"`
 	CustomFields  *map[string]interface{} `json:"custom_fields,omitempty"`
-	FacultyId     openapi_types.UUID      `json:"faculty_id"`
-	Name          string                  `json:"name"`
+
+	// DurationYears Срок обучения группы (лет) или `null` для наследования.
+	DurationYears *int               `json:"duration_years,omitempty"`
+	FacultyId     openapi_types.UUID `json:"faculty_id"`
+	Name          string             `json:"name"`
 
 	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
 	Shift StudyShift `json:"shift"`
@@ -872,6 +878,9 @@ type DynamicsResponse struct {
 // Faculty defines model for Faculty.
 type Faculty struct {
 	Code string `json:"code"`
+
+	// DefaultDurationYears Срок обучения по умолчанию для факультета (лет) или `null` — по настройке университета.
+	DefaultDurationYears *int `json:"default_duration_years,omitempty"`
 
 	// DormitoryCheckMode Режим вечерней проверки для факультета (`by_group`, `by_room` или `null` — по настройке университета).
 	DormitoryCheckMode *string            `json:"dormitory_check_mode,omitempty"`
@@ -994,7 +1003,10 @@ type InstitutionDefaultLocale string
 
 // InstitutionSettings defines model for InstitutionSettings.
 type InstitutionSettings struct {
-	AllowAdhocReports    bool                     `json:"allow_adhoc_reports"`
+	AllowAdhocReports bool `json:"allow_adhoc_reports"`
+
+	// DefaultDurationYears Срок обучения по умолчанию в университете (лет / курсов).
+	DefaultDurationYears int                      `json:"default_duration_years"`
 	DefaultLocale        InstitutionDefaultLocale `json:"default_locale"`
 	DormitoryCheckMode   DormitoryCheckMode       `json:"dormitory_check_mode"`
 	InstitutionName      string                   `json:"institution_name"`
@@ -1322,8 +1334,13 @@ type RolePermissionsResponse struct {
 type RolloverAcademicYearRequest struct {
 	AcademicYearId openapi_types.UUID `json:"academic_year_id"`
 
+	// ActionOverrides Необязательные ручные переопределения действия (`promote` / `graduate`) для отдельных групп.
+	ActionOverrides *[]RolloverActionOverride `json:"action_overrides,omitempty"`
+
 	// GroupIds Необязательный список ID групп для перевода/выпуска. Если не передан — обрабатываются все активные группы.
-	GroupIds  *[]openapi_types.UUID   `json:"group_ids,omitempty"`
+	GroupIds *[]openapi_types.UUID `json:"group_ids,omitempty"`
+
+	// MaxCourse Необязательный единый выпускной курс (1–8). Если `null` или не передан — используется срок обучения каждой группы.
 	MaxCourse *int                    `json:"max_course,omitempty"`
 	Overrides *[]RolloverNameOverride `json:"overrides,omitempty"`
 }
@@ -1340,6 +1357,12 @@ type RolloverAcademicYearResponse struct {
 // RolloverAction defines model for RolloverAction.
 type RolloverAction string
 
+// RolloverActionOverride defines model for RolloverActionOverride.
+type RolloverActionOverride struct {
+	Action  RolloverAction     `json:"action"`
+	GroupId openapi_types.UUID `json:"group_id"`
+}
+
 // RolloverNameOverride defines model for RolloverNameOverride.
 type RolloverNameOverride struct {
 	GroupId openapi_types.UUID `json:"group_id"`
@@ -1351,6 +1374,7 @@ type RolloverPreviewItem struct {
 	Action        RolloverAction     `json:"action"`
 	CurrentCourse int                `json:"current_course"`
 	CurrentName   string             `json:"current_name"`
+	DurationYears int                `json:"duration_years"`
 	FacultyName   string             `json:"faculty_name"`
 	GroupId       openapi_types.UUID `json:"group_id"`
 	HasConflict   bool               `json:"has_conflict"`
@@ -1362,7 +1386,9 @@ type RolloverPreviewItem struct {
 // RolloverPreviewRequest defines model for RolloverPreviewRequest.
 type RolloverPreviewRequest struct {
 	AcademicYearId openapi_types.UUID `json:"academic_year_id"`
-	MaxCourse      *int               `json:"max_course,omitempty"`
+
+	// MaxCourse Необязательный единый выпускной курс (1–8). Если `null` или не передан — используется срок обучения каждой группы.
+	MaxCourse *int `json:"max_course,omitempty"`
 }
 
 // RolloverPreviewResponse defines model for RolloverPreviewResponse.
@@ -1445,9 +1471,15 @@ type StudyGroup struct {
 
 	// CustomFields Дополнительные поля карточки группы.
 	CustomFields *map[string]interface{} `json:"custom_fields,omitempty"`
-	FacultyId    openapi_types.UUID      `json:"faculty_id"`
-	Id           openapi_types.UUID      `json:"id"`
-	Name         string                  `json:"name"`
+
+	// DurationYears Явный срок обучения группы (лет) или `null`, если наследуется от факультета/вуза.
+	DurationYears *int `json:"duration_years,omitempty"`
+
+	// EffectiveDurationYears Итоговый срок обучения группы (группа → факультет → университет).
+	EffectiveDurationYears int                `json:"effective_duration_years"`
+	FacultyId              openapi_types.UUID `json:"faculty_id"`
+	Id                     openapi_types.UUID `json:"id"`
+	Name                   string             `json:"name"`
 
 	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
 	Shift StudyShift `json:"shift"`
@@ -1539,6 +1571,9 @@ type UpdateDormitoryRequest struct {
 type UpdateFacultyRequest struct {
 	Code *string `json:"code,omitempty"`
 
+	// DefaultDurationYears Срок обучения по умолчанию для факультета (лет) или `null`.
+	DefaultDurationYears *int `json:"default_duration_years,omitempty"`
+
 	// DormitoryCheckMode Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`).
 	DormitoryCheckMode *string `json:"dormitory_check_mode,omitempty"`
 	IsActive           *bool   `json:"is_active,omitempty"`
@@ -1548,6 +1583,7 @@ type UpdateFacultyRequest struct {
 // UpdateInstitutionRequest defines model for UpdateInstitutionRequest.
 type UpdateInstitutionRequest struct {
 	AllowAdhocReports     *bool                     `json:"allow_adhoc_reports,omitempty"`
+	DefaultDurationYears  *int                      `json:"default_duration_years,omitempty"`
 	DefaultLocale         *InstitutionDefaultLocale `json:"default_locale,omitempty"`
 	DormitoryCheckMode    *DormitoryCheckMode       `json:"dormitory_check_mode,omitempty"`
 	InstitutionName       *string                   `json:"institution_name,omitempty"`
@@ -1619,9 +1655,13 @@ type UpdateStudentRequest struct {
 
 // UpdateStudyGroupRequest defines model for UpdateStudyGroupRequest.
 type UpdateStudyGroupRequest struct {
-	CuratorId    *openapi_types.UUID     `json:"curator_id,omitempty"`
-	CustomFields *map[string]interface{} `json:"custom_fields,omitempty"`
-	Name         *string                 `json:"name,omitempty"`
+	AdmissionYear *int                    `json:"admission_year,omitempty"`
+	CuratorId     *openapi_types.UUID     `json:"curator_id,omitempty"`
+	CustomFields  *map[string]interface{} `json:"custom_fields,omitempty"`
+
+	// DurationYears Срок обучения группы (лет) или `null` для сброса на наследование.
+	DurationYears *int    `json:"duration_years,omitempty"`
+	Name          *string `json:"name,omitempty"`
 
 	// Shift Смена обучения (`morning` — утренняя, `afternoon` — обеденная).
 	Shift *StudyShift `json:"shift,omitempty"`

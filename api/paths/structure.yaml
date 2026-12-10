@@ -813,6 +813,13 @@ Faculty:
         - string
         - "null"
       description: Режим вечерней проверки для факультета (`by_group`, `by_room` или `null` — по настройке университета).
+    default_duration_years:
+      type:
+        - integer
+        - "null"
+      minimum: 1
+      maximum: 8
+      description: Срок обучения по умолчанию для факультета (лет) или `null` — по настройке университета.
 
 CreateFacultyRequest:
   type: object
@@ -831,6 +838,13 @@ CreateFacultyRequest:
         - string
         - "null"
       description: Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`).
+    default_duration_years:
+      type:
+        - integer
+        - "null"
+      minimum: 1
+      maximum: 8
+      description: Срок обучения по умолчанию для факультета (лет) или `null`.
 
 UpdateFacultyRequest:
   type: object
@@ -850,6 +864,13 @@ UpdateFacultyRequest:
         - string
         - "null"
       description: Режим вечерней проверки для факультета (`by_group`, `by_room` или `null`).
+    default_duration_years:
+      type:
+        - integer
+        - "null"
+      minimum: 1
+      maximum: 8
+      description: Срок обучения по умолчанию для факультета (лет) или `null`.
 
 Dormitory:
   type: object
@@ -915,7 +936,7 @@ StudyGroupStatus:
 
 StudyGroup:
   type: object
-  required: [id, faculty_id, name, admission_year, course, shift, status]
+  required: [id, faculty_id, name, admission_year, course, effective_duration_years, shift, status]
   properties:
     id:
       type: string
@@ -930,6 +951,18 @@ StudyGroup:
     course:
       type: integer
       description: Вычисляемый курс группы от текущего учебного года.
+    duration_years:
+      type:
+        - integer
+        - "null"
+      minimum: 1
+      maximum: 8
+      description: Явный срок обучения группы (лет) или `null`, если наследуется от факультета/вуза.
+    effective_duration_years:
+      type: integer
+      minimum: 1
+      maximum: 8
+      description: Итоговый срок обучения группы (группа → факультет → университет).
     shift:
       $ref: "#/StudyShift"
     curator_id:
@@ -970,6 +1003,13 @@ CreateStudyGroupRequest:
       type: integer
       minimum: 2000
       maximum: 2100
+    duration_years:
+      type:
+        - integer
+        - "null"
+      minimum: 1
+      maximum: 8
+      description: Срок обучения группы (лет) или `null` для наследования.
     shift:
       $ref: "#/StudyShift"
     curator_id:
@@ -988,6 +1028,17 @@ UpdateStudyGroupRequest:
       type: string
       minLength: 1
       maxLength: 64
+    admission_year:
+      type: integer
+      minimum: 2000
+      maximum: 2100
+    duration_years:
+      type:
+        - integer
+        - "null"
+      minimum: 1
+      maximum: 8
+      description: Срок обучения группы (лет) или `null` для сброса на наследование.
     shift:
       $ref: "#/StudyShift"
     curator_id:
@@ -1085,14 +1136,26 @@ RolloverPreviewRequest:
       type: string
       format: uuid
     max_course:
-      type: integer
+      type:
+        - integer
+        - "null"
       minimum: 1
       maximum: 8
-      default: 5
+      description: Необязательный единый выпускной курс (1–8). Если `null` или не передан — используется срок обучения каждой группы.
 
 RolloverAction:
   type: string
   enum: [promote, graduate]
+
+RolloverActionOverride:
+  type: object
+  required: [group_id, action]
+  properties:
+    group_id:
+      type: string
+      format: uuid
+    action:
+      $ref: "#/RolloverAction"
 
 RolloverPreviewItem:
   type: object
@@ -1104,6 +1167,7 @@ RolloverPreviewItem:
       proposed_name,
       current_course,
       next_course,
+      duration_years,
       action,
       students_count,
       has_conflict,
@@ -1122,6 +1186,10 @@ RolloverPreviewItem:
       type: integer
     next_course:
       type: integer
+    duration_years:
+      type: integer
+      minimum: 1
+      maximum: 8
     action:
       $ref: "#/RolloverAction"
     students_count:
@@ -1174,14 +1242,21 @@ RolloverAcademicYearRequest:
       type: string
       format: uuid
     max_course:
-      type: integer
+      type:
+        - integer
+        - "null"
       minimum: 1
       maximum: 8
-      default: 5
+      description: Необязательный единый выпускной курс (1–8). Если `null` или не передан — используется срок обучения каждой группы.
     overrides:
       type: array
       items:
         $ref: "#/RolloverNameOverride"
+    action_overrides:
+      type: array
+      items:
+        $ref: "#/RolloverActionOverride"
+      description: Необязательные ручные переопределения действия (`promote` / `graduate`) для отдельных групп.
     group_ids:
       type: array
       items:
