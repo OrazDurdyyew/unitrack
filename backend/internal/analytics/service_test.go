@@ -329,3 +329,68 @@ func TestAnalytics_AbsentTodayComparisonIncludeDraftsAndDisciplineReturns(t *tes
 		t.Fatalf("expected ReturnsCount=1 on CM-102, got %+v", disc.Items)
 	}
 }
+
+func TestAnalytics_ExcusedAbsenceNotCountedAsLate(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := analytics.NewService(pool)
+
+	var facID, grpID, authorID, stuExcused, stuLate, rtID, illDocID, lateID, repID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('EX', 'Excused Fac') RETURNING id`).Scan(&facID); err != nil {
+		t.Fatalf("insert fac: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO study_groups (faculty_id, name, admission_year, shift) VALUES ($1, 'EX-101', 2026, 'morning') RETURNING id`, facID).Scan(&grpID); err != nil {
+		t.Fatalf("insert grp: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (username, full_name, password_hash, role, faculty_id) VALUES ('ex_author', 'Ex Author', 'h', 'vice_dean', $1) RETURNING id`, facID).Scan(&authorID); err != nil {
+		t.Fatalf("insert author: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ('Stu Excused', 'EX-1', $1) RETURNING id`, grpID).Scan(&stuExcused); err != nil {
+		t.Fatalf("insert stuExcused: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO students (full_name, student_card_number, group_id) VALUES ('Stu Late', 'EX-2', $1) RETURNING id`, grpID).Scan(&stuLate); err != nil {
+		t.Fatalf("insert stuLate: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM report_types WHERE code = 'morning_lineup'`).Scan(&rtID); err != nil {
+		t.Fatalf("select rt: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM absence_reasons WHERE code = 'illness_documented'`).Scan(&illDocID); err != nil {
+		t.Fatalf("select illDoc: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM absence_reasons WHERE code = 'late'`).Scan(&lateID); err != nil {
+		t.Fatalf("select late: %v", err)
+	}
+
+	d := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO reports (report_type_id, group_id, faculty_id, report_date, shift, author_id, status)
+		VALUES ($1, $2, $3, $4, 'morning', $5, 'approved')
+		RETURNING id
+	`, rtID, grpID, facID, d, authorID).Scan(&repID); err != nil {
+		t.Fatalf("insert report: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO report_items (report_id, student_id, state, reason_id, document_provided)
+		VALUES ($1, $2, 'absent', $3, true), ($1, $4, 'absent', $5, false)
+	`, repID, stuExcused, illDocID, stuLate, lateID); err != nil {
+		t.Fatalf("insert report_items: %v", err)
+	}
+
+	today, err := svc.Today(ctx, d, &facID)
+	if err != nil {
+		t.Fatalf("Today: %v", err)
+	}
+	if today.AbsentCount != 0 || today.LateCount != 1 || today.AttendancePercent != 100 {
+		t.Fatalf("expected excused absence NOT in LateCount (want Absent=0, Late=1, Pct=100), got %+v", today)
+	}
+
+	dyn, err := svc.Dynamics(ctx, d, d, &facID)
+	if err != nil || len(dyn) != 1 || dyn[0].AbsentCount != 0 || dyn[0].LateCount != 1 || dyn[0].AttendancePercent != 100 {
+		t.Fatalf("expected dynamics Absent=0 Late=1 Pct=100, got %+v err=%v", dyn, err)
+	}
+
+	comp, err := svc.Comparison(ctx, d, d, &facID, false)
+	if err != nil || len(comp.ByFaculty) != 1 || comp.ByFaculty[0].AbsentCount != 0 || comp.ByFaculty[0].LateCount != 1 || comp.ByFaculty[0].AttendancePercent != 100 {
+		t.Fatalf("expected comparison Absent=0 Late=1 Pct=100, got %+v err=%v", comp, err)
+	}
+}

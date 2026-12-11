@@ -36,7 +36,7 @@ const groupId = computed(() => String(route.params.id ?? ''));
 const group = useStudyGroupQuery(groupId);
 const nameHistory = useStudyGroupNameHistoryQuery(groupId);
 const faculties = useFacultiesQuery();
-const users = useUsersQuery(undefined, () => can('users:read'));
+const users = useUsersQuery(undefined, () => can('users:read') || can('curators:assign'));
 
 const search = ref('');
 const cursorStack = ref<(string | undefined)[]>([undefined]);

@@ -4,19 +4,13 @@ import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 
 import { exportAnalyticsXLSX, useRiskStudentsQuery } from '@/entities/analytics';
-import { todayAshgabatISO } from '@/shared/lib/date';
+import { shiftAshgabatDaysISO, todayAshgabatISO } from '@/shared/lib/date';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
 import { UiButton, UiEmptyState, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
 const { t } = useI18n();
 
-function thirtyDaysAgoISO(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 30);
-  return d.toISOString().slice(0, 10);
-}
-
-const dateFrom = ref(thirtyDaysAgoISO());
+const dateFrom = ref(shiftAshgabatDaysISO(-30));
 const dateTo = ref(todayAshgabatISO());
 const minAbsencesText = ref('3');
 const minAbsences = computed(() => {

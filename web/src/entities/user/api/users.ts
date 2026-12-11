@@ -6,14 +6,40 @@ export type UpdateUserRequest = components['schemas']['UpdateUserRequest'];
 export type HandoverUserRequest = components['schemas']['HandoverUserRequest'];
 export type HandoverUserResponse = components['schemas']['HandoverUserResponse'];
 
-export async function listUsers(params?: { q?: string }): Promise<User[]> {
-  const { data, response } = await api.GET('/users', {
-    params: params ? { query: params } : {},
-  });
-  if (data === undefined) {
-    throw new Error(`users_load_failed:${String(response.status)}`);
+const MAX_USER_PAGES = 50;
+
+export async function listUsers(params?: {
+  q?: string;
+  role?: components['schemas']['UserRole'];
+  faculty_id?: string;
+  is_active?: boolean;
+}): Promise<User[]> {
+  const out: User[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_USER_PAGES; i++) {
+    const query: {
+      q?: string;
+      role?: components['schemas']['UserRole'];
+      faculty_id?: string;
+      is_active?: boolean;
+      limit: number;
+      cursor?: string;
+    } = {
+      ...params,
+      limit: 100,
+    };
+    if (cursor) query.cursor = cursor;
+    const { data, response } = await api.GET('/users', {
+      params: { query },
+    });
+    if (data === undefined) {
+      throw new Error(`users_load_failed:${String(response.status)}`);
+    }
+    out.push(...data.items);
+    if (!data.page.has_more || !data.page.next_cursor) break;
+    cursor = data.page.next_cursor;
   }
-  return data.items;
+  return out;
 }
 
 export async function createUser(body: CreateUserRequest): Promise<User> {

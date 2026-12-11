@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 
 import { useStudyGroupsQuery } from '@/entities/structure';
 import { downloadBinary, postFormData, type components } from '@/shared/api';
+import { todayAshgabatISO } from '@/shared/lib/date';
 import { buildCSV, downloadCSV } from '@/shared/lib/export';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiDialog, UiSelect, UiStatus, UiTextField } from '@/shared/ui';
@@ -155,7 +156,7 @@ function onDownloadCredentialsCSV(): void {
       c.temporary_password,
     ]),
   );
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = todayAshgabatISO();
   downloadCSV(`unitrack-users-credentials-${stamp}.csv`, csv);
 }
 

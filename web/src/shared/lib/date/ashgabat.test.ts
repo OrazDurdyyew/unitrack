@@ -5,6 +5,7 @@ import {
   formatAshgabatDateTime,
   getActiveTimezone,
   setActiveTimezone,
+  shiftAshgabatDaysISO,
   todayAshgabatISO,
 } from './ashgabat';
 
@@ -29,5 +30,13 @@ describe('shared/lib/date', () => {
 
     setActiveTimezone('Invalid/Timezone');
     expect(getActiveTimezone()).toBe(ASHGABAT_TZ);
+  });
+
+  it('корректно сдвигает дату относительно Ашхабадской полуночи', () => {
+    setActiveTimezone(ASHGABAT_TZ);
+    // 2026-12-10T21:30:00Z = 2026-12-11 02:30 Asia/Ashgabat
+    const ashgabatMidnightPlus = new Date('2026-12-10T21:30:00Z');
+    expect(todayAshgabatISO(ashgabatMidnightPlus)).toBe('2026-12-11');
+    expect(shiftAshgabatDaysISO(-30, ashgabatMidnightPlus)).toBe('2026-11-11');
   });
 });

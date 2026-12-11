@@ -713,7 +713,7 @@ func (s *Server) parseAndValidateGroups(
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения факультетов", "")
 		return imports.PreviewResult{}, nil, nil, 0, false
 	}
-	userList, err := s.users.List(r.Context(), 500)
+	userList, err := s.users.ListAll(r.Context())
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователей", "")
 		return imports.PreviewResult{}, nil, nil, 0, false
@@ -1009,7 +1009,7 @@ func (s *Server) groupNameMaps(r *http.Request, claims platformauth.Claims) (map
 	case platformauth.ScopeAll:
 	}
 
-	groups, err := s.structure.ListStudyGroupsScoped(r.Context(), facultyID, curatorID, 500)
+	groups, err := s.structure.ListAllStudyGroupsScoped(r.Context(), facultyID, curatorID)
 	if err != nil {
 		return nil, nil, err
 	}

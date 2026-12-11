@@ -7,7 +7,7 @@ import {
   useAnalyticsDynamicsQuery,
   useAnalyticsReasonsQuery,
 } from '@/entities/analytics';
-import { formatAshgabatDate, todayAshgabatISO } from '@/shared/lib/date';
+import { formatAshgabatDate, shiftAshgabatDaysISO, todayAshgabatISO } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiEmptyState, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
@@ -21,13 +21,7 @@ const props = withDefaults(
 const { t } = useI18n();
 const { localizeReason } = useLocalizer();
 
-function thirtyDaysAgoISO(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 30);
-  return d.toISOString().slice(0, 10);
-}
-
-const dateFrom = ref(thirtyDaysAgoISO());
+const dateFrom = ref(shiftAshgabatDaysISO(-30));
 const dateTo = ref(todayAshgabatISO());
 const exporting = ref(false);
 

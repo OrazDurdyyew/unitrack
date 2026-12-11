@@ -56,7 +56,7 @@ watch(reportId, () => {
 });
 
 const isAuthor = computed(() => detail.data.value?.report.author_id === session.user?.id);
-const canManageDraft = computed(() => isAuthor.value || can('structure:write'));
+const canManageDraft = computed(() => isAuthor.value || can('admins:manage'));
 const isDraftOrReturned = computed(() => {
   const st = detail.data.value?.report.status;
   return st === 'draft' || st === 'returned';
@@ -75,7 +75,7 @@ const canEditDirectly = computed(() => {
   const st = detail.data.value?.report.status;
   if (!st) return false;
   if (st === 'draft' || st === 'returned') {
-    return (can('reports:create') && canManageDraft.value) || can('structure:write');
+    return (can('reports:create') && canManageDraft.value) || can('admins:manage');
   }
   if (st === 'at_dean') return can('reports:approve_dean');
   if (st === 'at_rectorate') return can('reports:approve_rectorate');
@@ -289,9 +289,7 @@ function formatDiffLine(d: ReportHistoryDiffItem): string {
         <template #actions>
           <UiButton
             v-if="
-              isDraftOrReturned &&
-              (can('reports:submit') || can('structure:write')) &&
-              canManageDraft
+              isDraftOrReturned && (can('reports:submit') || can('admins:manage')) && canManageDraft
             "
             :loading="submitMut.isPending.value"
             :disabled="hasUnmarked || pendingAbsentCount > 0"

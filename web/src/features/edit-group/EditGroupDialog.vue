@@ -26,7 +26,7 @@ const open = defineModel<boolean>('open', { required: true });
 const { t } = useI18n();
 const { can } = useAccess();
 const { localizeUserName } = useLocalizer();
-const canAssignCurator = computed(() => can('curators:assign') && can('users:read'));
+const canAssignCurator = computed(() => can('curators:assign'));
 const faculties = useFacultiesQuery();
 const instSettings = useInstitutionSettingsQuery();
 const academicYears = useAcademicYearsQuery();

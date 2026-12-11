@@ -59,3 +59,10 @@ export function todayAshgabatISO(now: Date = new Date()): string {
   const day = parts.find((p) => p.type === 'day')?.value ?? '01';
   return `${year}-${month}-${day}`;
 }
+
+export function shiftAshgabatDaysISO(deltaDays: number, now: Date = new Date()): string {
+  const todayISO = todayAshgabatISO(now);
+  const [yStr, mStr, dStr] = todayISO.split('-');
+  const base = new Date(Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr) + deltaDays));
+  return base.toISOString().slice(0, 10);
+}

@@ -44,6 +44,7 @@ type ListFilter struct {
 	AuthorID  *uuid.UUID
 	FacultyID *uuid.UUID
 	Limit     int
+	Offset    int
 }
 
 func (s *Service) List(ctx context.Context, status *string, limit int) ([]Summary, error) {
@@ -51,9 +52,19 @@ func (s *Service) List(ctx context.Context, status *string, limit int) ([]Summar
 }
 
 func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Summary, error) {
+	items, _, err := s.ListFilteredPaginated(ctx, f)
+	return items, err
+}
+
+// ListFilteredPaginated возвращает страницу запросов на изменение с признаком наличия следующей страницы.
+func (s *Service) ListFilteredPaginated(ctx context.Context, f ListFilter) ([]Summary, bool, error) {
 	limit := f.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
 	}
 	const q = `
 		SELECT
@@ -68,12 +79,12 @@ func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Summary, er
 		  AND ($2::uuid IS NULL OR cr.report_id = $2)
 		  AND ($3::uuid IS NULL OR cr.author_id = $3)
 		  AND ($4::uuid IS NULL OR r.faculty_id = $4)
-		ORDER BY cr.created_at DESC
-		LIMIT $5
+		ORDER BY cr.created_at DESC, cr.id DESC
+		LIMIT $5 OFFSET $6
 	`
-	rows, err := s.pool.Query(ctx, q, f.Status, f.ReportID, f.AuthorID, f.FacultyID, limit)
+	rows, err := s.pool.Query(ctx, q, f.Status, f.ReportID, f.AuthorID, f.FacultyID, limit+1, offset)
 	if err != nil {
-		return nil, fmt.Errorf("список запросов на изменение: %w", err)
+		return nil, false, fmt.Errorf("список запросов на изменение: %w", err)
 	}
 	defer rows.Close()
 
@@ -87,7 +98,7 @@ func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Summary, er
 			&sm.Status, &sm.Reason, &sm.DecisionComment, &sm.ResolvedByName, &sm.ResolvedAt,
 			&sm.ChangesCount, &raw, &sm.CreatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("чтение запроса на изменение: %w", err)
+			return nil, false, fmt.Errorf("чтение запроса на изменение: %w", err)
 		}
 		var patches []ItemPatch
 		if len(raw) > 0 {
@@ -97,12 +108,17 @@ func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]Summary, er
 		items = append(items, sm)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+		rawPatches = rawPatches[:limit]
 	}
 	if err := s.hydrateChanges(ctx, items, rawPatches); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return items, nil
+	return items, hasMore, nil
 }
 
 func (s *Service) GetSummary(ctx context.Context, id uuid.UUID) (Summary, error) {

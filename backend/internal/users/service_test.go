@@ -103,4 +103,19 @@ func TestUsers_ValidationLastAdminPasswordAndHandover(t *testing.T) {
 	if newCurator != res.NewUser.ID {
 		t.Fatalf("group curator = %v, want %v", newCurator, res.NewUser.ID)
 	}
+
+	// Фильтрация, поиск и курсорная пагинация пользователей.
+	filtered, hasMore, err := svc.ListFiltered(ctx, users.ListFilter{
+		FacultyID: &facID,
+		Query:     "t_new",
+		Limit:     1,
+		Offset:    0,
+	})
+	if err != nil || len(filtered) != 1 || hasMore || filtered[0].Username != "t_new" {
+		t.Fatalf("ListFiltered query t_new: got len=%d hasMore=%v err=%v", len(filtered), hasMore, err)
+	}
+	allUsers, err := svc.ListAll(ctx)
+	if err != nil || len(allUsers) < 3 {
+		t.Fatalf("ListAll: got len=%d err=%v", len(allUsers), err)
+	}
 }

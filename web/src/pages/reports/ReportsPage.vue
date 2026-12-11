@@ -109,7 +109,7 @@ function openReport(id: string): void {
 function canDeleteDraft(r: ReportSummary): boolean {
   return (
     (r.status === 'draft' || r.status === 'returned') &&
-    (r.author_id === session.user?.id || can('structure:write'))
+    (r.author_id === session.user?.id || can('admins:manage'))
   );
 }
 

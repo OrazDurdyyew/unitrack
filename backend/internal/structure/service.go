@@ -87,7 +87,17 @@ func isValidDurationYears(years *int) bool {
 }
 
 func (s *Service) ListFaculties(ctx context.Context) ([]Faculty, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, code, name, is_active, dormitory_check_mode, default_duration_years FROM faculties ORDER BY name`)
+	return s.ListFacultiesFiltered(ctx, nil)
+}
+
+// ListFacultiesFiltered возвращает факультеты с опциональным фильтром активности.
+func (s *Service) ListFacultiesFiltered(ctx context.Context, isActive *bool) ([]Faculty, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, code, name, is_active, dormitory_check_mode, default_duration_years
+		FROM faculties
+		WHERE ($1::boolean IS NULL OR is_active = $1)
+		ORDER BY name
+	`, isActive)
 	if err != nil {
 		return nil, fmt.Errorf("список факультетов: %w", err)
 	}
@@ -477,11 +487,34 @@ func (s *Service) ListStudyGroupsScoped(ctx context.Context, facultyID, curatorI
 	return items, err
 }
 
+// StudyGroupFilter задаёт фильтры и пагинацию списка учебных групп.
+type StudyGroupFilter struct {
+	FacultyID *uuid.UUID
+	CuratorID *uuid.UUID
+	Shift     *string
+	Status    *string
+	Query     string
+	Limit     int
+	Offset    int
+}
+
 // ListStudyGroupsPaginated возвращает страницу групп с поддержкой курсорного смещения.
 func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curatorID *uuid.UUID, limit, offset int) ([]StudyGroup, bool, error) {
+	return s.ListStudyGroupsFiltered(ctx, StudyGroupFilter{
+		FacultyID: facultyID,
+		CuratorID: curatorID,
+		Limit:     limit,
+		Offset:    offset,
+	})
+}
+
+// ListStudyGroupsFiltered возвращает страницу групп с фильтрацией по факультету, куратору, смене, статусу и поиску.
+func (s *Service) ListStudyGroupsFiltered(ctx context.Context, f StudyGroupFilter) ([]StudyGroup, bool, error) {
+	limit := f.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	offset := f.Offset
 	if offset < 0 {
 		offset = 0
 	}
@@ -495,10 +528,13 @@ func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curat
 		JOIN faculties f ON f.id = sg.faculty_id
 		WHERE ($1::uuid IS NULL OR sg.faculty_id = $1)
 		  AND ($2::uuid IS NULL OR sg.curator_id = $2)
+		  AND ($3::text IS NULL OR sg.shift = $3)
+		  AND ($4::text IS NULL OR sg.status = $4)
+		  AND ($5::text = '' OR strpos(lower(sg.name), lower($5)) > 0)
 		ORDER BY sg.name ASC, sg.id ASC
-		LIMIT $3 OFFSET $4
+		LIMIT $6 OFFSET $7
 	`
-	rows, err := s.pool.Query(ctx, q, facultyID, curatorID, limit+1, offset)
+	rows, err := s.pool.Query(ctx, q, f.FacultyID, f.CuratorID, f.Shift, f.Status, f.Query, limit+1, offset)
 	if err != nil {
 		return nil, false, fmt.Errorf("список групп: %w", err)
 	}
@@ -523,6 +559,39 @@ func (s *Service) ListStudyGroupsPaginated(ctx context.Context, facultyID, curat
 		items = items[:limit]
 	}
 	return items, hasMore, nil
+}
+
+// ListAllStudyGroupsScoped возвращает все группы в заданной области доступа без ограничения страницы (для импорта).
+func (s *Service) ListAllStudyGroupsScoped(ctx context.Context, facultyID, curatorID *uuid.UUID) ([]StudyGroup, error) {
+	startYear := s.currentStartYear(ctx)
+	const q = `
+		SELECT sg.id, sg.faculty_id, sg.name, sg.admission_year, sg.duration_years,
+		       COALESCE(sg.duration_years, f.default_duration_years, (SELECT default_duration_years FROM institution_settings WHERE id = 1), 5)::int AS effective_duration_years,
+		       sg.shift, sg.curator_id, sg.status, sg.custom_fields
+		FROM study_groups sg
+		JOIN faculties f ON f.id = sg.faculty_id
+		WHERE ($1::uuid IS NULL OR sg.faculty_id = $1)
+		  AND ($2::uuid IS NULL OR sg.curator_id = $2)
+		ORDER BY sg.name ASC, sg.id ASC
+	`
+	rows, err := s.pool.Query(ctx, q, facultyID, curatorID)
+	if err != nil {
+		return nil, fmt.Errorf("полный список групп: %w", err)
+	}
+	defer rows.Close()
+
+	var items []StudyGroup
+	for rows.Next() {
+		var g StudyGroup
+		var cfRaw []byte
+		if err := rows.Scan(&g.ID, &g.FacultyID, &g.Name, &g.AdmissionYear, &g.DurationYears, &g.EffectiveDurationYears, &g.Shift, &g.CuratorID, &g.Status, &cfRaw); err != nil {
+			return nil, fmt.Errorf("чтение группы: %w", err)
+		}
+		g.Course = computeCourse(startYear, g.AdmissionYear)
+		g.CustomFields = decodeCustomFields(cfRaw)
+		items = append(items, g)
+	}
+	return items, rows.Err()
 }
 
 // CreateStudyGroupOptions — параметры создания учебной группы.

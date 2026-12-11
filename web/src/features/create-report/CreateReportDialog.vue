@@ -25,7 +25,9 @@ const groupId = ref('');
 const reportDate = ref(todayAshgabatISO());
 const title = ref('');
 
-const selectedGroup = computed(() => (groups.data.value ?? []).find((g) => g.id === groupId.value));
+const activeGroups = computed(() => (groups.data.value ?? []).filter((g) => g.status === 'active'));
+
+const selectedGroup = computed(() => activeGroups.value.find((g) => g.id === groupId.value));
 
 const availableTypes = computed(() => {
   const allowAdhoc = institution.data.value?.allow_adhoc_reports ?? true;
@@ -66,15 +68,17 @@ const typeOptions = computed(() =>
   })),
 );
 const groupOptions = computed(() =>
-  (groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name })),
+  activeGroups.value.map((g) => ({ value: g.id, label: g.name })),
 );
 
 watch(
-  () => [open.value, availableTypes.value, groups.data.value] as const,
+  () => [open.value, availableTypes.value, activeGroups.value] as const,
   ([isOpen, types, grpList]) => {
     if (!isOpen) return;
     createMut.reset();
-    if (!groupId.value && grpList?.[0]) groupId.value = grpList[0].id;
+    if (!grpList.some((g) => g.id === groupId.value)) {
+      groupId.value = grpList[0]?.id ?? '';
+    }
     if (!types.some((rt) => rt.id === reportTypeId.value)) {
       reportTypeId.value = types[0]?.id ?? '';
     }

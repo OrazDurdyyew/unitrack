@@ -1,4 +1,5 @@
 import { api, downloadBinary, type components, type paths } from '@/shared/api';
+import { todayAshgabatISO } from '@/shared/lib/date';
 
 export type TodayAnalyticsResponse = components['schemas']['TodayAnalyticsResponse'];
 export type FacultyAttendanceRow = components['schemas']['FacultyAttendanceRow'];
@@ -137,7 +138,7 @@ export async function exportAnalyticsXLSX(params: {
   if (params.dateTo) q.set('date_to', params.dateTo);
   if (params.facultyId) q.set('faculty_id', params.facultyId);
   if (params.includeDrafts) q.set('include_drafts', 'true');
-  const suffix = params.dateTo ?? new Date().toISOString().slice(0, 10);
+  const suffix = params.dateTo ?? todayAshgabatISO();
   await downloadBinary(
     `/analytics/export.xlsx?${q.toString()}`,
     `unitrack-${params.kind}-${suffix}.xlsx`,

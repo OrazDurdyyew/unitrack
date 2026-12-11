@@ -157,4 +157,14 @@ func TestChangeRequests_LifecycleStageReevalVisibilityAndAtomicity(t *testing.T)
 	if err := pool.QueryRow(ctx, `SELECT state FROM report_items WHERE report_id = $1 AND student_id = $2`, repA, stuA).Scan(&itemState); err != nil || itemState != "absent" {
 		t.Fatalf("expected item unchanged after reject, got %s err=%v", itemState, err)
 	}
+
+	// Пагинация ListFilteredPaginated.
+	page1, more1, err := svc.ListFilteredPaginated(ctx, changerequests.ListFilter{AuthorID: &viceA, Limit: 1, Offset: 0})
+	if err != nil || len(page1) != 1 || !more1 {
+		t.Fatalf("ListFilteredPaginated page1: len=%d more=%v err=%v", len(page1), more1, err)
+	}
+	page2, more2, err := svc.ListFilteredPaginated(ctx, changerequests.ListFilter{AuthorID: &viceA, Limit: 1, Offset: 1})
+	if err != nil || len(page2) != 1 || more2 {
+		t.Fatalf("ListFilteredPaginated page2: len=%d more=%v err=%v", len(page2), more2, err)
+	}
 }

@@ -223,6 +223,13 @@ func TestHTTP_MobileAuthSyncAndAPK(t *testing.T) {
 		t.Fatalf("dean publish = %d, want 403", resDean.StatusCode)
 	}
 
+	// Декан (curators:assign без users:read) может читать список сотрудников своего факультета.
+	deanUsersRes := doJSON(http.MethodGet, "/users", deanTok.AccessToken, nil)
+	deanUsersRes.Body.Close()
+	if deanUsersRes.StatusCode != http.StatusOK {
+		t.Fatalf("dean GET /users = %d, want 200", deanUsersRes.StatusCode)
+	}
+
 	reqPub, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+httpserver.BasePath+"/apk/releases", bytes.NewReader(mpBuf.Bytes()))
 	reqPub.Header.Set("Authorization", "Bearer "+refBody.AccessToken)
 	reqPub.Header.Set("Content-Type", mw.FormDataContentType())

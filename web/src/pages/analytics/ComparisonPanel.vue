@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router';
 import { exportAnalyticsXLSX, useAnalyticsComparisonQuery } from '@/entities/analytics';
 import { useSessionStore } from '@/entities/session';
 import { useFacultiesQuery } from '@/entities/structure';
-import { todayAshgabatISO } from '@/shared/lib/date';
+import { shiftAshgabatDaysISO, todayAshgabatISO } from '@/shared/lib/date';
 import { useLocalizer } from '@/shared/lib/localizer';
 import { UiButton, UiEmptyState, UiSelect, UiSpinner, UiStatus, UiTextField } from '@/shared/ui';
 
@@ -21,13 +21,7 @@ const { t } = useI18n();
 const session = useSessionStore();
 const { localizeFaculty } = useLocalizer();
 
-function thirtyDaysAgoISO(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 30);
-  return d.toISOString().slice(0, 10);
-}
-
-const dateFrom = ref(thirtyDaysAgoISO());
+const dateFrom = ref(shiftAshgabatDaysISO(-30));
 const dateTo = ref(todayAshgabatISO());
 const selectedFacultyId = ref('');
 const exporting = ref(false);

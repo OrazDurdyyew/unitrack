@@ -24,14 +24,50 @@ import (
 // --- Users ---
 
 func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request, params gen.ListUsersParams) {
-	if _, ok := platformauth.RequirePermission(w, r, platformauth.PermUsersRead); !ok {
+	claims, ok := platformauth.RequirePermission(w, r, "")
+	if !ok {
 		return
 	}
-	limit := 50
-	if params.Limit != nil {
-		limit = *params.Limit
+	hasUsersRead := platformauth.HasPermission(claims.Role, platformauth.PermUsersRead)
+	hasCuratorsAssign := platformauth.HasPermission(claims.Role, platformauth.PermCuratorsAssign)
+	if !hasUsersRead && !hasCuratorsAssign {
+		httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Недостаточно прав для просмотра пользователей", "")
+		return
 	}
-	items, err := s.users.List(r.Context(), limit)
+
+	limit := normalizePageLimit(params.Limit)
+	offset := parseOffsetCursor(params.Cursor)
+	var roleFilter *platformauth.Role
+	if params.Role != nil {
+		v := platformauth.Role(*params.Role)
+		roleFilter = &v
+	}
+	facultyID := params.FacultyId
+	if !hasUsersRead {
+		fid := claimsFacultyID(claims)
+		if fid == nil {
+			httpserver.WriteJSON(w, http.StatusOK, gen.UserListResponse{Items: []gen.User{}, Page: gen.PageInfo{HasMore: false}})
+			return
+		}
+		if facultyID != nil && *facultyID != *fid {
+			httpserver.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Нет доступа к пользователям другого факультета", "")
+			return
+		}
+		facultyID = fid
+	}
+	var queryText string
+	if params.Q != nil {
+		queryText = strings.TrimSpace(*params.Q)
+	}
+
+	items, hasMore, err := s.users.ListFiltered(r.Context(), users.ListFilter{
+		Role:      roleFilter,
+		FacultyID: facultyID,
+		IsActive:  params.IsActive,
+		Query:     queryText,
+		Limit:     limit,
+		Offset:    offset,
+	})
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения пользователей", "")
 		return
@@ -40,7 +76,10 @@ func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request, params gen.Li
 	for _, u := range items {
 		out = append(out, mapUser(u))
 	}
-	httpserver.WriteJSON(w, http.StatusOK, gen.UserListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+	httpserver.WriteJSON(w, http.StatusOK, gen.UserListResponse{
+		Items: out,
+		Page:  gen.PageInfo{HasMore: hasMore, NextCursor: makeNextCursor(offset, len(out), hasMore)},
+	})
 }
 
 func (s *Server) CreateUser(w http.ResponseWriter, r *http.Request, _ gen.CreateUserParams) {
@@ -244,11 +283,11 @@ func mapFaculty(f structure.Faculty) gen.Faculty {
 	}
 }
 
-func (s *Server) ListFaculties(w http.ResponseWriter, r *http.Request, _ gen.ListFacultiesParams) {
+func (s *Server) ListFaculties(w http.ResponseWriter, r *http.Request, params gen.ListFacultiesParams) {
 	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
 		return
 	}
-	items, err := s.structure.ListFaculties(r.Context())
+	items, err := s.structure.ListFacultiesFiltered(r.Context(), params.IsActive)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения факультетов", "")
 		return
@@ -294,7 +333,7 @@ func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params 
 	offset := parseOffsetCursor(params.Cursor)
 	scope := platformauth.ScopeForRole(claims.Role)
 	facultyID := params.FacultyId
-	var curatorID *uuid.UUID
+	curatorID := params.CuratorId
 
 	switch scope {
 	case platformauth.ScopeFaculty:
@@ -318,7 +357,30 @@ func (s *Server) ListStudyGroups(w http.ResponseWriter, r *http.Request, params 
 	case platformauth.ScopeAll:
 	}
 
-	items, hasMore, err := s.structure.ListStudyGroupsPaginated(r.Context(), facultyID, curatorID, limit, offset)
+	var shiftFilter *string
+	if params.Shift != nil {
+		v := string(*params.Shift)
+		shiftFilter = &v
+	}
+	var statusFilter *string
+	if params.Status != nil {
+		v := string(*params.Status)
+		statusFilter = &v
+	}
+	var queryText string
+	if params.Q != nil {
+		queryText = strings.TrimSpace(*params.Q)
+	}
+
+	items, hasMore, err := s.structure.ListStudyGroupsFiltered(r.Context(), structure.StudyGroupFilter{
+		FacultyID: facultyID,
+		CuratorID: curatorID,
+		Shift:     shiftFilter,
+		Status:    statusFilter,
+		Query:     queryText,
+		Limit:     limit,
+		Offset:    offset,
+	})
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения групп", "")
 		return

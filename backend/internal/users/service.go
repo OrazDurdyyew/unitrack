@@ -57,6 +57,16 @@ type UpdateInput struct {
 	IsActive  *bool
 }
 
+// ListFilter задаёт фильтры и пагинацию для списка пользователей.
+type ListFilter struct {
+	Role      *platformauth.Role
+	FacultyID *uuid.UUID
+	IsActive  *bool
+	Query     string
+	Limit     int
+	Offset    int
+}
+
 // Repo работает с таблицей users.
 type Repo struct {
 	pool *pgxpool.Pool
@@ -68,18 +78,74 @@ func NewRepo(pool *pgxpool.Pool) *Repo {
 }
 
 func (r *Repo) List(ctx context.Context, limit int) ([]User, error) {
+	items, _, err := r.ListFiltered(ctx, ListFilter{Limit: limit})
+	return items, err
+}
+
+// ListFiltered возвращает страницу пользователей по фильтрам с поддержкой курсорного смещения.
+func (r *Repo) ListFiltered(ctx context.Context, f ListFilter) ([]User, bool, error) {
+	limit := f.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	var roleFilter *string
+	if f.Role != nil {
+		v := string(*f.Role)
+		roleFilter = &v
 	}
 	const q = `
 		SELECT id, username, full_name, role, faculty_id, is_active, must_change_password, created_at, updated_at
 		FROM users
+		WHERE ($1::text IS NULL OR role = $1)
+		  AND ($2::uuid IS NULL OR faculty_id = $2)
+		  AND ($3::boolean IS NULL OR is_active = $3)
+		  AND ($4::text = '' OR strpos(lower(full_name), lower($4)) > 0 OR strpos(lower(username), lower($4)) > 0)
 		ORDER BY created_at DESC, id DESC
-		LIMIT $1
+		LIMIT $5 OFFSET $6
 	`
-	rows, err := r.pool.Query(ctx, q, limit)
+	rows, err := r.pool.Query(ctx, q, roleFilter, f.FacultyID, f.IsActive, f.Query, limit+1, offset)
 	if err != nil {
-		return nil, fmt.Errorf("список пользователей: %w", err)
+		return nil, false, fmt.Errorf("список пользователей: %w", err)
+	}
+	defer rows.Close()
+
+	var items []User
+	for rows.Next() {
+		var u User
+		var role string
+		if err := rows.Scan(
+			&u.ID, &u.Username, &u.FullName, &role, &u.FacultyID,
+			&u.IsActive, &u.MustChangePassword, &u.CreatedAt, &u.UpdatedAt,
+		); err != nil {
+			return nil, false, fmt.Errorf("чтение строки пользователя: %w", err)
+		}
+		u.Role = platformauth.Role(role)
+		items = append(items, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	return items, hasMore, nil
+}
+
+// ListAll возвращает всех пользователей без ограничения страницы (для серверного импорта).
+func (r *Repo) ListAll(ctx context.Context) ([]User, error) {
+	const q = `
+		SELECT id, username, full_name, role, faculty_id, is_active, must_change_password, created_at, updated_at
+		FROM users
+		ORDER BY created_at DESC, id DESC
+	`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("полный список пользователей: %w", err)
 	}
 	defer rows.Close()
 
@@ -206,6 +272,16 @@ func NewService(repo *Repo) *Service {
 
 func (s *Service) List(ctx context.Context, limit int) ([]User, error) {
 	return s.repo.List(ctx, limit)
+}
+
+// ListFiltered возвращает страницу пользователей по фильтрам.
+func (s *Service) ListFiltered(ctx context.Context, f ListFilter) ([]User, bool, error) {
+	return s.repo.ListFiltered(ctx, f)
+}
+
+// ListAll возвращает всех пользователей для серверной привязки при импорте.
+func (s *Service) ListAll(ctx context.Context) ([]User, error) {
+	return s.repo.ListAll(ctx)
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (User, error) {

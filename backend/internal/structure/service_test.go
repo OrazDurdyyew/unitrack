@@ -325,4 +325,25 @@ func TestStructure_RolloverAcademicYear(t *testing.T) {
 	if flexRes.GroupsGraduated != 2 || flexRes.GroupsPromoted != 0 {
 		t.Fatalf("expected flex graduated=2 promoted=0, got %+v", flexRes)
 	}
+
+	// Фильтрация учебных групп (status, query) и факультетов (is_active) + полный список для импорта.
+	activeStatus := "active"
+	activeFiltered, _, err := svc.ListStudyGroupsFiltered(ctx, structure.StudyGroupFilter{
+		FacultyID: &facDur.ID,
+		Status:    &activeStatus,
+		Query:     "D-40",
+		Limit:     10,
+	})
+	if err != nil || len(activeFiltered) != 0 {
+		t.Fatalf("expected 0 active groups after graduating D-401/D-402, got len=%d err=%v", len(activeFiltered), err)
+	}
+	allScoped, err := svc.ListAllStudyGroupsScoped(ctx, &facDur.ID, nil)
+	if err != nil || len(allScoped) != 2 {
+		t.Fatalf("expected 2 groups in ListAllStudyGroupsScoped, got len=%d err=%v", len(allScoped), err)
+	}
+	activeTrue := true
+	activeFacs, err := svc.ListFacultiesFiltered(ctx, &activeTrue)
+	if err != nil || len(activeFacs) == 0 {
+		t.Fatalf("ListFacultiesFiltered(true): got len=%d err=%v", len(activeFacs), err)
+	}
 }

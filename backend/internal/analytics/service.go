@@ -242,7 +242,8 @@ func (s *Service) TodayWithOptions(ctx context.Context, date time.Time, facultyI
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
-			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.code = 'late')::int AS late_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS excused_count,
 			(
 				SELECT COUNT(*)::int
 				FROM study_groups sg
@@ -292,8 +293,10 @@ func (s *Service) TodayWithOptions(ctx context.Context, date time.Time, facultyI
 		DayType:      dayType,
 	}
 	var totalPresent int
+	var totalExcused int
 	for rows.Next() {
 		var row FacultyRow
+		var excusedCount int
 		if err := rows.Scan(
 			&row.FacultyID,
 			&row.FacultyName,
@@ -301,6 +304,7 @@ func (s *Service) TodayWithOptions(ctx context.Context, date time.Time, facultyI
 			&row.PresentCount,
 			&row.AbsentCount,
 			&row.LateCount,
+			&excusedCount,
 			&row.ReportsExpected,
 			&row.ReportsSubmitted,
 			&row.ReportsApproved,
@@ -308,10 +312,11 @@ func (s *Service) TodayWithOptions(ctx context.Context, date time.Time, facultyI
 			return TodaySummary{}, fmt.Errorf("чтение строки сводки по факультету: %w", err)
 		}
 		if row.TotalStudents > 0 {
-			row.AttendancePercent = float64(row.PresentCount+row.LateCount) * 100 / float64(row.TotalStudents)
+			row.AttendancePercent = float64(row.PresentCount+excusedCount) * 100 / float64(row.TotalStudents)
 		}
 		summary.TotalStudents += row.TotalStudents
 		totalPresent += row.PresentCount
+		totalExcused += excusedCount
 		summary.AbsentCount += row.AbsentCount
 		summary.LateCount += row.LateCount
 		summary.PendingApprovalCount += row.ReportsSubmitted - row.ReportsApproved
@@ -325,7 +330,7 @@ func (s *Service) TodayWithOptions(ctx context.Context, date time.Time, facultyI
 	}
 
 	if summary.TotalStudents > 0 {
-		summary.AttendancePercent = float64(totalPresent+summary.LateCount) * 100 / float64(summary.TotalStudents)
+		summary.AttendancePercent = float64(totalPresent+totalExcused) * 100 / float64(summary.TotalStudents)
 	}
 	summary.IsPreliminary = summary.PendingApprovalCount > 0 || summary.MissingReportsCount > 0
 	return summary, nil
@@ -390,7 +395,8 @@ func (s *Service) DynamicsWithOptions(ctx context.Context, from, to time.Time, f
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
-			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.code = 'late')::int AS late_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS excused_count,
 			COUNT(DISTINCT r.id)::int AS reports_count
 		FROM reports r
 		JOIN report_items ri ON ri.report_id = r.id
@@ -414,11 +420,12 @@ func (s *Service) DynamicsWithOptions(ctx context.Context, from, to time.Time, f
 	out := make([]DynamicsPoint, 0)
 	for rows.Next() {
 		var p DynamicsPoint
-		if err := rows.Scan(&p.Date, &p.TotalStudents, &p.PresentCount, &p.AbsentCount, &p.LateCount, &p.ReportsCount); err != nil {
+		var excusedCount int
+		if err := rows.Scan(&p.Date, &p.TotalStudents, &p.PresentCount, &p.AbsentCount, &p.LateCount, &excusedCount, &p.ReportsCount); err != nil {
 			return nil, fmt.Errorf("чтение точки динамики: %w", err)
 		}
 		if p.TotalStudents > 0 {
-			p.AttendancePercent = float64(p.PresentCount+p.LateCount) * 100 / float64(p.TotalStudents)
+			p.AttendancePercent = float64(p.PresentCount+excusedCount) * 100 / float64(p.TotalStudents)
 		}
 		out = append(out, p)
 	}
@@ -834,7 +841,8 @@ func (s *Service) Comparison(
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
-			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.code = 'late')::int AS late_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS excused_count
 		FROM faculties f
 		LEFT JOIN reports r
 			ON r.faculty_id = f.id
@@ -861,6 +869,7 @@ func (s *Service) Comparison(
 
 	for fRows.Next() {
 		var row ComparisonRow
+		var excusedCount int
 		if err := fRows.Scan(
 			&row.ID,
 			&row.Name,
@@ -869,11 +878,12 @@ func (s *Service) Comparison(
 			&row.PresentCount,
 			&row.AbsentCount,
 			&row.LateCount,
+			&excusedCount,
 		); err != nil {
 			return ComparisonSummary{}, fmt.Errorf("чтение сравнения факультета: %w", err)
 		}
 		if row.TotalStudents > 0 {
-			row.AttendancePercent = float64(row.PresentCount+row.LateCount) * 100 / float64(row.TotalStudents)
+			row.AttendancePercent = float64(row.PresentCount+excusedCount) * 100 / float64(row.TotalStudents)
 		}
 		out.ByFaculty = append(out.ByFaculty, row)
 	}
@@ -891,7 +901,8 @@ func (s *Service) Comparison(
 			COUNT(ri.id)::int AS total_students,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'present')::int AS present_count,
 			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND COALESCE(ar.counts_as_absence, true) = true)::int AS absent_count,
-			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS late_count
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.code = 'late')::int AS late_count,
+			COUNT(ri.id) FILTER (WHERE ri.state = 'absent' AND ar.counts_as_absence = false)::int AS excused_count
 		FROM study_groups sg
 		JOIN faculties f ON f.id = sg.faculty_id
 		LEFT JOIN reports r
@@ -919,6 +930,7 @@ func (s *Service) Comparison(
 		var row ComparisonRow
 		var fid uuid.UUID
 		var fname string
+		var excusedCount int
 		if err := gRows.Scan(
 			&row.ID,
 			&row.Name,
@@ -929,13 +941,14 @@ func (s *Service) Comparison(
 			&row.PresentCount,
 			&row.AbsentCount,
 			&row.LateCount,
+			&excusedCount,
 		); err != nil {
 			return ComparisonSummary{}, fmt.Errorf("чтение сравнения группы: %w", err)
 		}
 		row.FacultyID = &fid
 		row.FacultyName = &fname
 		if row.TotalStudents > 0 {
-			row.AttendancePercent = float64(row.PresentCount+row.LateCount) * 100 / float64(row.TotalStudents)
+			row.AttendancePercent = float64(row.PresentCount+excusedCount) * 100 / float64(row.TotalStudents)
 		}
 		out.ByGroup = append(out.ByGroup, row)
 	}

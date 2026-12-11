@@ -186,6 +186,10 @@ func (s *Server) CreateReport(w http.ResponseWriter, r *http.Request, _ gen.Crea
 			httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_date", "Недопустимая дата отчёта", "")
 			return
 		}
+		if errors.Is(err, reports.ErrNotFound) {
+			httpserver.WriteProblem(w, r, http.StatusBadRequest, "validation_error", "Учебная группа или тип отчёта не найдены или неактивны", "")
+			return
+		}
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка создания отчёта", "")
 		return
 	}
@@ -443,10 +447,8 @@ func (s *Server) ListChangeRequests(w http.ResponseWriter, r *http.Request, para
 	if !ok {
 		return
 	}
-	limit := 50
-	if params.Limit != nil {
-		limit = *params.Limit
-	}
+	limit := normalizePageLimit(params.Limit)
+	offset := parseOffsetCursor(params.Cursor)
 	var st *string
 	if params.Status != nil {
 		v := string(*params.Status)
@@ -458,6 +460,7 @@ func (s *Server) ListChangeRequests(w http.ResponseWriter, r *http.Request, para
 		Status:   st,
 		ReportID: params.ReportId,
 		Limit:    limit,
+		Offset:   offset,
 	}
 	switch claims.Role {
 	case platformauth.RoleTeacher:
@@ -478,7 +481,7 @@ func (s *Server) ListChangeRequests(w http.ResponseWriter, r *http.Request, para
 		return
 	}
 
-	items, err := s.changeRequests.ListFiltered(r.Context(), filter)
+	items, hasMore, err := s.changeRequests.ListFilteredPaginated(r.Context(), filter)
 	if err != nil {
 		httpserver.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "Ошибка чтения запросов на изменение", "")
 		return
@@ -487,7 +490,10 @@ func (s *Server) ListChangeRequests(w http.ResponseWriter, r *http.Request, para
 	for _, cr := range items {
 		out = append(out, mapChangeRequest(cr))
 	}
-	httpserver.WriteJSON(w, http.StatusOK, gen.ChangeRequestListResponse{Items: out, Page: gen.PageInfo{HasMore: false}})
+	httpserver.WriteJSON(w, http.StatusOK, gen.ChangeRequestListResponse{
+		Items: out,
+		Page:  gen.PageInfo{HasMore: hasMore, NextCursor: makeNextCursor(offset, len(out), hasMore)},
+	})
 }
 
 func (s *Server) CreateChangeRequest(w http.ResponseWriter, r *http.Request, _ gen.CreateChangeRequestParams) {
