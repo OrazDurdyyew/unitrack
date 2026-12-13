@@ -279,21 +279,32 @@ func TestSecurity_LoginRateLimitSelfPasswordAndIdempotencyUserScope(t *testing.T
 		t.Fatalf("u2 reusing u1 Idempotency-Key = %d, want 409", r2.StatusCode)
 	}
 
-	// 3. Лимит входа 10/мин: 11-я попытка -> 429 с Retry-After.
-	for i := 0; i < 10; i++ {
-		lr := doReq(http.MethodPost, "/auth/login", "", "", map[string]string{
+	// 3. Лимит входа 10/мин: 11-я попытка -> 429 с Retry-After (отдельный клиентский IP для изоляции бакета).
+	doLoginFromIP := func(ip string) *http.Response {
+		b, _ := json.Marshal(map[string]string{
 			"username": "nonexistent",
 			"password": "WrongPassword123!",
 		})
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/api/v1/auth/login", bytes.NewReader(b))
+		if rErr != nil {
+			t.Fatalf("NewRequest login: %v", rErr)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Real-IP", ip)
+		res, dErr := http.DefaultClient.Do(req)
+		if dErr != nil {
+			t.Fatalf("Do login: %v", dErr)
+		}
+		return res
+	}
+	for i := 0; i < 10; i++ {
+		lr := doLoginFromIP("203.0.113.55")
 		lr.Body.Close()
 		if lr.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("attempt %d status = %d, want 401", i+1, lr.StatusCode)
 		}
 	}
-	lr11 := doReq(http.MethodPost, "/auth/login", "", "", map[string]string{
-		"username": "nonexistent",
-		"password": "WrongPassword123!",
-	})
+	lr11 := doLoginFromIP("203.0.113.55")
 	lr11.Body.Close()
 	if lr11.StatusCode != http.StatusTooManyRequests || lr11.Header.Get("Retry-After") == "" {
 		t.Fatalf("attempt 11 status=%d Retry-After=%q, want 429 + non-empty header", lr11.StatusCode, lr11.Header.Get("Retry-After"))
