@@ -11,8 +11,11 @@
     "changePassword": {
       "title": "Смена пароля",
       "description": "При первом входе необходимо задать собственный пароль не короче 10 символов.",
+      "currentPasswordLabel": "Текущий пароль",
       "newPasswordLabel": "Новый пароль",
       "confirmPasswordLabel": "Повторите пароль",
+      "currentRequired": "Введите текущий пароль",
+      "invalidCurrent": "Неверный текущий пароль",
       "tooShort": "Пароль должен содержать не менее 10 символов",
       "mismatch": "Пароли не совпадают",
       "submit": "Сохранить пароль"

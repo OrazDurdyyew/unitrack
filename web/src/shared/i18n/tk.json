@@ -11,8 +11,11 @@
     "changePassword": {
       "title": "Paroly çalyşmak",
       "description": "Ilkinji gezek gireniňizde azyndan 10 nyşanly täze parol goýmalysyňyz.",
+      "currentPasswordLabel": "Häzirki parol",
       "newPasswordLabel": "Täze parol",
       "confirmPasswordLabel": "Paroly gaýtalaň",
+      "currentRequired": "Häzirki paroly giriziň",
+      "invalidCurrent": "Häzirki parol nädogry",
       "tooShort": "Parol azyndan 10 nyşandan ybarat bolmaly",
       "mismatch": "Parollar gabat gelenok",
       "submit": "Paroly ýatda sakla"

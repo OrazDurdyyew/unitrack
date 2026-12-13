@@ -89,4 +89,14 @@ func TestMiddlewareReplaysResponseAndDetectsConflict(t *testing.T) {
 	if recU2.Code != http.StatusConflict {
 		t.Fatalf("ожидался 409 при использовании ключа другим пользователем, получен %d", recU2.Code)
 	}
+
+	// Слишком большое тело (> MaxBodyBytes) отклоняется с 413 до чтения в память без лимита.
+	oversize := make([]byte, MaxBodyBytes+16)
+	reqBig := httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewReader(oversize))
+	reqBig.Header.Set(HeaderName, uuid.NewString())
+	recBig := httptest.NewRecorder()
+	handler.ServeHTTP(recBig, reqBig)
+	if recBig.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize body status = %d, want 413", recBig.Code)
+	}
 }

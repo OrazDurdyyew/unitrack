@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/OrazDurdyyew/unitrack/backend/internal/auth"
@@ -86,5 +87,41 @@ func TestAuth_LoginRefreshReuseDeactivatedAndLogout(t *testing.T) {
 	}
 	if _, err := svc.Login(ctx, "rector_test", "SecretPass2026!"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Fatalf("expected ErrInvalidCredentials for deactivated user, got %v", err)
+	}
+
+	// Параллельная ротация одного refresh-токена: максимум 1 успех, при повторе семейство отзывается.
+	var facID string
+	if err := pool.QueryRow(ctx, `INSERT INTO faculties (code, name) VALUES ('RAC', 'Race Fac') RETURNING id::text`).Scan(&facID); err != nil {
+		t.Fatalf("insert fac: %v", err)
+	}
+	var raceUID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO users (username, full_name, password_hash, role, faculty_id)
+		VALUES ('race_vdean', 'Race ViceDean', (SELECT password_hash FROM users WHERE id = $1), 'vice_dean', $2::uuid)
+		RETURNING id::text
+	`, created.ID, facID).Scan(&raceUID); err != nil || raceUID == "" {
+		t.Fatalf("insert race user: %v", err)
+	}
+	racePair, err := svc.Login(ctx, "race_vdean", "SecretPass2026!")
+	if err != nil {
+		t.Fatalf("race Login: %v", err)
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	successes := 0
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, rErr := svc.Refresh(ctx, racePair.RefreshToken); rErr == nil {
+				mu.Lock()
+				successes++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if successes > 1 {
+		t.Fatalf("concurrent Refresh allowed %d successes, want <= 1", successes)
 	}
 }

@@ -83,49 +83,30 @@ func (s *Service) Login(ctx context.Context, username, password string) (TokenPa
 	}, nil
 }
 
-// Refresh ротирует refresh-токен; при повторном использовании отзывает всё семейство (§8).
+// Refresh атомарно ротирует refresh-токен под блокировкой FOR UPDATE; при повторном использовании отзывает всё семейство (§8).
 func (s *Service) Refresh(ctx context.Context, rawRefresh string) (TokenPair, error) {
 	if rawRefresh == "" {
 		return TokenPair{}, ErrInvalidRefresh
 	}
-	rec, err := s.repo.FindRefreshByHash(ctx, platformauth.HashToken(rawRefresh))
-	if err != nil {
-		return TokenPair{}, err
-	}
-
-	// Повторное использование уже отозванного/заменённого токена → отзыв всего семейства.
-	if rec.RevokedAt != nil || rec.ReplacedBy != nil {
-		_ = s.repo.RevokeFamily(ctx, rec.FamilyID) // отзываем семейство в любом случае
-		return TokenPair{}, ErrInvalidRefresh
-	}
-	if time.Now().UTC().After(rec.ExpiresAt) {
-		return TokenPair{}, ErrInvalidRefresh
-	}
-
-	u, err := s.repo.FindUserByID(ctx, rec.UserID)
-	if err != nil || !u.IsActive {
-		return TokenPair{}, ErrInvalidRefresh
-	}
-
-	access, err := s.tokens.IssueAccess(u.ID.String(), u.Username, u.Role, uuidPtrToStringPtr(u.FacultyID))
-	if err != nil {
-		return TokenPair{}, fmt.Errorf("выпуск access-токена при обновлении: %w", err)
-	}
-
 	nextRaw, nextHash, err := platformauth.NewRefreshToken()
 	if err != nil {
 		return TokenPair{}, err
 	}
 
-	err = s.repo.RotateRefreshToken(ctx, rec.ID, RefreshTokenRecord{
-		ID:        uuid.New(),
-		UserID:    u.ID,
-		FamilyID:  rec.FamilyID,
-		TokenHash: nextHash,
-		ExpiresAt: time.Now().UTC().Add(platformauth.RefreshTokenTTL),
-	})
+	u, err := s.repo.RotateRefreshByHash(
+		ctx,
+		platformauth.HashToken(rawRefresh),
+		uuid.New(),
+		nextHash,
+		time.Now().UTC().Add(platformauth.RefreshTokenTTL),
+	)
 	if err != nil {
 		return TokenPair{}, err
+	}
+
+	access, err := s.tokens.IssueAccess(u.ID.String(), u.Username, u.Role, uuidPtrToStringPtr(u.FacultyID))
+	if err != nil {
+		return TokenPair{}, fmt.Errorf("выпуск access-токена при обновлении: %w", err)
 	}
 
 	return TokenPair{
@@ -135,12 +116,12 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string) (TokenPair, er
 	}, nil
 }
 
-// Logout отзывает текущий refresh-токен.
+// Logout отзывает всё семейство текущего refresh-токена.
 func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
 	if rawRefresh == "" {
 		return nil
 	}
-	return s.repo.RevokeByHash(ctx, platformauth.HashToken(rawRefresh))
+	return s.repo.RevokeFamilyByHash(ctx, platformauth.HashToken(rawRefresh))
 }
 
 // Me возвращает профиль текущего пользователя и список его разрешений.

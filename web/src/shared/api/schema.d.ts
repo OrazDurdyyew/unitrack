@@ -96,7 +96,7 @@ export interface paths {
         put?: never;
         /**
          * Выход из системы
-         * @description Отзывает текущий refresh-токен (из cookie или JSON-тела). Access-токен истекает самостоятельно через 15 минут.
+         * @description Отзывает текущий refresh-токен (из cookie или JSON-тела) даже при истёкшем access-токене и очищает cookie. Access-токен истекает самостоятельно через 15 минут.
          */
         post: operations["logout"];
         delete?: never;

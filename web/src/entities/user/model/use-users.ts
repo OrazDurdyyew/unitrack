@@ -63,10 +63,12 @@ export function useChangeUserPasswordMutation() {
       id,
       newPassword,
       mustChangePassword,
+      currentPassword,
     }: {
       id: string;
       newPassword: string;
       mustChangePassword?: boolean;
-    }) => changeUserPassword(id, newPassword, mustChangePassword),
+      currentPassword?: string;
+    }) => changeUserPassword(id, newPassword, mustChangePassword, currentPassword),
   });
 }

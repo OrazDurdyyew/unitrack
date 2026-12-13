@@ -148,13 +148,82 @@ func TestSecurity_LoginRateLimitSelfPasswordAndIdempotencyUserScope(t *testing.T
 		t.Fatalf("expected 200 on /me while must_change_password=true, got %d", res.StatusCode)
 	}
 
+	// Попытка сменить свой пароль без current_password или с неверным текущим паролем -> 400.
 	res = doReq(http.MethodPost, "/users/"+u1.ID.String()+"/password", tok1, "", map[string]any{
+		"new_password": "NewSelfPassword2026!",
+	})
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("self password change without current_password = %d, want 400", res.StatusCode)
+	}
+	res = doReq(http.MethodPost, "/users/"+u1.ID.String()+"/password", tok1, "", map[string]any{
+		"current_password": "WrongInitialPass!",
+		"new_password":     "NewSelfPassword2026!",
+	})
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("self password change with wrong current_password = %d, want 400", res.StatusCode)
+	}
+
+	// Сначала получим refresh_token через /auth/login, затем сменим пароль с верным current_password
+	// и убедимся, что старый refresh_token отозван и /auth/logout работает без Authorization.
+	loginRes := doReq(http.MethodPost, "/auth/login", "", "", map[string]any{
+		"username":              u1.Username,
+		"password":              "InitialPass2026!",
+		"include_refresh_token": true,
+	})
+	var loginPair gen.LoginResponse
+	if err := json.NewDecoder(loginRes.Body).Decode(&loginPair); err != nil {
+		loginRes.Body.Close()
+		t.Fatalf("decode loginPair: %v", err)
+	}
+	loginRes.Body.Close()
+	if loginPair.RefreshToken == nil || *loginPair.RefreshToken == "" {
+		t.Fatalf("expected refresh_token on login")
+	}
+
+	res = doReq(http.MethodPost, "/users/"+u1.ID.String()+"/password", tok1, "", map[string]any{
+		"current_password":     "InitialPass2026!",
 		"new_password":         "NewSelfPassword2026!",
 		"must_change_password": true,
 	})
 	res.Body.Close()
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("self password change = %d, want 204", res.StatusCode)
+	}
+
+	// Старый refresh_token должен быть отозван после смены пароля.
+	refAfterPwd := doReq(http.MethodPost, "/auth/refresh", "", "", map[string]any{
+		"refresh_token": *loginPair.RefreshToken,
+	})
+	refAfterPwd.Body.Close()
+	if refAfterPwd.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("refresh after password change = %d, want 401", refAfterPwd.StatusCode)
+	}
+
+	// Новый вход и выход без заголовка Authorization (имитация истёкшего access-токена).
+	loginRes2 := doReq(http.MethodPost, "/auth/login", "", "", map[string]any{
+		"username":              u1.Username,
+		"password":              "NewSelfPassword2026!",
+		"include_refresh_token": true,
+	})
+	var loginPair2 gen.LoginResponse
+	_ = json.NewDecoder(loginRes2.Body).Decode(&loginPair2)
+	loginRes2.Body.Close()
+
+	logoutNoAuth := doReq(http.MethodPost, "/auth/logout", "", "", map[string]any{
+		"refresh_token": *loginPair2.RefreshToken,
+	})
+	logoutNoAuth.Body.Close()
+	if logoutNoAuth.StatusCode != http.StatusNoContent {
+		t.Fatalf("logout without access token = %d, want 204", logoutNoAuth.StatusCode)
+	}
+	refAfterLogout := doReq(http.MethodPost, "/auth/refresh", "", "", map[string]any{
+		"refresh_token": *loginPair2.RefreshToken,
+	})
+	refAfterLogout.Body.Close()
+	if refAfterLogout.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("refresh after stateless logout = %d, want 401", refAfterLogout.StatusCode)
 	}
 
 	res = doReq(http.MethodGet, "/students", tok1, "", nil)

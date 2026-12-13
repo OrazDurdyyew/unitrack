@@ -234,12 +234,24 @@ func (s *Server) ChangeUserPassword(w http.ResponseWriter, r *http.Request, id o
 		return
 	}
 	mustChange := false
-	if !isSelf && body.MustChangePassword != nil {
-		mustChange = *body.MustChangePassword
+	if isSelf {
+		currentPwd := ""
+		if body.CurrentPassword != nil {
+			currentPwd = *body.CurrentPassword
+		}
+		err = s.users.ChangeSelfPassword(r.Context(), id, currentPwd, body.NewPassword)
+	} else {
+		if body.MustChangePassword != nil {
+			mustChange = *body.MustChangePassword
+		}
+		err = s.users.ChangePassword(r.Context(), id, body.NewPassword, mustChange)
 	}
-	err = s.users.ChangePassword(r.Context(), id, body.NewPassword, mustChange)
 	if errors.Is(err, users.ErrNotFound) {
 		httpserver.WriteProblem(w, r, http.StatusNotFound, "not_found", "Пользователь не найден", "")
+		return
+	}
+	if errors.Is(err, users.ErrInvalidCurrentPassword) {
+		httpserver.WriteProblem(w, r, http.StatusBadRequest, "invalid_current_password", "Неверный текущий пароль", "")
 		return
 	}
 	if errors.Is(err, users.ErrValidation) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,9 +23,24 @@ var (
 	ErrUsernameTaken = errors.New("логин уже занят")
 	// ErrValidation — ошибка бизнес-валидации.
 	ErrValidation = errors.New("ошибка валидации пользователя")
+	// ErrInvalidCurrentPassword — неверный текущий пароль при самостоятельной смене.
+	ErrInvalidCurrentPassword = errors.New("неверный текущий пароль")
 	// ErrLastActiveAdmin — попытка деактивировать или разжаловать последнего активного администратора.
 	ErrLastActiveAdmin = errors.New("нельзя убрать последнего активного администратора")
 )
+
+const (
+	minPasswordRunes = 10
+	maxPasswordRunes = 128
+)
+
+func validatePassword(password string) error {
+	n := utf8.RuneCountInString(password)
+	if n < minPasswordRunes || n > maxPasswordRunes {
+		return fmt.Errorf("%w: пароль должен содержать от %d до %d символов", ErrValidation, minPasswordRunes, maxPasswordRunes)
+	}
+	return nil
+}
 
 // User — доменная модель учётной записи.
 type User struct {
@@ -245,17 +261,48 @@ func (r *Repo) CountActiveAdmins(ctx context.Context) (int, error) {
 }
 
 func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string, mustChange bool) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("начало транзакции смены пароля: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	const q = `
 		UPDATE users
 		SET password_hash = $2, must_change_password = $3, updated_at = now()
 		WHERE id = $1
 	`
-	tag, err := r.pool.Exec(ctx, q, id, passwordHash, mustChange)
+	tag, err := tx.Exec(ctx, q, id, passwordHash, mustChange)
 	if err != nil {
 		return fmt.Errorf("смена пароля: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, id); err != nil {
+		return fmt.Errorf("отзыв refresh-токенов после смены пароля: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("фиксация смены пароля: %w", err)
+	}
+	return nil
+}
+
+func (r *Repo) GetPasswordHash(ctx context.Context, id uuid.UUID) (string, error) {
+	var hash string
+	err := r.pool.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, id).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("чтение хэша пароля: %w", err)
+	}
+	return hash, nil
+}
+
+func (r *Repo) RevokeRefreshTokens(ctx context.Context, userID uuid.UUID) error {
+	if _, err := r.pool.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("отзыв refresh-токенов пользователя: %w", err)
 	}
 	return nil
 }
@@ -289,8 +336,8 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (User, error) {
 }
 
 func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
-	if len(in.Password) < 10 {
-		return User{}, fmt.Errorf("%w: пароль должен быть не короче 10 символов", ErrValidation)
+	if err := validatePassword(in.Password); err != nil {
+		return User{}, err
 	}
 	if err := validateRoleFaculty(in.Role, in.FacultyID); err != nil {
 		return User{}, err
@@ -308,6 +355,8 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Use
 		return User{}, err
 	}
 	wasActiveAdmin := cur.Role == platformauth.RoleAdmin && cur.IsActive
+	origRole := cur.Role
+	origActive := cur.IsActive
 	if in.FullName != nil {
 		cur.FullName = *in.FullName
 	}
@@ -333,18 +382,50 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (Use
 			return User{}, ErrLastActiveAdmin
 		}
 	}
-	return s.repo.Update(ctx, id, cur.FullName, cur.Role, cur.FacultyID, cur.IsActive)
+	updated, err := s.repo.Update(ctx, id, cur.FullName, cur.Role, cur.FacultyID, cur.IsActive)
+	if err != nil {
+		return User{}, err
+	}
+	if (origActive && !updated.IsActive) || updated.Role != origRole {
+		if revErr := s.repo.RevokeRefreshTokens(ctx, id); revErr != nil {
+			return User{}, revErr
+		}
+	}
+	return updated, nil
 }
 
 func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, newPassword string, mustChange bool) error {
-	if len(newPassword) < 10 {
-		return fmt.Errorf("%w: пароль должен быть не короче 10 символов", ErrValidation)
+	if err := validatePassword(newPassword); err != nil {
+		return err
 	}
 	hash, err := platformauth.HashPassword(newPassword)
 	if err != nil {
 		return err
 	}
 	return s.repo.UpdatePassword(ctx, id, hash, mustChange)
+}
+
+// ChangeSelfPassword проверяет текущий пароль пользователя, задаёт новый и отзывает его refresh-токены.
+func (s *Service) ChangeSelfPassword(ctx context.Context, id uuid.UUID, currentPassword, newPassword string) error {
+	if currentPassword == "" {
+		return ErrInvalidCurrentPassword
+	}
+	storedHash, err := s.repo.GetPasswordHash(ctx, id)
+	if err != nil {
+		return err
+	}
+	ok, err := platformauth.VerifyPassword(currentPassword, storedHash)
+	if err != nil || !ok {
+		return ErrInvalidCurrentPassword
+	}
+	if err := validatePassword(newPassword); err != nil {
+		return err
+	}
+	newHash, err := platformauth.HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	return s.repo.UpdatePassword(ctx, id, newHash, false)
 }
 
 // HandoverInput — входные данные передачи дел при замене сотрудника.
@@ -418,8 +499,8 @@ func (s *Service) Handover(ctx context.Context, in HandoverInput) (HandoverResul
 		if len(in.NewUsername) < 3 || len(in.NewFullName) < 2 {
 			return HandoverResult{}, fmt.Errorf("%w: логин и ФИО нового сотрудника обязательны", ErrValidation)
 		}
-		if len(in.NewPassword) < 10 {
-			return HandoverResult{}, fmt.Errorf("%w: пароль должен быть не короче 10 символов", ErrValidation)
+		if err := validatePassword(in.NewPassword); err != nil {
+			return HandoverResult{}, err
 		}
 		hash, err := platformauth.HashPassword(in.NewPassword)
 		if err != nil {
@@ -467,6 +548,9 @@ func (s *Service) Handover(ctx context.Context, in HandoverInput) (HandoverResul
 	_, err = tx.Exec(ctx, `UPDATE users SET is_active = false, updated_at = now() WHERE id = $1`, from.ID)
 	if err != nil {
 		return HandoverResult{}, fmt.Errorf("деактивация уходящего сотрудника: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, from.ID); err != nil {
+		return HandoverResult{}, fmt.Errorf("отзыв refresh-токенов уходящего сотрудника: %w", err)
 	}
 	from.IsActive = false
 

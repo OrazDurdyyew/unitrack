@@ -1,6 +1,7 @@
 package imports
 
 import (
+	"archive/zip"
 	"bytes"
 	"testing"
 )
@@ -80,5 +81,23 @@ func TestTemplateXLSX_AllKinds(t *testing.T) {
 		if err != nil || len(rows) < 2 {
 			t.Fatalf("ReadXLSX template %s failed: len=%d err=%v", kind, len(rows), err)
 		}
+	}
+}
+
+func TestReadXLSX_RejectsOversizedColumnRef(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatalf("Create sheet1: %v", err)
+	}
+	_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData><row><c r="ZZZZ1" t="inlineStr"><is><t>bomb</t></is></c></row></sheetData>
+</worksheet>`))
+	_ = zw.Close()
+
+	if _, err := ReadXLSX(buf.Bytes()); err == nil {
+		t.Fatalf("expected error for oversized column ref ZZZZ1")
 	}
 }

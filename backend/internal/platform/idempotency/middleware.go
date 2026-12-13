@@ -26,6 +26,8 @@ const (
 	HeaderName = "Idempotency-Key"
 	// DefaultTTL — срок хранения ключа и ответа (7 дней, проектный документ §7).
 	DefaultTTL = 7 * 24 * time.Hour
+	// MaxBodyBytes — максимальный размер тела запроса для кеширования идемпотентности (2 МБ).
+	MaxBodyBytes = 2 << 20
 )
 
 // ErrNotFound возвращается хранилищем, когда ключ ещё не встречался.
@@ -127,9 +129,13 @@ func Middleware(store Store) func(http.Handler) http.Handler {
 				return
 			}
 
-			bodyBytes, err := io.ReadAll(r.Body)
+			bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, MaxBodyBytes+1))
 			if err != nil {
 				httpserver.WriteProblem(w, r, http.StatusBadRequest, "bad_request", "Не удалось прочитать тело запроса", "")
+				return
+			}
+			if len(bodyBytes) > MaxBodyBytes {
+				httpserver.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "request_too_large", "Размер тела запроса превышает 2 МБ", "")
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))

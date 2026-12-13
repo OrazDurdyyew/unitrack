@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 )
 
 // Config — настройки процесса API. Единственное «глобальное» состояние сервера.
@@ -28,24 +29,40 @@ type Config struct {
 }
 
 const (
-	EnvDevelopment = "development"
-	EnvProduction  = "production"
+	EnvDevelopment     = "development"
+	EnvProduction      = "production"
+	defaultDevSecret   = "dev-insecure-jwt-secret-change-in-production"
+	minProdSecretBytes = 32
 )
 
 // Load читает настройки через getenv (обычно os.Getenv; в тестах — замыкание над map).
 func Load(getenv func(string) string) (Config, error) {
 	var problems []error
+	env := withDefault(getenv("UNITRACK_ENV"), EnvProduction)
+	rawSecret := strings.TrimSpace(getenv("UNITRACK_JWT_SECRET"))
+	jwtSecret := rawSecret
+	if env == EnvDevelopment {
+		jwtSecret = withDefault(rawSecret, defaultDevSecret)
+	}
 	cfg := Config{
 		HTTPAddr:     withDefault(getenv("UNITRACK_HTTP_ADDR"), ":8080"),
 		DatabaseURL:  getenv("UNITRACK_DATABASE_URL"),
 		LogLevel:     slog.LevelInfo,
-		Env:          withDefault(getenv("UNITRACK_ENV"), EnvProduction),
-		JWTSecret:    withDefault(getenv("UNITRACK_JWT_SECRET"), "dev-insecure-jwt-secret-change-in-production"),
+		Env:          env,
+		JWTSecret:    jwtSecret,
 		CookieSecure: true,
 	}
 
 	if cfg.Env == EnvDevelopment {
 		cfg.CookieSecure = false
+	}
+	if cfg.Env == EnvProduction {
+		if rawSecret == "" ||
+			rawSecret == defaultDevSecret ||
+			strings.HasPrefix(strings.ToLower(rawSecret), "change-me") ||
+			len(rawSecret) < minProdSecretBytes {
+			problems = append(problems, fmt.Errorf("UNITRACK_JWT_SECRET: в production обязателен надёжный секрет длиной не менее %d байт", minProdSecretBytes))
+		}
 	}
 	if raw := getenv("UNITRACK_COOKIE_SECURE"); raw != "" {
 		v, err := strconv.ParseBool(raw)

@@ -79,12 +79,20 @@ export async function changeUserPassword(
   id: string,
   newPassword: string,
   mustChangePassword?: boolean,
+  currentPassword?: string,
 ): Promise<void> {
-  const body: { new_password: string; must_change_password?: boolean } = {
+  const body: {
+    new_password: string;
+    must_change_password?: boolean;
+    current_password?: string;
+  } = {
     new_password: newPassword,
   };
   if (mustChangePassword !== undefined) {
     body.must_change_password = mustChangePassword;
+  }
+  if (currentPassword !== undefined) {
+    body.current_password = currentPassword;
   }
   const { response } = await api.POST('/users/{id}/password', {
     params: { path: { id } },

@@ -118,4 +118,16 @@ func TestUsers_ValidationLastAdminPasswordAndHandover(t *testing.T) {
 	if err != nil || len(allUsers) < 3 {
 		t.Fatalf("ListAll: got len=%d err=%v", len(allUsers), err)
 	}
+
+	// Проверка длины пароля в рунах (5 кириллических/туркменских букв = 10 байт < 10 символов).
+	if err := svc.ChangePassword(ctx, admin1.ID, "Абвгд", false); !errors.Is(err, users.ErrValidation) {
+		t.Fatalf("5-rune 10-byte password err = %v, want ErrValidation", err)
+	}
+	// Проверка ChangeSelfPassword (неверный текущий -> ErrInvalidCurrentPassword, верный -> успех).
+	if err := svc.ChangeSelfPassword(ctx, admin1.ID, "WrongCurr!", "ValidSelfPass2026!"); !errors.Is(err, users.ErrInvalidCurrentPassword) {
+		t.Fatalf("wrong current password err = %v, want ErrInvalidCurrentPassword", err)
+	}
+	if err := svc.ChangeSelfPassword(ctx, admin1.ID, "NewStrongPassword2026!", "ValidSelfPass2026!"); err != nil {
+		t.Fatalf("ChangeSelfPassword valid: %v", err)
+	}
 }

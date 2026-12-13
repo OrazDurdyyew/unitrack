@@ -10,7 +10,11 @@ import (
 	"strings"
 )
 
-const maxXLSXEntryBytes = 32 << 20
+const (
+	maxXLSXEntryBytes = 32 << 20
+	maxXLSXColumns    = 256
+	maxXLSXRows       = 50000
+)
 
 // WriteXLSX формирует корректный файл Excel (.xlsx, Office Open XML) без внешних зависимостей.
 // Первая строка оформляется полужирным шрифтом; все значения записываются как UTF-8 inlineStr.
@@ -131,12 +135,21 @@ func colIndexToLetters(idx int) string {
 
 func colLettersToIndex(ref string) int {
 	idx := 0
+	letters := 0
 	for i := 0; i < len(ref); i++ {
 		c := ref[i]
 		switch {
 		case c >= 'A' && c <= 'Z':
+			letters++
+			if letters > 3 {
+				return -1
+			}
 			idx = idx*26 + int(c-'A'+1)
 		case c >= 'a' && c <= 'z':
+			letters++
+			if letters > 3 {
+				return -1
+			}
 			idx = idx*26 + int(c-'a'+1)
 		default:
 			if idx == 0 {
@@ -222,14 +235,23 @@ func ReadXLSX(data []byte) ([][]string, error) {
 	if err := xml.NewDecoder(io.LimitReader(rc, maxXLSXEntryBytes)).Decode(&ws); err != nil {
 		return nil, fmt.Errorf("разбор листа xlsx: %w", err)
 	}
+	if len(ws.Rows) > maxXLSXRows {
+		return nil, fmt.Errorf("превышено максимальное число строк в xlsx (%d)", maxXLSXRows)
+	}
 
 	out := make([][]string, 0, len(ws.Rows))
 	for _, r := range ws.Rows {
 		maxCol := -1
 		for i, c := range r.Cells {
 			col := colLettersToIndex(c.Ref)
+			if c.Ref != "" && col < 0 {
+				return nil, fmt.Errorf("некорректная ссылка на ячейку xlsx: %q", c.Ref)
+			}
 			if col < 0 {
 				col = i
+			}
+			if col >= maxXLSXColumns {
+				return nil, fmt.Errorf("превышено максимальное число столбцов в xlsx (%d)", maxXLSXColumns)
 			}
 			if col > maxCol {
 				maxCol = col
@@ -243,6 +265,9 @@ func ReadXLSX(data []byte) ([][]string, error) {
 			col := colLettersToIndex(c.Ref)
 			if col < 0 {
 				col = i
+			}
+			if col >= maxXLSXColumns {
+				return nil, fmt.Errorf("превышено максимальное число столбцов в xlsx (%d)", maxXLSXColumns)
 			}
 			var val string
 			switch c.Type {

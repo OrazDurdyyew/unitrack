@@ -203,9 +203,6 @@ func (s *Server) RefreshToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) Logout(w http.ResponseWriter, r *http.Request) {
-	if _, ok := platformauth.RequirePermission(w, r, ""); !ok {
-		return
-	}
 	if rawToken, _ := extractRefreshToken(r); rawToken != "" {
 		_ = s.auth.Logout(r.Context(), rawToken) // ошибка отзыва не мешает очистке cookie
 	}
@@ -246,7 +243,7 @@ func (s *Server) setRefreshCookie(w http.ResponseWriter, raw string) {
 		Path:     httpserver.BasePath + "/auth",
 		HttpOnly: true,
 		Secure:   s.cookieSecure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(platformauth.RefreshTokenTTL.Seconds()),
 	})
 }
@@ -258,7 +255,7 @@ func (s *Server) clearRefreshCookie(w http.ResponseWriter) {
 		Path:     httpserver.BasePath + "/auth",
 		HttpOnly: true,
 		Secure:   s.cookieSecure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 		Expires:  time.Unix(0, 0),
 	})

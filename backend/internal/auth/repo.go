@@ -131,6 +131,96 @@ func (r *Repo) FindRefreshByHash(ctx context.Context, tokenHash string) (Refresh
 	return rec, nil
 }
 
+// RotateRefreshByHash атомарно под блокировкой FOR UPDATE проверяет и ротирует refresh-токен.
+// При повторном использовании уже отозванного или заменённого токена отзывает всё семейство.
+func (r *Repo) RotateRefreshByHash(
+	ctx context.Context,
+	oldHash string,
+	nextID uuid.UUID,
+	nextHash string,
+	nextExpiresAt time.Time,
+) (UserRecord, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return UserRecord{}, fmt.Errorf("начало транзакции ротации токена: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var rec RefreshTokenRecord
+	err = tx.QueryRow(ctx, `
+		SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by
+		FROM refresh_tokens
+		WHERE token_hash = $1
+		FOR UPDATE
+	`, oldHash).Scan(
+		&rec.ID, &rec.UserID, &rec.FamilyID, &rec.TokenHash,
+		&rec.ExpiresAt, &rec.RevokedAt, &rec.ReplacedBy,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return UserRecord{}, ErrInvalidRefresh
+	}
+	if err != nil {
+		return UserRecord{}, fmt.Errorf("блокировка refresh-токена: %w", err)
+	}
+
+	if rec.RevokedAt != nil || rec.ReplacedBy != nil {
+		if _, revErr := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL`, rec.FamilyID); revErr != nil {
+			return UserRecord{}, fmt.Errorf("отзыв семейства refresh-токенов: %w", revErr)
+		}
+		if comErr := tx.Commit(ctx); comErr != nil {
+			return UserRecord{}, fmt.Errorf("фиксация отзыва семейства: %w", comErr)
+		}
+		return UserRecord{}, ErrInvalidRefresh
+	}
+	if time.Now().UTC().After(rec.ExpiresAt) {
+		return UserRecord{}, ErrInvalidRefresh
+	}
+
+	var u UserRecord
+	var role string
+	err = tx.QueryRow(ctx, `
+		SELECT id, username, password_hash, full_name, role, faculty_id, is_active, must_change_password
+		FROM users
+		WHERE id = $1
+	`, rec.UserID).Scan(
+		&u.ID, &u.Username, &u.PasswordHash, &u.FullName,
+		&role, &u.FacultyID, &u.IsActive, &u.MustChangePassword,
+	)
+	if errors.Is(err, pgx.ErrNoRows) || !u.IsActive {
+		return UserRecord{}, ErrInvalidRefresh
+	}
+	if err != nil {
+		return UserRecord{}, fmt.Errorf("чтение пользователя при ротации: %w", err)
+	}
+	u.Role = platformauth.Role(role)
+
+	const insertQ = `
+		INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`
+	if _, err := tx.Exec(ctx, insertQ, nextID, u.ID, rec.FamilyID, nextHash, nextExpiresAt); err != nil {
+		return UserRecord{}, fmt.Errorf("вставка нового refresh-токена: %w", err)
+	}
+
+	const revokeQ = `
+		UPDATE refresh_tokens
+		SET revoked_at = now(), replaced_by = $2
+		WHERE id = $1 AND revoked_at IS NULL
+	`
+	tag, err := tx.Exec(ctx, revokeQ, rec.ID, nextID)
+	if err != nil {
+		return UserRecord{}, fmt.Errorf("отзыв старого refresh-токена: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return UserRecord{}, ErrInvalidRefresh
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return UserRecord{}, fmt.Errorf("фиксация ротации refresh-токена: %w", err)
+	}
+	return u, nil
+}
+
 // RotateRefreshToken атомарно отзывает старый токен и записывает новый в том же семействе.
 func (r *Repo) RotateRefreshToken(ctx context.Context, oldID uuid.UUID, next RefreshTokenRecord) error {
 	tx, err := r.pool.Begin(ctx)
@@ -150,10 +240,14 @@ func (r *Repo) RotateRefreshToken(ctx context.Context, oldID uuid.UUID, next Ref
 	const revokeQ = `
 		UPDATE refresh_tokens
 		SET revoked_at = now(), replaced_by = $2
-		WHERE id = $1
+		WHERE id = $1 AND revoked_at IS NULL
 	`
-	if _, err := tx.Exec(ctx, revokeQ, oldID, next.ID); err != nil {
+	tag, err := tx.Exec(ctx, revokeQ, oldID, next.ID)
+	if err != nil {
 		return fmt.Errorf("отзыв старого refresh-токена: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrInvalidRefresh
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -171,6 +265,20 @@ func (r *Repo) RevokeFamily(ctx context.Context, familyID uuid.UUID) error {
 	`
 	if _, err := r.pool.Exec(ctx, q, familyID); err != nil {
 		return fmt.Errorf("отзыв семейства refresh-токенов: %w", err)
+	}
+	return nil
+}
+
+// RevokeFamilyByHash отзывает всё семейство, которому принадлежит токен (при выходе пользователя).
+func (r *Repo) RevokeFamilyByHash(ctx context.Context, tokenHash string) error {
+	const q = `
+		UPDATE refresh_tokens
+		SET revoked_at = now()
+		WHERE family_id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1 LIMIT 1)
+		  AND revoked_at IS NULL
+	`
+	if _, err := r.pool.Exec(ctx, q, tokenHash); err != nil {
+		return fmt.Errorf("отзыв семейства refresh-токенов при выходе: %w", err)
 	}
 	return nil
 }
