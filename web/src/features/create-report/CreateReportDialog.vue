@@ -25,9 +25,7 @@ const groupId = ref('');
 const reportDate = ref(todayAshgabatISO());
 const title = ref('');
 
-const activeGroups = computed(() =>
-  (groups.data.value ?? []).filter((g) => g.status === 'active'),
-);
+const activeGroups = computed(() => (groups.data.value ?? []).filter((g) => g.status === 'active'));
 
 const selectedGroup = computed(() => activeGroups.value.find((g) => g.id === groupId.value));
 

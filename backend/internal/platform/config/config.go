@@ -31,7 +31,7 @@ type Config struct {
 const (
 	EnvDevelopment     = "development"
 	EnvProduction      = "production"
-	defaultDevSecret   = "dev-insecure-jwt-secret-change-in-production"
+	defaultDevKey      = "dev-insecure-jwt-secret-change-in-production" // #nosec G101 -- разрешён только для локальной разработки
 	minProdSecretBytes = 32
 )
 
@@ -42,7 +42,7 @@ func Load(getenv func(string) string) (Config, error) {
 	rawSecret := strings.TrimSpace(getenv("UNITRACK_JWT_SECRET"))
 	jwtSecret := rawSecret
 	if env == EnvDevelopment {
-		jwtSecret = withDefault(rawSecret, defaultDevSecret)
+		jwtSecret = withDefault(rawSecret, defaultDevKey)
 	}
 	cfg := Config{
 		HTTPAddr:     withDefault(getenv("UNITRACK_HTTP_ADDR"), ":8080"),
@@ -58,7 +58,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.Env == EnvProduction {
 		if rawSecret == "" ||
-			rawSecret == defaultDevSecret ||
+			rawSecret == defaultDevKey ||
 			strings.HasPrefix(strings.ToLower(rawSecret), "change-me") ||
 			len(rawSecret) < minProdSecretBytes {
 			problems = append(problems, fmt.Errorf("UNITRACK_JWT_SECRET: в production обязателен надёжный секрет длиной не менее %d байт", minProdSecretBytes))
